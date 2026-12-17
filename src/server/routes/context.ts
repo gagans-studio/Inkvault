@@ -26,6 +26,8 @@ export interface AppServices {
   habits?: HabitStore;
   webPush?: WebPush;
   feed?: NotifyFeed;
+  /** エージェントの書き込み（受け渡しフォルダと HTTP の窓口が共通で使う）。op・引数・書き手の名前 */
+  agentRun?: (op: string, args: Record<string, unknown>, author: string) => unknown;
   /** 自動デプロイが root の手作業待ちで止めている変更（無ければ null）。自動デプロイの無い環境では無い */
   deployHeld?: () => Promise<HeldDeploy | null>;
 }
