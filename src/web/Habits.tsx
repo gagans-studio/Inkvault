@@ -5,11 +5,27 @@ import type { Habit, HabitOverview, StatsRange, StatsReport } from "../shared/ty
 import { StatsChart, cumulative } from "./stats-chart";
 import { Skeleton } from "./loading";
 import { json } from "./memo-light";
+import { postOrQueue } from "./offline-queue";
 import { Page } from "./ui";
 
 /** チェックを付ける・外す。結果のルーティーンが返る */
-export const checkHabit = (id: number, done: boolean) =>
-  fetch(`/api/habits/${id}/check`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ done }) }).then((r) => json<Habit>(r));
+export async function checkHabit(h: Habit, done: boolean): Promise<Habit> {
+  const now = new Date();
+  const day = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  // つながっていなければ端末に覚えて、見た目だけ先に変える（日付つきなので、あとで送っても同じ日に付く）
+  const r = await postOrQueue({ storage: localStorage, fetch: (u, i) => fetch(u, i) }, `/api/habits/${h.id}/check`, { done, day });
+  if (r.queued) return { ...h, doneToday: done, total: Math.max(0, h.total + (done === h.doneToday ? 0 : done ? 1 : -1)) };
+  return json<Habit>(r.res);
+}
+
+const OVERVIEW_KEY = "inkvault-habits-overview";
+const readOverview = (): HabitOverview | null => {
+  try {
+    return JSON.parse(localStorage.getItem(OVERVIEW_KEY) ?? "null");
+  } catch {
+    return null;
+  }
+};
 
 const LEVEL = ["bg-chip", "bg-ring-lime/30", "bg-ring-lime/55", "bg-ring-lime/80", "bg-ring-lime"];
 
@@ -78,7 +94,7 @@ function StatHabitRow({ h, onChange }: { h: Habit; onChange: (next: Habit) => vo
     setBusy(true);
     setError(false);
     try {
-      onChange(await checkHabit(h.id, !h.doneToday));
+      onChange(await checkHabit(h, !h.doneToday));
     } catch {
       setError(true);
     } finally {
@@ -107,7 +123,7 @@ export function HabitRow({ h, onChange, light }: { h: Habit; onChange: (next: Ha
     setBusy(true);
     setError(false);
     try {
-      onChange(await checkHabit(h.id, !h.doneToday));
+      onChange(await checkHabit(h, !h.doneToday));
     } catch {
       setError(true);
     } finally {
@@ -178,11 +194,29 @@ export function Habits() {
         .then((x) => {
           setOv(x);
           setError(null);
+          try {
+            localStorage.setItem(OVERVIEW_KEY, JSON.stringify(x));
+          } catch {
+            /* 覚えられないだけ */
+          }
         })
-        .catch((e) => setError(String(e instanceof Error ? e.message : e))),
+        .catch((e) => {
+          // つながらないときは、前に見た内容を出す（チェックは端末に覚えて、つながったら送る）
+          const last = readOverview();
+          if (last) {
+            setOv((cur) => cur ?? last);
+            setError("オフラインです（前回の表示）");
+          } else setError(String(e instanceof Error ? e.message : e));
+        }),
     [],
   );
   useEffect(() => void load(), [load]);
+  useEffect(() => {
+    // 溜まっていたチェックが送れたら取り直す
+    const again = () => void load();
+    window.addEventListener("inkvault-queue-flushed", again);
+    return () => window.removeEventListener("inkvault-queue-flushed", again);
+  }, [load]);
 
   // 統計（期間は端末に覚える）
   const [range, setRangeState] = useState<StatsRange>(() => {

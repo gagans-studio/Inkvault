@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import type { SnoozeKind, Snapshot } from "../shared/types";
 import { reportSnapshotSplit, reportStartup } from "./perf";
+import { flushQueue, postOrQueue, readQueue } from "./offline-queue";
 import { type Progress, upload } from "./upload";
 
 /**
@@ -33,6 +34,8 @@ export function unhideCard(key: string) {
 
 /** 畳んだカードを除く。サーバーの一覧から消えたもの・古いものは忘れる */
 export function withoutHidden(s: Snapshot, now = Date.now()): Snapshot {
+  // つながるまで送れていない判断のカードは、10分たっても・読み込み直しても伏せたままにする
+  if (typeof localStorage !== "undefined") for (const q of readQueue(localStorage)) if (q.card) hidden.set(q.card, now);
   if (!hidden.size) return s;
   const live = new Set([...s.cards, ...(s.snoozed ?? [])].map((c) => c.key));
   for (const [k, at] of hidden) if (!live.has(k) || now - at > HIDE_MS) hidden.delete(k);
@@ -95,6 +98,7 @@ export function useSnapshot(): { snap: Snapshot | null; online: boolean } {
           firstDone = true;
           setSnap(s);
           reportStartup(Date.now(), retries);
+          void flushOffline();
           return true;
         })
         .catch(() => {
@@ -179,10 +183,23 @@ export class ActFailed extends Error {
   }
 }
 
-export async function act(key: string, option: string, text: string, snooze?: SnoozeKind): Promise<void> {
-  const res = await fetch(`/api/cards/${encodeURIComponent(key)}/act`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ option, text, ...(snooze ? { snooze } : {}) }) });
-  const body = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
-  if (!res.ok || !body.ok) throw new ActFailed(body.error ?? `HTTP ${res.status}`, res.status);
+/** 判断を送る。"queued" は、つながっていなくて端末に覚えた（つながったら送る） */
+export async function act(key: string, option: string, text: string, snooze?: SnoozeKind): Promise<"sent" | "queued"> {
+  const r = await postOrQueue({ storage: localStorage, fetch: (u, i) => fetch(u, i) }, `/api/cards/${encodeURIComponent(key)}/act`, { option, text, ...(snooze ? { snooze } : {}) }, key);
+  if (r.queued) return "queued";
+  const body = (await r.res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+  if (!r.res.ok || !body.ok) throw new ActFailed(body.error ?? `HTTP ${r.res.status}`, r.res.status);
+  return "sent";
+}
+
+/** 端末に覚えた操作を、つながったら順に送る。断られたものは知らせる */
+export async function flushOffline(): Promise<void> {
+  const r = await flushQueue({ storage: localStorage, fetch: (u, i) => fetch(u, i) });
+  if (r.sent || r.rejected.length) {
+    for (const x of r.rejected) if (x.req.card) unhideCard(x.req.card);
+    window.dispatchEvent(new CustomEvent("inkvault-queue-flushed", { detail: r }));
+    void refetchSnapshot();
+  }
 }
 
 export function markSeen(key: string) {
