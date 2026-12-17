@@ -2,10 +2,12 @@
 # Inkvault を VPS に入れる。Ubuntu 22.04 以降、root で実行する。何度流しても大丈夫。
 #
 #   前提: Tailscale にログイン済み（tailscale up）／Hermes を入れてある
-#   使い方: sudo ./setup.sh [--login you@example.com] [--hermes-user hermes] [--hermes-home パス] [--check]
+#   使い方: sudo ./setup.sh [--login you@example.com] [--hermes-user hermes] [--hermes-home パス] [--no-serve] [--check]
 #     --login          アプリを開けるログイン（Tailscale）。省略するとこの VPS のログイン
 #     --hermes-user    Hermes を動かすユーザー（既定 hermes）
 #     --hermes-home    Hermes のフォルダ（既定 そのユーザーのホーム/.hermes）
+#     --no-serve       Tailscale の入口（8443）を切り替えない。Plasmod と並べて動かして確かめるとき用。
+#                      ポートは /etc/inkvault/env の INKVAULT_PORT（既定 8790）。切り替えは docs/MIGRATE-FROM-PLASMOD.md
 #     --check          前提を調べるだけ。何も変えない
 set -euo pipefail
 
@@ -18,11 +20,13 @@ HERMES_HOME=""
 SRC=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 LOGIN=""
 CHECK=0
+SERVE=1
 while [ $# -gt 0 ]; do
   case "$1" in
     --login) LOGIN=${2:?--login にログイン名が要る}; shift 2 ;;
     --hermes-user) HERMES_USER=${2:?--hermes-user にユーザー名が要る}; shift 2 ;;
     --hermes-home) HERMES_HOME=${2:?--hermes-home にパスが要る}; shift 2 ;;
+    --no-serve) SERVE=0; shift ;;
     --check) CHECK=1; shift ;;
     -h|--help) sed -n '2,10p' "$0" | cut -c3-; exit 0 ;;
     *) echo "知らない指定: $1" >&2; exit 2 ;;
@@ -149,16 +153,24 @@ systemctl daemon-reload
 systemctl enable --now inkvault-rootd
 systemctl enable inkvault
 systemctl restart inkvault
+# 待つポートは env の INKVAULT_PORT（無ければ 8790）。並べて動かすときは変えてある
+PORT=$(sed -n 's/^INKVAULT_PORT=//p' "$ETC/env" | tail -1)
+PORT=${PORT:-8790}
+[[ $PORT =~ ^[0-9]+$ ]] || die "INKVAULT_PORT の形が違う: $PORT"
 for _ in $(seq 1 30); do
-  curl -fsS -m 2 -o /dev/null http://127.0.0.1:8790/api/health && break
+  curl -fsS -m 2 -o /dev/null "http://127.0.0.1:$PORT/api/health" && break
   sleep 1
 done
-curl -fsS -m 2 -o /dev/null http://127.0.0.1:8790/api/health || die "アプリが起動しません: journalctl -u inkvault -n 30"
+curl -fsS -m 2 -o /dev/null "http://127.0.0.1:$PORT/api/health" || die "アプリが起動しません: journalctl -u inkvault -n 30"
 
 step "Tailscale の入口"
-INKVAULT_TS_LOGIN=$LOGIN bash "$OPT/deploy/tailscale/setup.sh"
+INKVAULT_TS_LOGIN=$LOGIN INKVAULT_TS_SERVE=$SERVE bash "$OPT/deploy/tailscale/setup.sh"
 
 step "できました"
-echo "  開く: https://$HOSTNAME_TS:8443"
+if [ "$SERVE" = 1 ]; then
+  echo "  開く: https://$HOSTNAME_TS:8443"
+else
+  echo "  入口（8443）は切り替えていません。アプリは 127.0.0.1:$PORT と /run/inkvault/ts.sock で動いています"
+fi
 echo "  （Tailscale につないだ端末で、$LOGIN のログインだけが開けます）"
 echo "  Android アプリは GitHub の Releases から。最初の画面に上の住所を入れてください"
