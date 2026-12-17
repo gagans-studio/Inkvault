@@ -1,19 +1,15 @@
-// 初回の案内。呼び名、つながっているエージェント、チーム、通知とアプリを順に確かめる。あとからすべて設定で変えられる。
+// 初回の案内。呼び名、通知とアプリを順に確かめる。あとからすべて設定で変えられる。
 import { useEffect, useState } from "react";
-import type { RuntimeKind, Team } from "../shared/types";
-import { TeamFlag } from "./team-flag";
 import { t, lang, setLang } from "./i18n";
 import { finishSetup, getAbout, saveOwner } from "./identity";
 
 interface SetupInfo {
-  agents: { id: string; name: string; available: boolean; runtime: RuntimeKind }[];
-  teams: Team[];
   github: boolean;
   rootd: boolean;
   publicUrl: string;
 }
 
-const STEPS = ["はじめに", "エージェント", "チーム", "通知とアプリ"];
+const STEPS = ["はじめに", "通知とアプリ"];
 
 function Row({ ok, title, note }: { ok: boolean | null; title: string; note?: string }) {
   return (
@@ -51,7 +47,6 @@ export function Welcome() {
     }
   };
 
-  const ready = (info?.agents ?? []).filter((a) => a.available);
   return (
     <main className="mx-auto flex h-full w-full max-w-[520px] flex-col gap-4 overflow-y-auto px-5 pb-[max(env(safe-area-inset-bottom),20px)] pt-[max(env(safe-area-inset-top),24px)]">
       <div className="flex items-center gap-1.5" role="status" aria-label={`${step + 1} / ${STEPS.length}`}>
@@ -62,7 +57,7 @@ export function Welcome() {
 
       {step === 0 && (
         <div className="flex flex-col gap-3">
-          <p className="m-0 text-[14px] leading-relaxed text-ink-2">{t("AI エージェントのチームを、ここから指揮します。最初に少しだけ確かめます。あとからすべて設定で変えられます。")}</p>
+          <p className="m-0 text-[14px] leading-relaxed text-ink-2">{t("タスク・メモ・ルーティーンを、AI エージェントといっしょに使います。最初に少しだけ確かめます。あとからすべて設定で変えられます。")}</p>
           <label className="flex flex-col gap-1.5 text-[13px] text-mute">
             {t("あなたの呼び名")}
             <input autoFocus value={name} maxLength={40} onChange={(e) => setName(e.target.value)} className="h-12 rounded-xl border border-line-2 bg-panel px-3.5 text-[16px] text-ink outline-none focus:border-ink" />
@@ -78,38 +73,6 @@ export function Welcome() {
       )}
 
       {step === 1 && (
-        <div className="flex flex-col gap-3">
-          <p className="m-0 text-[14px] leading-relaxed text-ink-2">{t("Hermes のプロファイルが、エージェントとして自動で並びます。名前や顔は設定で変えられます。")}</p>
-          <ul className="m-0 flex list-none flex-col gap-2 p-0">
-            {info === null && <Row ok={null} title={t("確かめています…")} />}
-            {info?.agents.map((a) => <Row key={a.id} ok={a.available} title={a.name} note={a.runtime === "claude-code" ? "Claude Code" : "Hermes"} />)}
-          </ul>
-          {info && ready.length === 0 && (
-            <div className="rounded-xl border border-line-2 px-3 py-2.5 text-[13px] leading-relaxed text-ink-2">
-              {t("エージェントが見つかりません。Hermes の .env に API_SERVER_KEY があるか確かめて、gateway とアプリを再起動してください。あとからでも構いません。")}
-              <button onClick={() => void load()} className="mt-2 block rounded-pill border border-line-2 px-3 py-1.5 text-[12.5px]">{t("もう一度確かめる")}</button>
-            </div>
-          )}
-        </div>
-      )}
-
-      {step === 2 && (
-        <div className="flex flex-col gap-3">
-          <p className="m-0 text-[14px] leading-relaxed text-ink-2">{t("エージェントはチームに分けられます。最初から2つの例が入っています。名前を変えても、足しても、消しても構いません。")}</p>
-          <ul className="m-0 flex list-none flex-col gap-2 p-0">
-            {info?.teams.map((x) => (
-              <li key={x.id} className="flex items-center gap-2.5 rounded-xl border border-line bg-panel px-3 py-2.5 text-[13.5px]">
-                <TeamFlag team={x} width={13} />
-                <span className="flex-1 font-semibold">{x.name}</span>
-                <span className="text-[12px] text-mute">{x.delegable ? t("仕事を任せられる") : ""}</span>
-              </li>
-            ))}
-          </ul>
-          <p className="m-0 text-[12.5px] text-mute">{t("変えるときは 設定 → エージェント から。")}</p>
-        </div>
-      )}
-
-      {step === 3 && (
         <div className="flex flex-col gap-3">
           <ul className="m-0 flex list-none flex-col gap-2 p-0">
             <Row ok={info ? !!info.publicUrl : null} title={t("アプリの住所")} note={info?.publicUrl || t("未設定（INKVAULT_PUBLIC_URL）")} />

@@ -1,23 +1,18 @@
-// 許可リスト: アプリを開けるログイン（VPS タブ）と、エージェントが切り替えられるモデルの候補（エージェントのカード）。書き換えは root の作業（毎回パスワード）
+// 許可リスト: アプリを開けるログイン（VPS タブ）。書き換えは root の作業（毎回パスワード）
 import { ownerProof, SecretInput, useOwnerSecret } from "./owner-auth";
 import { ing, Dots } from "./dots";
 import { useEffect, useState } from "react";
 
-type Choice = { provider: string; model: string; label?: string; note?: string };
-type Cur = { provider: string | null; model: string | null };
 interface Data {
   logins: string[];
   me: string;
   rootd: boolean;
-  models: Record<string, Choice[]>;
-  current: Record<string, Cur>;
-  error?: string;
 }
 
 const field = "min-h-9 min-w-0 rounded-lg border border-line-2 bg-transparent px-2.5 text-[12.5px] outline-none";
 
 /** パスワードを聞いて root で書き換える。結果は root 作業の記録（#/root/ID）で見る */
-function SaveBar({ kind, payload, dirty, onReset }: { kind: "logins" | "models"; payload: unknown; dirty: boolean; onReset: () => void }) {
+function SaveBar({ kind, payload, dirty, onReset }: { kind: "logins"; payload: unknown; dirty: boolean; onReset: () => void }) {
   const [secret, setSecret] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -51,7 +46,7 @@ function SaveBar({ kind, payload, dirty, onReset }: { kind: "logins" | "models";
       }}
     >
       <p className="m-0 text-[11.5px] text-orange-ink">
-        {kind === "logins" ? "root で /etc/inkvault/env を書き換え、数秒後にアプリを再起動する" : "root で /etc/inkvault-models.json を書き換える（再起動は要らない）"}
+        root で /etc/inkvault/env を書き換え、数秒後にアプリを再起動する
       </p>
       <div className="flex gap-2">
         <div className="flex min-w-0 flex-1 items-center"><SecretInput value={secret} onChange={setSecret} className={`${field} min-h-10 w-full`} /></div>
@@ -130,51 +125,6 @@ function loadAllowlists(): Promise<Data> {
       throw e;
     });
   return cached;
-}
-
-/** エージェント1人の、切り替えられるモデルの候補を編集する（エージェントのカードの中） */
-export function ModelCandidates({ profile }: { profile: string }) {
-  const [d, setD] = useState<Data | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    loadAllowlists().then(setD).catch((e) => setError(e instanceof Error ? e.message : String(e)));
-  }, []);
-  if (error) return <div className="text-[12px] text-mute">{error}</div>;
-  if (!d) return <div className="text-[12px] text-mute">読み込んでいます<Dots /></div>;
-  if (d.error) return <div className="text-[12px] text-orange-ink">{d.error}</div>;
-  return (
-    <>
-      {!d.rootd && <div className="mb-2 text-[12px] text-orange-ink">inkvault-rootd が使えないので、見るだけ（変えるには setup.sh の root 作業の部品が要る）</div>}
-      <CandidateRows profile={profile} initial={d.models[profile] ?? []} />
-    </>
-  );
-}
-
-function CandidateRows({ profile, initial }: { profile: string; initial: Choice[] }) {
-  const [rows, setRows] = useState(initial);
-  const dirty = JSON.stringify(rows) !== JSON.stringify(initial);
-  const set = (i: number, k: keyof Choice, v: string) => setRows(rows.map((c, j) => (j === i ? { ...c, [k]: v } : c)));
-  const payload = { [profile]: rows.map(({ label, ...c }) => ({ ...c, ...(label?.trim() ? { label: label.trim() } : {}) })) };
-  return (
-    <div className="flex flex-col gap-1.5">
-      <p className="m-0 text-[11px] leading-relaxed text-mute">Hermes の設定から自動で見つかるモデルとは別に、ここで選択肢を手動登録できる。変更には root の本人確認が必要</p>
-      {rows.length === 0 && <div className="text-[12px] text-mute">手動で登録したモデルはまだ無い</div>}
-      {rows.map((c, i) => (
-        <div key={i} className="grid grid-cols-[5.5rem_1fr_auto] items-center gap-1.5 rounded-lg bg-chip/50 p-1.5">
-          <input value={c.provider} onChange={(e) => set(i, "provider", e.target.value)} placeholder="provider" aria-label="プロバイダー" autoCapitalize="off" spellCheck={false} className={`${field} font-mono`} />
-          <input value={c.model} onChange={(e) => set(i, "model", e.target.value)} placeholder="model" aria-label="モデル" autoCapitalize="off" spellCheck={false} className={`${field} font-mono`} />
-          <X onClick={() => setRows(rows.filter((_, j) => j !== i))} label="外す" />
-          <input value={c.label ?? ""} onChange={(e) => set(i, "label", e.target.value)} placeholder="表示名（任意）" aria-label="表示名" className={`${field} col-span-2`} />
-        </div>
-      ))}
-      <div className="flex flex-wrap gap-1.5">
-        <button type="button" onClick={() => setRows([...rows, { provider: "", model: "" }])} className="min-h-8 rounded-pill border border-line-2 px-3 text-[12px]">
-          ＋ 候補を足す
-        </button>
-      </div>
-      <SaveBar kind="models" payload={payload} dirty={dirty} onReset={() => setRows(initial)} />
-    </div>
-  );
 }
 
 /** VPS タブ: アプリを開けるログイン */

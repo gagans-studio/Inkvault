@@ -214,10 +214,10 @@ export function Report({ snap }: { snap: Snapshot | null }) {
   const save = async () => {
     if (!report || !note.trim()) return;
     const s = report.slides[i];
-    const res = await fetch("/api/notes", {
+    const res = await fetch("/api/apptasks", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ title: note.trim().split("\n")[0].slice(0, 80), body: `${note.trim()}\n\n（レポート「${slideTitle(s)}」より）`, source: "report" }),
+      body: JSON.stringify({ title: note.trim().split("\n")[0].slice(0, 80), body: `${note.trim()}\n\n（レポート「${slideTitle(s)}」より）`, status: "inbox" }),
     });
     if (res.ok) {
       setSaved("カードにしました");

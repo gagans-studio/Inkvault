@@ -36,3 +36,6 @@ export function tzOffsetMs(ms: number): number {
 
 /** その時刻の日付（YYYY-MM-DD） */
 export const localDay = (ms: number = Date.now()) => new Date(ms + tzOffsetMs(ms)).toISOString().slice(0, 10);
+
+/** 日付（YYYY-MM-DD）を n 日ずらす */
+export const shiftDay = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);

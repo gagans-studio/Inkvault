@@ -7,7 +7,7 @@ Inkvault の全体の地図。機能の一覧は [README](../README.md)、設置
 - [2. 入口（どこから入るか）](#2-入口どこから入るか)
 - [3. 権限の分け方（誰が何をできるか）](#3-権限の分け方誰が何をできるか)
 - [4. タスクとカード](#4-タスクとカード)
-- [5. カンバンとの関係](#5-カンバンとの関係)
+- [5. エージェントとの受け渡し](#5-エージェントとの受け渡し)
 - [6. root 作業の承認](#6-root-作業の承認)
 - [7. 変更が本番に入るまで（デプロイ）](#7-変更が本番に入るまでデプロイ)
 - [8. Android アプリ（APK）](#8-android-アプリapk)
@@ -29,12 +29,9 @@ flowchart TB
 
   subgraph VPS["VPS（サーバー）"]
     APP["Inkvault アプリ<br/>Bun + Hono / ユーザー inkvault"]
-    BROKER["仲介 broker<br/>（hermes の権限）"]
-    BRIDGE["inkvault-bridge<br/>（cc の権限）"]
     ROOTD["inkvault-rootd<br/>（root・パスワード承認）"]
     SPOOL["受け渡しフォルダ<br/>inkvault-task / inkvault-memo"]
-    HERMES["Hermes<br/>業務・経理・デザイン・監察のエージェント"]
-    DEV_AGENT["開発エージェント<br/>Claude Code"]
+    AGENTS["エージェント<br/>（VPS 上の別ユーザー）"]
     DEPLOY["自動デプロイ（root）"]
   end
 
@@ -45,22 +42,19 @@ flowchart TB
   TS -- "unix ソケット" --> APP
   APP -. "通知（つなぎっぱなし）" .-> APK
 
-  APP --> BROKER --> HERMES
-  APP --> BRIDGE --> DEV_AGENT
   APP -- "承認の中継" --> ROOTD
-  HERMES --> SPOOL
-  DEV_AGENT --> SPOOL
+  AGENTS --> SPOOL
   SPOOL --> APP
-  DEV_AGENT -- "rootreq" --> ROOTD
+  AGENTS -- "rootreq" --> ROOTD
 
-  DEV_AGENT -- "PR" --> GH
+  AGENTS -- "PR" --> GH
   GH -- "main" --> DEPLOY --> APP
   GH -. ".apk（Releases）" .-> APK
 ```
 
 ポイント:
 
-- **アプリは司令塔だが、自分では何も実行しない**。カンバンや Hermes を動かすのは仲介（hermes の権限）、開発エージェントとの話は bridge（cc の権限）、root の作業は inkvault-rootd（root）。アプリはそれぞれに「決まった依頼」を渡すだけ
+- **アプリは台帳であり、自分では何も実行しない**。root の作業は inkvault-rootd（root）に頼む。アプリ自身は最小の権限で動く
 - **エージェントからアプリへの書き込み**（タスクの登録・メモ）は、受け渡しフォルダに依頼ファイルを置く形（`inkvault-task` / `inkvault-memo`）。鍵は使わず、ファイルの持ち主（OS のユーザー）で「誰が書いたか」を決める
 - 画面はブラウザでも APK でも同じもの（APK は VPS の画面を表示している）
 
@@ -77,109 +71,74 @@ flowchart LR
   P["スマホ・PC<br/>（Tailscale オン）"] --> S["tailscale serve :8443"]
   S --> U["unix ソケット<br/>/run/inkvault/ts.sock<br/>（開けるのは tailscaled とアプリだけ）"]
   U --> A["アプリ<br/>本人 = Tailscale-User-Login<br/>を許可リストと照らす"]
-  X["VPS の中の他のユーザー<br/>（開発エージェント など）"] -. "ソケットを開けない" .-x U
+  X["VPS の中の他のユーザー<br/>（エージェント など）"] -. "ソケットを開けない" .-x U
   X -. "127.0.0.1 にヘッダーを付けても" .-x A
 ```
 
 - ソケットから来たリクエストにだけ、アプリの中で「Tailscale から来た」という印を付ける。印はリクエストの中身では作れないので、なりすましできない（`src/server/auth.ts`）
-- **VPS 自身から tailnet 越しに来たもの（開発エージェントなど VPS の中のユーザー）は断る**。VPS の端末の持ち主もオーナーなので、そのままだと tailscaled が「オーナー」の名前を付けてしまうため（`X-Forwarded-For` が VPS 自身の住所なら 403）
+- **VPS 自身から tailnet 越しに来たもの（エージェントなど VPS の中のユーザー）は断る**。VPS の端末の持ち主もオーナーなので、そのままだと tailscaled が「オーナー」の名前を付けてしまうため（`X-Forwarded-For` が VPS 自身の住所なら 403）
 - root 作業の承認も、Tailscale の入口から（本人＋パスワード）できる
 
 ## 3. 権限の分け方（誰が何をできるか）
 
-いちばん大事な設計は「**開発エージェントが自分の依頼を自分で承認できない**」こと。そのために、OS のユーザーを分けている。
+いちばん大事な設計は「**エージェントが自分の依頼を自分で承認できない**」こと。そのために、OS のユーザーを分けている。
 
 | 誰（OS のユーザー） | 何をする | できないこと |
 |---|---|---|
-| **inkvault**（アプリ） | 画面・API、判断の記録、仲介・bridge・inkvault-rootd への依頼 | コード（/opt）を書き換える、root の作業を直接する |
-| **hermes**（Hermes のエージェント） | エージェントたちのカンバン・cron・チャット。仲介はこの権限で動く | アプリの DB を直接さわる（inkvault-task 経由だけ） |
-| **cc**（開発エージェント） | 開発・PR、rootreq で root 作業を依頼、inkvault-task | 自分の rootreq を承認する、アプリの DB・設定を読む、仲介を呼ぶ |
+| **inkvault**（アプリ） | 画面・API、判断の記録、inkvault-rootd への依頼 | コード（/opt）を書き換える、root の作業を直接する |
+| **エージェント**（VPS の別ユーザー） | `inkvault-task` / `inkvault-memo` で書く（持ち主の OS ユーザーが書き手になる）、開発・PR | アプリの DB・設定を読む、自分の rootreq を承認する |
 | **root**（inkvault-rootd・自動デプロイ） | 承認された root 作業、/opt への反映 | パスワード無しで依頼を実行する |
 | **オーナー** | 判断・承認（パスワード）、マージ、外部サービスの設定 | — |
 
-鍵・トークン（GitHub・Hermes の API など）は `/etc/inkvault/env`（root とアプリだけが読める）にだけ置く。
+鍵・トークン（GitHub など）は `/etc/inkvault/env`（root とアプリだけが読める）にだけ置く。
 
 ## 4. タスクとカード
 
 **カード＝Inbox のタスクの見え方**。カードを別に作る処理は無く、何かが起きたら「Inbox のタスクとして投げる」か「元のタスクを Inbox に移す」だけ。
 
-### 状態は4つ
+### 状態
 
 ```mermaid
 stateDiagram-v2
-  [*] --> Inbox: 見回り・カンバン・承認依頼・メモ
+  [*] --> Inbox: エージェントの提案・メモ・見回り
   [*] --> やる: 画面で足す / inkvault-task --status todo
-  [*] --> 任せ中: inkvault-task --status doing
-  Inbox --> やる: 自分でやる
-  Inbox --> 任せ中: 〇〇に任せる / 進めて / 下書きを頼む
-  Inbox --> 完了: 完了 / 不要 / 許可・拒否
-  任せ中 --> Inbox: カンバンが止まった・レビュー待ち
-  任せ中 --> 完了: カンバンが完了
+  Inbox --> やる: やる（選択肢を押す）
+  Inbox --> 完了: 完了 / 不要
+  Inbox --> Inbox: あとで（3時間・明日の朝・来週に戻る）
   やる --> 完了: チェック
-  完了 --> Inbox: 元に新しい動き（返信が来た 等）
+  完了 --> Inbox: 元に新しい動き
 ```
 
-| 状態（画面の名前） | 意味 | チャット画面のカード |
-|---|---|---|
-| Inbox | オーナーが決める | 出る |
-| Todo（やる） | オーナーが自分でやる | 出ない（期日が近いと右の列に出る） |
-| AI-Driven（任せ中） | エージェントがカンバンで作業している | 出ない |
-| Done（完了） | 終わった。理由が「不要」のものは小さく「不要」と出る | 出ない |
+| 状態（画面の名前） | 意味 |
+|---|---|
+| Inbox | オーナーが決める。ホームの Inbox に出る |
+| Todo（やる） | オーナーがやる。期日が近いと出る |
+| Doing | エージェントが付ける「作業中」の目印（既存データのために残している） |
+| Done（完了） | 終わった。理由が「不要」のものは小さく「不要」と出る |
 
-Inbox・Todo・AI-Driven をまとめた絞り込みが Undone。
-
-**滞留**: 開いているタスクのうち、最後に動いてから（`updated_at`）状態ごとの日数を過ぎたもの（既定 AI-Driven 1日・Todo 14日・Inbox 7日、`INKVAULT_STALE_DAYS` で変える）。タスクの一覧の「滞留」で絞ると、状態ごとに長く動いていない順に並び、行に「n日 動きなし」が出る。状態の意味や件数の数え方は変えない（見え方だけ）。
+**滞留**: 開いているタスクのうち、最後に動いてから（`updated_at`）状態ごとの日数を過ぎたもの（`INKVAULT_STALE_DAYS` で変える）。
 
 ### タスクの元
 
 | 元 | どう入るか |
 |---|---|
-| メール・Beeper・ops の見回り | `inkvault-task add`（同じ元は1件にまとまる。判断は残る）。**Inbox は問いの形＋3行で書く**（スキル `inbox-card`） |
-| カンバンが止まった・レビュー待ち・仕分け待ち | アプリが自動で Inbox のタスクにする（任せたタスクなら、元のタスクを Inbox に戻す） |
-| 開発エージェントの承認依頼（ツールの実行など） | アプリが自動で Inbox のタスクにする |
-| カードのメモ | 同上 |
-| 計画の段・子タスク（開発エージェント） | `inkvault-task add --status doing`（Inbox にしない） |
+| エージェントの見回り・提案 | `inkvault-task add`（同じ元は1件にまとまる。判断は残る）。**Inbox は問いの形＋3行で書く** |
+| 共有メニュー・メモ | Inbox のタスクになる |
 | 画面で足す | 「やる」で入る |
 
-カードのボタンは「**押すとどの状態に移るか**」の名前で揃えている（AI が付けた最大3つの選択肢／完了／不要／あとで、ほか元に合わせて 進めて・やり直し・許可・拒否 など）。
+カードのボタンは、完了・不要・あとで・コメントが固定で、エージェントが付けた選択肢（最大3つ）を押すと、選んだ内容とコメントを記録して Todo にする。
 
-## 5. カンバンとの関係
+## 5. エージェントとの受け渡し
 
-カンバン（Hermes）は**エージェントの作業場**、タスクは**オーナーの台帳**。1つのタスクに、エージェントの作業（カンバンのカード）が1枚ぶら下がる（`kanban_id`）。
-
-```mermaid
-sequenceDiagram
-  actor T as オーナー
-  participant A as アプリ（タスク）
-  participant K as カンバン（Hermes）
-  participant E as エージェント
-
-  T->>A: カードで「経理エージェントに任せる」
-  A->>K: カードを作る（題・本文・元）
-  A->>A: タスク → 任せ中
-  K->>E: 担当が拾って作業
-  E-->>K: 止まった（確認したいことがある）
-  K-->>A: 止まったのを見つける
-  A->>A: 同じタスク → Inbox（カードに出る）
-  T->>A: 「指示して進めて」
-  A->>K: コメントを付けて再開
-  A->>A: タスク → 任せ中
-  E-->>K: 完了
-  K-->>A: 完了を見つける
-  A->>A: タスク → 完了
-```
-
-- タスクが正本で、カンバンは実行の記録。エージェントが自分で作ったカンバンも、進行中なら AI-Driven のタスクになり、止まったら Inbox に移る
-- カンバンのカードが完了するか一覧から消える（アーカイブなど）と、つないだタスクは Done になる
-- カンバンにつながらない AI-Driven は、エージェントが `inkvault-task status` で動かす
+エージェントはアプリを直接呼ばず、`inkvault-task` / `inkvault-memo` が置く依頼ファイルで書き込む。アプリは書き手を「ファイルの持ち主の OS ユーザー」で決め、鍵は使わない。同じ（source, key）は1件にまとまる。
 
 ## 6. root 作業の承認
 
-開発エージェント（cc）が VPS の root 作業をしたいときは、必ずオーナーのパスワード承認を通る。
+エージェント（cc）が VPS の root 作業をしたいときは、必ずオーナーのパスワード承認を通る。
 
 ```mermaid
 sequenceDiagram
-  participant C as 開発エージェント（cc）
+  participant C as エージェント（cc）
   participant R as inkvault-rootd（root）
   participant A as アプリ
   actor T as オーナー
@@ -196,25 +155,19 @@ sequenceDiagram
 - パスワードは保存もログもしない。5回間違えると15分ロック。1つの依頼は1回だけ実行
 - 読むだけの調べ（`rootreq inspect`）と、決まった部品（`rootreq action`。差分・控え・元に戻すつき）もある
 
-## エージェントの動かし方とチーム
-
-エージェントの本体は Hermes で、これは必須です。Claude Code は任意の追加で、1つだけ持てます。サーバーは両方を `AgentRuntime` という同じ形で扱い（`src/server/sessions.ts`）、画面は「止められるか」などのできること（`RUNTIME_CAPS`）を見て出し分けます。
-
-チームはエージェントのまとまりで、DB に持ちます（`src/server/teams.ts`）。レポートでの出し方（毎日／週）、任せ先に出すか、図でハブの下に置くかをチームごとに決めます。実働と監察は最初から入っている例です。
-
 ## 7. 変更が本番に入るまで（デプロイ）
 
 ```mermaid
 flowchart LR
-  PR["開発エージェントが PR"] --> M["オーナーがマージ"]
+  PR["エージェントが PR"] --> M["オーナーがマージ"]
   M --> D{"自動デプロイ<br/>（root の timer）"}
   D -- "ふつうの変更<br/>（src/ など）" --> OPT["/opt に入れて再起動"]
-  D -- "root 系の変更<br/>broker/ rootd/<br/>deploy/systemd 等" --> HOLD["保留して通知"]
-  HOLD --> RR["開発エージェントが rootreq（apply-held）"] --> T["オーナーが承認"] --> OPT
+  D -- "root 系の変更<br/>rootd/<br/>deploy/systemd 等" --> HOLD["保留して通知"]
+  HOLD --> RR["エージェントが rootreq（apply-held）"] --> T["オーナーが承認"] --> OPT
 ```
 
 - 自動デプロイは、GitHub の main の commit がオーナーのマージ（署名つき）であることを確かめてから入れる
-- 保留中は、それ以降の変更もすべて止まる。マージ後は保留の通知を見て、開発エージェントが apply-held を出す
+- 保留中は、それ以降の変更もすべて止まる。マージ後は保留の通知を見て、エージェントが apply-held を出す
 - 様子は `/var/lib/inkvault-deploy/`（deployed・build.log）
 
 ## 8. Android アプリ（APK）
@@ -259,14 +212,12 @@ flowchart TB
 | `src/server/` | アプリのサーバー（Bun + Hono）。`app.ts` と `routes/` API、`hub.ts` 状態の持ち主・判断の実行、`model.ts` カードの組み立て、`tasks.ts` タスク、`auth.ts` 本人確認、`index.ts` 起動（TCP と Tailscale のソケット） |
 | `src/web/` | 画面（React + Tailwind の PWA） |
 | `src/shared/types.ts` | サーバーと画面で共通の型 |
-| `broker/` | 仲介（hermes の権限。カンバン・cron・モデルなど決まった操作だけ） |
 | `rootd/` | inkvault-rootd（root の作業の承認と実行）と `rootreq` |
 | `apk/` | Android アプリ（Capacitor）。`www/index.html` が入口の画面 |
 | `.github/workflows/apk.yml` | APK のビルドと Release |
 | `docs/INSTALL.md` | 入れ方と運用 |
 | `deploy/autodeploy/` | 自動デプロイ |
 | `deploy/memo-spool/` | `inkvault-task` / `inkvault-memo`（エージェントからアプリへの受け渡し） |
-| `deploy/hermes-skills/` | Hermes のスキル（`inbox-card` など） |
+| `deploy/hermes-skills/` | エージェント向けのスキル（`inbox-card` など。名前は Plasmod の名残） |
 | `deploy/tailscale/` | Tailscale の入口の設置 |
-| `bridge/` | 開発エージェントとアプリをつなぐ bridge の本体とテスト |
 | `tests/` | テスト（`bun test`） |
