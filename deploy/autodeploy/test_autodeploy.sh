@@ -77,8 +77,8 @@ run; NEW=$(git rev-parse HEAD)
 
 run; [ "$(grep -c 'systemctl restart' "$T/log")" = 2 ] && pass "変わっていなければ何もしない" || fail "二度目"
 
-mkdir -p broker; commit "$OWNER" "$FPR" broker/x "Merge pull request #3（仲介を変える）"
-run; grep -q "手作業が要る" "$T/out" && grep -q "broker/x" "$T/out" && [ "$(cat "$T/state/deployed")" = "$NEW" ] && pass "仲介の変更は自動では入れない" || fail "hold"
+mkdir -p rootd; commit "$OWNER" "$FPR" rootd/x "Merge pull request #3（root の窓口を変える）"
+run; grep -q "手作業が要る" "$T/out" && grep -q "rootd/x" "$T/out" && [ "$(cat "$T/state/deployed")" = "$NEW" ] && pass "root 系の変更は自動では入れない" || fail "hold"
 echo "$(git rev-parse HEAD)" >"$T/state/deployed"   # 管理者が手で入れた想定
 
 FAIL_BUILD=1 commit "$OWNER" "$FPR" e.txt "Merge pull request #4（テストが落ちる）"

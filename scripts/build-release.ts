@@ -2,14 +2,14 @@
 //   bun scripts/build-release.ts <版 例 3.0.0> <出力先ディレクトリ>
 // 前提: `bun install --frozen-lockfile` と `bun run build` が済んでいる。
 // 出力: inkvault-<版>.tar.gz（アプリ本体: server・shared・ビルド済み画面・本番の依存）と manifest.json。
-// 権限を変える部品（broker・bridge・rootd・sudoers・systemd・autodeploy）はパッケージに入れず、
+// 権限を変える部品（rootd・sudoers・systemd・autodeploy）はパッケージに入れず、
 // manifest の privileged に指紋だけ載せる。更新側は、これが入れてある版と違えば通常の更新とは別に確認を求める。
 import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 
 /** deploy/autodeploy/inkvault-deploy の HOLD_RE と同じ範囲 */
-export const PRIVILEGED = ["broker", "bridge", "rootd", "deploy/sudoers", "deploy/systemd", "deploy/tmpfiles", "deploy/autodeploy", "deploy/rootd", "deploy/update"];
+export const PRIVILEGED = ["rootd", "deploy/sudoers", "deploy/systemd", "deploy/tmpfiles", "deploy/autodeploy", "deploy/rootd", "deploy/update"];
 export const APP_FILES = ["package.json", "bun.lock", "bunfig.toml", "LICENSE", "CHANGELOG.md", "src/server", "src/shared", "dist/web"];
 
 export const VERSION_RE = /^\d{1,4}\.\d{1,4}\.\d{1,4}$/;

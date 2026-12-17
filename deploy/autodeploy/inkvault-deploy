@@ -7,7 +7,7 @@
 # （author のメールはアカウント名を変えると変わり、変えるたびに自動デプロイが止まったため、照合をやめた）
 # 開発エージェント（cc）の ~/work は使わない。GitHub から root 所有の場所に取ってくる。
 # ビルドとテストは権限の無い BUILD_USER で行い、通ったら /opt に入れて restart → 動作確認。
-# だめなら前の版に戻す。root の作業が要る変更（仲介・bridge・sudoers など）は自動では入れない。
+# だめなら前の版に戻す。root の作業が要る変更（sudoers・systemd・rootd など）は自動では入れない。
 set -euo pipefail
 # inkvault-rootd（UMask=0077）から apply-held 経由で呼ばれても、/opt を inkvault が読める権限で作る
 umask 022
@@ -27,7 +27,7 @@ APP_ENV=${APP_ENV:-/etc/inkvault/env}
 GNUPGHOME=${GNUPGHOME:-/etc/inkvault-deploy/gnupg}
 export GNUPGHOME
 # 自動で入れない場所（root の手作業が要る）
-HOLD_RE=${HOLD_RE:-'^(broker/|bridge/|rootd/|deploy/(sudoers|systemd|tmpfiles|autodeploy|rootd|update)/)'}
+HOLD_RE=${HOLD_RE:-'^(rootd/|deploy/(sudoers|systemd|tmpfiles|autodeploy|rootd|update)/)'}
 # テスト用: ビルドを別ユーザーで動かすコマンド（既定は runuser）
 AS_BUILD=${AS_BUILD-runuser -u "$BUILD_USER" --}
 

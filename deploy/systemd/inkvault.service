@@ -1,6 +1,6 @@
 [Unit]
 Description=Inkvault (AI agent control app)
-After=network-online.target inkvault-bridge.service
+After=network-online.target
 Wants=network-online.target
 
 [Service]
@@ -10,12 +10,10 @@ Group=inkvault
 WorkingDirectory=/opt/inkvault
 EnvironmentFile=/etc/inkvault/env
 Environment=INKVAULT_DATA_DIR=/var/lib/inkvault
-Environment=INKVAULT_BRIDGE_SOCK=/run/inkvault-dev/app.sock
 StateDirectory=inkvault
 ExecStart=/usr/local/bin/bun run src/server/index.ts
 Restart=always
 RestartSec=5
-# sudo（broker 呼び出し）が要るので NoNewPrivileges は付けない
 ProtectSystem=strict
 
 [Install]

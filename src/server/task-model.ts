@@ -49,28 +49,6 @@ export interface TaskInput {
   status?: "inbox" | "todo" | "doing";
 }
 
-/**
- * カンバン・承認依頼・カードのメモのカードを、Inbox のタスクとして記録するための入力（2026-10-29「Inbox＝カード、例外なし」）。
- * source は kanban / perm / note、key はその元の ID
- */
-export interface MirrorInput {
-  cardKey: string;
-  source: "kanban" | "perm" | "note";
-  key: string;
-  title: string;
-  body: string;
-  kind: InboxKind;
-  /** カードを出した人（created_by に入れる） */
-  agent: string;
-  /** カードの時刻（ms）。判断より新しければ、閉じたタスクを Inbox に戻す */
-  createdAt: number;
-  url?: string | null;
-  /** カンバンのカードなら、その番号。アプリのタスクから任せたカードなら、元のタスクを Inbox に戻す */
-  kanbanId?: string;
-  /** 開き直したときに記録に残す文 */
-  reopenText: string;
-}
-
 /** 元が無くなって自動で閉じたときの記録の書き手 */
 export const GONE = "auto";
 
