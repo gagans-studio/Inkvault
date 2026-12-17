@@ -36,7 +36,9 @@ export const nativeOutdated = () => {
   }
 };
 export const nativeAvailable = () => nativeMemo() !== null;
-export const isNativeCred = (credId: string) => credId.startsWith(NATIVE_PREFIX);
+/** Plasmod 時代の APK が付けた名前。移した鍵束にそのまま残っている（保存データなので改名しない） */
+const LEGACY_NATIVE_PREFIX = "plasmod-memo-";
+export const isNativeCred = (credId: string) => credId.startsWith(NATIVE_PREFIX) || credId.startsWith(LEGACY_NATIVE_PREFIX);
 /** 指紋・顔で開く手段を、この端末で登録できるか */
 export const biometricUnlockAvailable = () => nativeAvailable() || (!nativeBridge() && prfAvailable());
 /** 鍵束にある指紋・顔の包みを、この端末で使えるか（Keystore の鍵はその端末にだけある） */
