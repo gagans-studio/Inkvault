@@ -24,9 +24,38 @@ import uuid
 
 SPOOL = os.environ.get("INKVAULT_MEMO_SPOOL", "/var/lib/inkvault-spool/memo")
 TIMEOUT = float(os.environ.get("INKVAULT_MEMO_TIMEOUT", "15"))
+# HTTP で書くとき（別のマシンから）: INKVAULT_URL=https://<machine>.<tailnet>.ts.net:8443 と INKVAULT_TOKEN（管理者が渡した鍵）。
+# 書き手の名前はトークンで決まる。両方あれば受け渡しフォルダではなく HTTP を使う
+URL = os.environ.get("INKVAULT_URL", "").rstrip("/")
+TOKEN = os.environ.get("INKVAULT_TOKEN", "")
+
+
+def call_http(op, args, as_=None):
+    import urllib.error
+    import urllib.request
+
+    headers = {"Authorization": "Bearer " + TOKEN, "Content-Type": "application/json"}
+    if as_:
+        headers["X-Inkvault-As"] = as_
+    req = urllib.request.Request(URL + "/api/agent/" + op, data=json.dumps(args, ensure_ascii=False).encode("utf-8"), headers=headers, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
+            reply = json.load(r)
+    except urllib.error.HTTPError as e:
+        try:
+            reply = json.load(e)
+        except ValueError:
+            reply = {"ok": False, "error": f"HTTP {e.code}"}
+    except OSError as e:
+        sys.exit(f"inkvault-memo: アプリにつながらない（{e}）")
+    if not reply.get("ok"):
+        sys.exit(f"inkvault-memo: {reply.get('error')}")
+    return reply["result"]
 
 
 def call(op, args, as_=None):
+    if URL and TOKEN:
+        return call_http(op, args, as_)
     rid = uuid.uuid4().hex
     tmp = os.path.join(SPOOL, "in", rid + ".tmp")
     req = {"op": op, "args": args}

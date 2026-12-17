@@ -74,6 +74,8 @@ export const config = {
   memoSpool: env("INKVAULT_MEMO_SPOOL"),
   /** 受け渡しを使ってよい OS のユーザーと、記録に残す名前（user=名前,…） */
   memoAgents: env("INKVAULT_MEMO_AGENTS", "cc=dev,hermes=hermes"),
+  /** HTTP で書くエージェントの鍵。「名前=トークンの SHA-256（16進）,…」。トークン本体は置かない（例: printf %s "$TOKEN" | sha256sum） */
+  agentTokens: env("INKVAULT_AGENT_TOKENS"),
   /** マージされた PR の「Closes TASK-N」で、取り込んだタスクを済みにする（INKVAULT_GITHUB_TOKEN があるときだけ）。止めるなら 0 */
   taskCloseByPr: env("INKVAULT_TASK_CLOSE_BY_PR", "1") === "1",
   /** タスクの滞留とみなす日数（最後に動いてから）。例: doing=1,todo=14,inbox=7（書かない状態は既定、0 で見ない） */

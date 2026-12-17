@@ -130,7 +130,31 @@ stateDiagram-v2
 
 ## 5. エージェントとの受け渡し
 
-エージェントはアプリを直接呼ばず、`inkvault-task` / `inkvault-memo` が置く依頼ファイルで書き込む。アプリは書き手を「ファイルの持ち主の OS ユーザー」で決め、鍵は使わない。同じ（source, key）は1件にまとまる。
+エージェントがアプリに書く道は2つ。どちらも `inkvault-task` / `inkvault-memo` が使い、**書き手の名前が記録に残る**。同じ（source, key）は1件にまとまる。
+
+| 道 | 使う場面 | 書き手の決まり方 |
+|---|---|---|
+| 受け渡しフォルダ | 同じ VPS の別ユーザー | ファイルの持ち主の OS ユーザー（`INKVAULT_MEMO_AGENTS`） |
+| HTTP（`POST /api/agent/<op>`） | 別のマシン・別のサービス | `Authorization: Bearer` のトークン（`INKVAULT_AGENT_TOKENS`） |
+
+HTTP の使い方:
+
+```bash
+# 1. トークンを作る（本体は渡す相手だけが持つ。アプリには SHA-256 だけを置く）
+TOKEN=$(openssl rand -hex 32); printf %s "$TOKEN" | sha256sum
+# 2. /etc/inkvault/env に「名前=ハッシュ」を足して、アプリを再起動
+INKVAULT_AGENT_TOKENS=aki=<上のハッシュ>,bob=<別のハッシュ>
+# 3. エージェント側
+export INKVAULT_URL=https://<machine>.<tailnet>.ts.net:8443 INKVAULT_TOKEN=$TOKEN
+inkvault-task add --source mail --key k1 --title "返信してよいか？"
+# curl でも同じ（op はメモの create・list、task.upsert など。本文は JSON）
+curl -sS -X POST "$INKVAULT_URL/api/agent/task.upsert" -H "Authorization: Bearer $TOKEN" -d '{"source":"mail","key":"k1","title":"返信してよいか？"}'
+```
+
+- 書き手の名前はトークンで決まり、偽れない。同じトークンの中で名乗りを分けたいときだけ `X-Inkvault-As: acct`（記録は `aki/acct`）
+- トークンの設定が空なら窓口は 404。失敗が 1 分に 20 回を超えると、全体を一時的に止める（429。総当たりを遅らせる代わりに、嫌がらせで止められる）
+- 窓口が受けるのは `/api/agent/` だけ。ほかの API は Tailscale の本人確認のまま。秘密のメモの本文は読めない
+- 外すときは、その名前をリストから消して再起動
 
 ## 6. root 作業の承認
 

@@ -51,10 +51,11 @@ const tasks = new TaskStore(store.db, config.taskRefPrefix);
 const projects = new ProjectStore(store.db, memos, tasks);
 const habits = new HabitStore(store.db);
 hub.setTasks(tasks);
+const memoAgents = config.memoSpool ? agentUids(config.memoAgents, readFileSync("/etc/passwd", "utf8")) : new Map<number, string>();
+const spool = new MemoSpool(memos, config.memoSpool || "/nonexistent", memoAgents, tasks, () => hub.changed(), habits);
 if (config.memoSpool) {
-  const agents = agentUids(config.memoAgents, readFileSync("/etc/passwd", "utf8"));
-  new MemoSpool(memos, config.memoSpool, agents, tasks, () => hub.changed(), habits).start();
-  console.log(`メモの受け渡し: ${config.memoSpool}（${[...agents.values()].join(", ") || "使えるユーザーなし"}）`);
+  spool.start();
+  console.log(`メモの受け渡し: ${config.memoSpool}（${[...memoAgents.values()].join(", ") || "使えるユーザーなし"}）`);
 }
 const taskSync = new TaskSync(tasks, config.githubToken ? new GitHub(config.githubToken, fetch, config.githubApi) : null, {
   owner: config.githubOwner,
@@ -62,7 +63,7 @@ const taskSync = new TaskSync(tasks, config.githubToken ? new GitHub(config.gith
   closeByPr: config.taskCloseByPr,
 });
 taskSync.start(() => hub.changed());
-const app = createApp(config, hub, store, webRoot, { shares, rootd, memos, tasks, habits, webPush, taskSync, projects, feed, deployHeld: () => findHeldDeploy() });
+const app = createApp(config, hub, store, webRoot, { shares, rootd, agentRun: (op, args, author) => spool.run(op, args, author), memos, tasks, habits, webPush, taskSync, projects, feed, deployHeld: () => findHeldDeploy() });
 
 export default {
   hostname: config.host,
