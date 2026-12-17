@@ -1,86 +1,58 @@
-// タスクカレンダー: 月・週の表示。期日つきのタスクと、Hermes の cron（定期実行）を重ねて見る。
-// どのエージェントのものかは、小さな顔アイコンで分かる。cron の追加・停止は、エージェントに頼む（ここでは読むだけ）。
+// タスクカレンダー: 月・週の表示。期日つきのタスクを日ごとに見る。
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { AppTask, CronJob, Schedules as SchedulesData, Snapshot } from "../shared/types";
-import { cronDays, shiftDay } from "../shared/cron";
+import type { AppTask, Snapshot } from "../shared/types";
+import { shiftDay } from "../shared/time";
 import { localDay } from "../shared/time";
-import { json } from "./memo-light";
 import { IconButton } from "./sheet";
-import { cronText, when } from "./Schedules";
 import { fetchTaskList } from "./task-db";
 import { STATUS_LABEL, taskDot } from "./TaskRow";
 import { Avatar, Page, profileOf } from "./ui";
 
 const WD = ["日", "月", "火", "水", "木", "金", "土"];
-const call = <T,>(path: string) => fetch(path).then((r) => json<T>(r));
 
 /** 月曜始まりの週の頭 */
 const weekStart = (day: string) => shiftDay(day, -((new Date(`${day}T00:00:00Z`).getUTCDay() + 6) % 7));
 const md = (day: string) => `${Number(day.slice(5, 7))}/${Number(day.slice(8, 10))}（${WD[new Date(`${day}T00:00:00Z`).getUTCDay()]}）`;
-const dayOfMs = (ms: number) => localDay(ms);
 
-/** カレンダーの1件。task は期日つきのタスク、cron は Hermes の定期実行の1回 */
+/** カレンダーの1件（期日つきのタスク） */
 interface Item {
-  kind: "task" | "cron";
+  kind: "task";
   day: string;
-  task?: AppTask;
-  job?: CronJob;
-  /** その日の実行時刻（HH:MM）。多いときは先頭から数件 */
-  times?: string[];
-  /** 過ぎた回（前回の実行） */
-  ran?: boolean;
+  task: AppTask;
 }
 
 type Who = (id: string | null | undefined) => ReturnType<typeof profileOf> | null;
-
-const itemAgent = (it: Item) => it.job?.profile ?? it.task?.agent ?? null;
-const itemTitle = (it: Item) => it.task?.title ?? it.job!.name;
-/** 時刻の見出し。1日に何度も動くものは回数にする */
-const timeLabel = (times: string[] | undefined) => (!times?.length ? "" : times.length > 3 ? `1日 ${times.length} 回` : times.join("・"));
 
 function Face({ p, size }: { p: ReturnType<typeof profileOf> | null; size: number }) {
   return p ? <Avatar p={p} size={size} /> : null;
 }
 
-/** 日の中身（右の列・スマホの下）。タスクは濃く、cron は点線で */
+/** 日の中身（右の列・スマホの下）。タスクを並べる */
 function DayItems({ items, who }: { items: Item[]; who: Who }) {
   if (!items.length) return <div className="rounded-2xl border border-dashed border-line-2 px-3 py-4 text-center text-[12.5px] text-mute">この日の予定はありません</div>;
   return (
     <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
-      {items.map((it, i) =>
-        it.task ? (
-          <li key={`t${it.task.id}`} className="min-w-0">
-            <a href={`#/todo/${it.task.id}`} className="flex min-h-11 min-w-0 items-center gap-2.5 rounded-2xl bg-chip/70 px-3 py-1.5 text-ink no-underline transition-colors hover:bg-chip">
-              <span className="size-2.5 flex-none rounded-full" style={{ background: taskDot(it.task) }} aria-hidden="true" />
-              <span className="min-w-0 flex-1">
-                <span className={`block truncate text-[13.5px] ${it.task.status === "done" ? "text-mute line-through" : ""}`}>{it.task.title}</span>
-                <span className="block truncate text-[11px] text-mute">{[it.task.ref, STATUS_LABEL[it.task.status], it.task.project].filter(Boolean).join(" ・ ")}</span>
-              </span>
-              <Face p={who(it.task.agent)} size={22} />
-            </a>
-          </li>
-        ) : (
-          <li key={`c${it.job!.profile}:${it.job!.id}-${i}`} className="flex min-h-11 min-w-0 items-center gap-2.5 rounded-2xl border border-dashed border-line-2 px-3 py-1.5">
-            <span className="size-2.5 flex-none rounded-full border border-mute" aria-hidden="true" />
+      {items.map((it) => (
+        <li key={`t${it.task.id}`} className="min-w-0">
+          <a href={`#/todo/${it.task.id}`} className="flex min-h-11 min-w-0 items-center gap-2.5 rounded-2xl bg-chip/70 px-3 py-1.5 text-ink no-underline transition-colors hover:bg-chip">
+            <span className="size-2.5 flex-none rounded-full" style={{ background: taskDot(it.task) }} aria-hidden="true" />
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-[13.5px] text-ink-2">{it.job!.name}</span>
-              <span className="block truncate text-[11px] text-mute">
-                {[it.ran ? "実行済み" : "定期実行", timeLabel(it.times), it.job!.kind === "cron" ? cronText(it.job!.schedule) : null].filter(Boolean).join(" ・ ")}
-              </span>
+              <span className={`block truncate text-[13.5px] ${it.task.status === "done" ? "text-mute line-through" : ""}`}>{it.task.title}</span>
+              <span className="block truncate text-[11px] text-mute">{[it.task.ref, STATUS_LABEL[it.task.status], it.task.project].filter(Boolean).join(" ・ ")}</span>
             </span>
-            <Face p={who(it.job!.profile)} size={22} />
-          </li>
-        ),
-      )}
+            <Face p={who(it.task.agent)} size={22} />
+          </a>
+        </li>
+      ))}
     </ul>
   );
 }
 
 /** カレンダーの升目の中の1行（題を省略して出す） */
 function Chip({ it, who, tall, wrap }: { it: Item; who: Who; tall?: boolean; wrap?: boolean }) {
-  const title = itemTitle(it);
-  const done = it.task?.status === "done";
-  const face = who(itemAgent(it));
+  const title = it.task.title;
+  const done = it.task.status === "done";
+  const face = who(it.task.agent);
   return (
     <span
       title={title}
@@ -257,42 +229,8 @@ export function WeekScroller({ anchor, today, sel, byDay, who, onSel, onRange, o
 }
 
 const SPAN = 56; // 1回に読む日数（一覧の上限に当たらないように区切る）
-/** 1日に何度も動く cron は、升目では回数にまとめる。これを超える数の時刻は並べない */
-const MAX_TIMES = 24;
-
-const parseMs = (s: string | null) => {
-  const t = s ? Date.parse(s) : NaN;
-  return Number.isFinite(t) ? t : null;
-};
-
-/** Hermes の cron を、見えている範囲の日ごとの1件にする。止めているものは出さない */
-export function cronItems(jobs: CronJob[], first: string, last: string, today: string): Item[] {
-  const out: Item[] = [];
-  for (const j of jobs) {
-    if (!j.enabled || j.state === "paused" || j.state === "completed") continue;
-    const lastRun = parseMs(j.last_run_at);
-    const lastDay = lastRun ? dayOfMs(lastRun) : null;
-    // 過ぎた日は、前回の実行だけ（これまでの全部の回は分からない）
-    if (lastDay && lastDay >= first && lastDay <= last && lastDay < today) out.push({ kind: "cron", day: lastDay, job: j, ran: true });
-    const from = first > today ? first : today;
-    if (from > last) continue;
-    const days = j.kind === "cron" || j.kind === null ? cronDays(j.schedule, from, last) : null;
-    if (days) {
-      for (const d of days) out.push({ kind: "cron", day: d.day, job: j, times: d.times.slice(0, MAX_TIMES), ran: d.day === lastDay });
-    } else {
-      // 間隔・1回きりなど、式で数えられないものは、次の1回だけ
-      const next = parseMs(j.next_run_at);
-      const nd = next ? dayOfMs(next) : null;
-      if (nd && nd >= from && nd <= last) out.push({ kind: "cron", day: nd, job: j, times: [new Date(next!).toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit", hour12: false })] });
-    }
-  }
-  return out;
-}
-
 export function Calendar({ snap }: { snap?: Snapshot | null }) {
   const today = localDay();
-  const [jobs, setJobs] = useState<CronJob[]>([]);
-  const [cronError, setCronError] = useState<string | null>(null);
   const [tasks, setTasks] = useState<Map<number, AppTask>>(new Map());
   const [error, setError] = useState<string | null>(null);
   const [mode, setMode] = useState<"month" | "week">("month");
@@ -322,15 +260,6 @@ export function Calendar({ snap }: { snap?: Snapshot | null }) {
     for (const t of list) n.set(t.id, t);
     return n;
   });
-  // cron は範囲に関係なく全部読む（数が少ない）。遅くても、タスクの表示は待たせない
-  useEffect(() => {
-    call<SchedulesData>("/api/system/schedules")
-      .then((d) => {
-        setJobs(d.hermes);
-        setCronError(d.errors.length ? d.errors.map((e) => `${e.source}: ${e.error}`).join(" / ") : null);
-      })
-      .catch((e) => setCronError(`定期実行を読めない（${e instanceof Error ? e.message : String(e)}）`));
-  }, []);
   // 範囲が広がったら、足りない分だけ読む
   useEffect(() => {
     const c = covered.current;
@@ -358,19 +287,15 @@ export function Calendar({ snap }: { snap?: Snapshot | null }) {
     const add = (it: Item) => m.set(it.day, [...(m.get(it.day) ?? []), it]);
     const shown = (id: string | null) => !off.has(id ?? "me");
     for (const t of tasks.values()) if (t.due && t.due >= range.first && t.due <= range.last && t.doneReason !== "unneeded" && shown(t.agent)) add({ kind: "task", day: t.due, task: t });
-    for (const it of cronItems(jobs, range.first, range.last, today)) if (shown(it.job!.profile)) add(it);
-    // 1日の中は、時刻のあるもの（cron）を時刻順、タスクは前に
-    for (const list of m.values()) list.sort((a, b) => (a.kind === b.kind ? (a.times?.[0] ?? "").localeCompare(b.times?.[0] ?? "") : a.kind === "task" ? -1 : 1));
     return m;
-  }, [tasks, jobs, range, today, off]);
+  }, [tasks, range, off]);
 
-  /** 顔のボタン: いま範囲にあるタスクと cron の担当 */
+  /** 顔のボタン: いま範囲にあるタスクの担当 */
   const members = useMemo(() => {
     const ids = new Set<string>();
     for (const t of tasks.values()) if (t.agent) ids.add(t.agent);
-    for (const j of jobs) ids.add(j.profile);
     return [...ids];
-  }, [tasks, jobs]);
+  }, [tasks]);
   const toggle = (id: string) => setOff((s) => {
     const n = new Set(s);
     if (!n.delete(id)) n.add(id);
@@ -389,7 +314,6 @@ export function Calendar({ snap }: { snap?: Snapshot | null }) {
   const navBtn = "flex size-9 flex-none items-center justify-center rounded-full bg-chip text-[18px] leading-none text-ink-2 transition-colors hover:bg-line/60";
   const selItems = byDay.get(sel) ?? [];
   const props = { anchor, today, sel, byDay, who, onSel: setSel, onRange, onTitle: setTitleDay, api };
-  const live = jobs.filter((j) => j.enabled && j.state !== "paused" && j.state !== "completed").sort((a, b) => (parseMs(a.next_run_at) ?? Infinity) - (parseMs(b.next_run_at) ?? Infinity));
 
   return (
     <Page title="タスクカレンダー" current="#/pj" right={<IconButton name="list" label="タスク一覧" href="#/todos" />}>
@@ -419,7 +343,6 @@ export function Calendar({ snap }: { snap?: Snapshot | null }) {
                   </button>
                 );
               })}
-              <span className="ml-auto flex items-center gap-1 text-[11px] text-mute"><span className="inline-block h-3 w-4 rounded border border-dashed border-line-2" aria-hidden="true" />定期実行</span>
             </div>
           )}
           {mode === "month" ? <MonthScroller key="m" {...props} /> : <WeekScroller key="w" {...props} />}
@@ -431,25 +354,6 @@ export function Calendar({ snap }: { snap?: Snapshot | null }) {
             <DayItems items={selItems} who={who} />
           </section>
 
-          <section aria-label="Hermes の定期実行">
-            <div className="mb-2 flex items-center px-1">
-              <h2 className="m-0 text-[13px] font-semibold">Hermes の定期実行</h2>
-              <a href="#/settings?tab=agents" className="ml-auto text-[11.5px] text-blue no-underline">設定で見る</a>
-            </div>
-            {cronError && <div className="mb-2 rounded-xl bg-orange/10 px-3 py-2 text-[11.5px] text-orange-ink">{cronError}</div>}
-            {live.length === 0 && !cronError && <div className="rounded-2xl border border-dashed border-line-2 px-3 py-4 text-center text-[12.5px] text-mute">登録されていません。足すときはエージェントに頼みます</div>}
-            <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
-              {live.map((j) => (
-                <li key={`${j.profile}:${j.id}`} className="flex min-w-0 items-center gap-2.5 rounded-2xl bg-chip/70 px-3 py-2">
-                  <Face p={who(j.profile)} size={26} />
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate text-[13.5px] text-ink">{j.name}</div>
-                    <div className="truncate text-[11px] text-mute">{j.kind === "cron" ? cronText(j.schedule) : j.schedule ?? "?"}{parseMs(j.next_run_at) ? ` ・ 次 ${when(parseMs(j.next_run_at))}` : ""}</div>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          </section>
         </aside>
       </div>
     </Page>

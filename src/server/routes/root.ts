@@ -1,13 +1,12 @@
 // root 作業の承認（inkvault-rootd）
 import { type Context } from "hono";
 import { requireRootLogin } from "../auth";
-import { AllowlistError, cleanLogins, cleanModels, loginsScript, modelsScript } from "../allowlists";
+import { AllowlistError, cleanLogins, loginsScript } from "../allowlists";
 import { ownerAuth, rootStatus, validRootId } from "../root";
 import { applyHeldCommand } from "../deploy-held";
 import type { RouteContext } from "./context";
 
 /** アプリから再起動できる unit（Hermes のゲートウェイ・ダッシュボード）。inkvault 自身や rootd は含まない */
-export const isHermesUnit = (v: unknown): v is string => typeof v === "string" && /^hermes-[A-Za-z0-9@._-]{1,80}\.service$/.test(v);
 
 export function rootRoutes({ app, cfg, store, rootd, deployHeld }: RouteContext) {
   // ---- root 作業の承認（inkvault-rootd）----
@@ -64,34 +63,11 @@ export function rootRoutes({ app, cfg, store, rootd, deployHeld }: RouteContext)
     }
   });
   // オーナーが打ったコマンド: 依頼を作って、同じパスワードで承認する（照合は inkvault-rootd）。本文はログに出さない
-  // Nous のログイン・MCP の有効無効（設定の「接続」）。どちらも毎回パスワード。MCP のログインはダッシュボードで行う
-  app.post("/api/root/connections/:action", async (c) => {
-    if (!rootd) return c.json({ ok: false, error: "inkvault-rootd は使えない" }, 404);
-    const action = c.req.param("action");
-    if (action !== "reconnect" && action !== "toggle" && action !== "restart") return c.json({ ok: false, error: "知らない操作" }, 404);
-    const body = await c.req.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>);
-    const auth = ownerAuth(body);
-    if (!auth) return c.json({ ok: false, error: "本人確認が要る" }, 400);
-    // Hermes の再起動は hermes- の .service だけ（inkvault-rootd 側でも同じ検査をする）
-    if (action === "restart" && !isHermesUnit(body.unit)) return c.json({ ok: false, error: "再起動できるのは hermes- で始まるサービスだけ" }, 400);
-    try {
-      const r =
-        action === "reconnect"
-          ? await rootd.call({ op: "nous_login", ...auth, by: by(c) })
-          : action === "restart"
-            ? await rootd.call({ op: "hermes_restart", unit: body.unit, ...auth, by: by(c) })
-            : await rootd.call({ op: "mcp_toggle", profile: body.profile, name: body.name, enable: body.enable, ...auth, by: by(c) });
-      return c.json(r, r.ok ? 200 : rootStatus(r));
-    } catch (e) {
-      return rootFail(c, e);
-    }
-  });
-  // 許可リストを見る。ログインは今動いているアプリの設定、モデルは仲介が読んだ /etc/inkvault-models.json
+  // 許可リストを見る。ログインは今動いているアプリの設定、
   app.get("/api/root/allowlists", async (c) => {
-    const m = { models: {}, current: {}, error: "モデルの許可リストは Hermes 連携とともに外した" };
-    return c.json({ logins: cfg.allowedLogins, me: cfg.devNoAuth ? "" : String(c.get("loginName" as never) ?? "").replace(/（Tailscale）$/, ""), rootd: !!rootd, ...m });
+    return c.json({ logins: cfg.allowedLogins, me: cfg.devNoAuth ? "" : String(c.get("loginName" as never) ?? "").replace(/（Tailscale）$/, ""), rootd: !!rootd });
   });
-  // 許可リスト（ログイン・モデル）の書き換え。決まった形のスクリプトにして、持ち主のパスワードで実行する
+  // 許可リスト（ログイン）の書き換え。決まった形のスクリプトにして、持ち主のパスワードで実行する
   app.post("/api/root/allowlist/:kind", async (c) => {
     if (!rootd) return c.json({ ok: false, error: "inkvault-rootd は使えない" }, 404);
     const body = await c.req.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>);
@@ -100,7 +76,6 @@ export function rootRoutes({ app, cfg, store, rootd, deployHeld }: RouteContext)
     let command: string;
     try {
       if (c.req.param("kind") === "logins") command = loginsScript(cleanLogins(body.logins, cfg.devNoAuth ? "" : by(c).replace(/（Tailscale）$/, "")));
-      else if (c.req.param("kind") === "models") command = modelsScript(cleanModels(body.models));
       else return c.json({ ok: false, error: "知らない種類" }, 404);
     } catch (e) {
       if (e instanceof AllowlistError) return c.json({ ok: false, error: e.message }, 400);

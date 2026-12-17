@@ -27,13 +27,6 @@ export interface KanbanTask {
   latest_comment: KanbanComment | null;
 }
 
-export interface KanbanRun {
-  task_id: string;
-  profile: string | null;
-  started_at: number;
-  last_heartbeat_at: number | null;
-}
-
 /** カードの詳細（仲介の task）。Hermes のダッシュボードのカードと同じ中身 */
 export interface TaskDetail {
   task: Pick<KanbanTask, "id" | "title" | "body" | "assignee" | "status" | "priority" | "created_by" | "created_at" | "started_at" | "completed_at" | "result"> & {
@@ -56,146 +49,6 @@ export interface TaskRef {
   title: string;
   status: TaskStatus | null;
   assignee: string | null;
-}
-
-/** システム画面の「定期実行」: Hermes の cron（仲介の cron）。送り先は種類だけ */
-export interface CronJob {
-  profile: string;
-  id: string;
-  name: string;
-  schedule: string | null;
-  kind: string | null;
-  enabled: boolean;
-  /** scheduled / paused / running / completed / error など（Hermes の state） */
-  state: string;
-  paused_reason: string | null;
-  next_run_at: string | null;
-  last_run_at: string | null;
-  last_status: string | null;
-  last_error: string | null;
-  last_delivery_error: string | null;
-  failure_streak: number;
-  repeat: { times: number | null; completed: number };
-  skills: string[];
-  model: string | null;
-  script: boolean;
-  no_agent: boolean;
-  deliver: string[];
-  prompt: string | null;
-}
-
-/** VPS の systemd タイマー（systemctl list-timers）。時刻は ms、無ければ null */
-export interface TimerInfo {
-  unit: string;
-  activates: string;
-  description: string;
-  /** OnCalendar= や OnUnitActiveSec= をそのまま */
-  schedule: string;
-  next: number | null;
-  last: number | null;
-  /** 起動するサービスの前回の結果（success / exit-code など） */
-  result: string | null;
-  /** apt・logrotate など OS 標準のもの */
-  os: boolean;
-}
-
-export interface Schedules {
-  hermes: CronJob[];
-  timers: TimerInfo[];
-  errors: { source: string; error: string }[];
-  at: number;
-}
-
-/** 設定の「VPS」: systemd のサービス1つ */
-export interface VpsService {
-  unit: string;
-  description: string;
-  /** active / inactive / failed / activating … */
-  active: string;
-  sub: string;
-  /** タイマーで動く oneshot。止まっているのが普通で、最後の結果（result）で見る */
-  oneshot: boolean;
-  result: string | null;
-  /** 今の状態になった時刻（ms） */
-  since: number | null;
-  restarts: number | null;
-  /** バイト */
-  memory: number | null;
-}
-
-export interface VpsStatus {
-  at: number;
-  hostname: string;
-  /** 起動してからの時間（ms） */
-  uptime: number | null;
-  load: [number, number, number] | null;
-  cpus: number;
-  /** バイト */
-  mem: { total: number; used: number } | null;
-  swap: { total: number; used: number } | null;
-  disks: { path: string; total: number; used: number; avail: number }[];
-  services: VpsService[];
-  /** systemctl --state=failed のユニット（OS のものも含む） */
-  failed: string[];
-  /** 本番（/opt）に入っている commit */
-  deployed: string | null;
-  errors: { source: string; error: string }[];
-}
-
-/** 設定の VPS のグラフの1点。CPU・メモリ・ディスクは %、ネットはバイト/秒。測れなかったら null */
-export interface VpsSample {
-  at: number;
-  cpu: number | null;
-  mem: number | null;
-  disk: number | null;
-  net: number | null;
-}
-
-/** システム画面の「エージェント」。Hermes は仲介の agents、開発エージェントは bridge で CLAUDE.md を読む */
-export interface AgentInfo {
-  id: string;
-  kind: RuntimeKind;
-  model: string;
-  /** 人格（SOUL.md / CLAUDE.md）の先頭 */
-  soul: string | null;
-  /** 開けるファイル（root は ファイル画面と同じ work / hermes） */
-  files: { label: string; root: "work" | "hermes"; path: string }[];
-  skills: { name: string; description: string; category: string; root: "work" | "hermes"; path: string }[];
-  error?: string;
-}
-
-export interface Board {
-  latest_event_id: number;
-  tasks: KanbanTask[];
-  links: { parent_id: string; child_id: string }[];
-  active_runs: KanbanRun[];
-  fetched_at: number;
-}
-
-/** 開発エージェント（Claude Code）が出した承認依頼。inkvault-bridge から届く。 */
-export interface PermissionRequest {
-  thread: string;
-  request_id: string;
-  tool_name: string;
-  description: string;
-  input_preview: string;
-  thread_title: string | null;
-  created_at: number;
-}
-
-/** Hermes のエージェントの承認待ち（危険なコマンドの確認）。アプリのセッションのターンから届く */
-export interface HermesApproval {
-  id: string;
-  agent: string;
-  session: string;
-  runId: string;
-  /** Hermes が送ってきたときだけ。返すときに同じものを付ける */
-  requestId?: string;
-  /** Hermes が送ってきたときだけ。canonical モードの Hermes（0.23〜）は返すときにこれが無いと 400 invalid_params（#101） */
-  executionGeneration?: number;
-  command: string;
-  description: string;
-  createdAt: number;
 }
 
 /** 「あとで」の伏せる長さ。無ければ既定（INKVAULT_SNOOZE_MIN） */
@@ -318,24 +171,10 @@ export const DEFAULT_TEAMS: Team[] = [
   { id: DEFAULT_TEAM, name: "実働", color: "#8FB8FF", delegable: true },
   { id: "watch", name: "監察", color: "#B8A1FF", delegable: false },
 ];
-/** プロファイルのチーム。無くなったチームなら既定のチーム */
-export function teamOfProfile(p: { team?: string } | undefined, teams: Team[]): Team {
-  return teams.find((t) => t.id === (p?.team ?? DEFAULT_TEAM)) ?? teams.find((t) => t.id === DEFAULT_TEAM) ?? DEFAULT_TEAMS[0];
-}
-
 /** エージェントを動かす仕組み。Hermes は必須の土台で、Claude Code は任意の追加（1つだけ） */
 export type RuntimeKind = "hermes" | "claude-code";
 /** Claude Code のエージェントの id（bridge が1つを前提） */
 export const CLAUDE_AGENT = "dev";
-
-/** 仕組みごとにできること。画面はこれを見て出し分ける */
-export const RUNTIME_CAPS: Record<RuntimeKind, { stop: boolean; credits: boolean; pollMs: number; soulFile: string; titleOwner: string; historyName: string }> = {
-  hermes: { stop: false, credits: true, pollMs: 1500, soulFile: "SOUL.md（人格）", titleOwner: "Hermes の題名", historyName: "Hermes の会話の記録" },
-  "claude-code": { stop: true, credits: false, pollMs: 2000, soulFile: "CLAUDE.md（指示）", titleOwner: "元の題名", historyName: "会話の記録" },
-};
-export const runtimeOf = (p: { runtime?: RuntimeKind } | undefined | null): RuntimeKind => p?.runtime ?? "hermes";
-/** runtime が分かっていればそれで決める（Hermes に dev という名前のプロファイルがあることもある #28）。分からなければ id で推す */
-export const capsOfAgent = (id: string, runtime?: RuntimeKind) => RUNTIME_CAPS[runtime ?? (id === CLAUDE_AGENT ? "claude-code" : "hermes")];
 
 /** id か別名で、プロファイルを探す */
 export function findProfile<T extends AgentProfile>(profiles: T[], id: string): T | undefined {
@@ -356,16 +195,6 @@ export function offlineAgents<T extends AgentProfile>(nodes: T[], liveIds: strin
     const id = n.id.toLowerCase();
     return !live.has(id) && !aliasOfLive.has(id);
   });
-}
-
-export type AgentState = "running" | "blocked" | "idle";
-
-export interface AgentNode extends AgentProfile {
-  state: AgentState;
-  running: number;
-  blocked: number;
-  ready: number;
-  hub: boolean;
 }
 
 /** レポートのスライド（ストーリー型） */
@@ -426,17 +255,6 @@ export interface HabitOverview {
   habits: Habit[];
   /** 古い順。草グラフの1マスずつ */
   days: { day: string; count: number }[];
-}
-
-/** 定期報告（各プロファイルの cron の出力。監察チームの週1回の報告もこれ）。text は返答の部分だけ */
-export interface WatchReport {
-  agent: string;
-  job: string;
-  name: string;
-  /** ms */
-  at: number;
-  ok: boolean;
-  text: string;
 }
 
 /** レポートに出す issue（チームの、今日・今週・進行中・今週終えた） */
@@ -651,25 +469,6 @@ export interface MemoEvent {
   tags: string[];
 }
 
-export interface SessionInfo {
-  agent: string;
-  id: string;
-  title: string;
-  last: number;
-  alive: boolean;
-  working: boolean;
-  /** 承認待ち（working は false にして出す）。一覧で「承認待ち」とオレンジの点滅にする */
-  waiting?: boolean;
-  /** Hermes の cron が動いた回（source=cron）。一覧のトグルで省ける */
-  cron?: boolean;
-  /** Hermes のセッションの始まり（api_server / kanban / cron / telegram など）。返ってこない版では無い */
-  source?: string;
-  /** ピン留めした時刻。ピンのものは一覧の一番上 */
-  pinnedAt?: number;
-  /** 題名を付け替えたとき、元の題名（title が付け替えた方） */
-  originalTitle?: string;
-}
-
 /** チャットに出す写真・ファイル。url はアプリの取り出し口（パス検査は持ち主の側） */
 export interface MediaItem {
   name: string;
@@ -726,8 +525,6 @@ export type SessionView =
       queued?: string[];
     };
 
-export type OlderPage = { messages: ChatMessage[] | HermesMessage[]; cursor: HistoryCursor };
-
 /** Hermes の会話の1件。role が "steps" のものは途中経過（道具を使った記録。画面に出る「ウェブを検索中: …」と同じもの） */
 export interface HermesMessage {
   role: string;
@@ -749,156 +546,6 @@ export interface ShareInfo {
   url: string;
   files: { name: string; type: string; size: number }[];
   createdAt: number;
-}
-
-export interface UsageWindow {
-  tokens: number;
-  cost: number;
-  sessions: number;
-}
-
-export type ConnectionState = "ok" | "soon" | "needs" | "off" | "unknown";
-
-/** 接続1つの状況。トークンの値は持たない */
-export interface Connection {
-  id: string;
-  kind: "claude" | "nous" | "mcp";
-  name: string;
-  profile: string | null;
-  state: ConnectionState;
-  reason: string | null;
-  /** アプリからログインし直せるか */
-  canLogin: boolean;
-  lastRefreshAt: number | null;
-  expiresAt: number | null;
-}
-
-export interface ConnectionEvent {
-  id: number;
-  at: number;
-  connId: string;
-  name: string;
-  fromState: ConnectionState | null;
-  toState: ConnectionState;
-  reason: string | null;
-}
-
-export interface ConnectionsView {
-  at: number;
-  connections: Connection[];
-  events: ConnectionEvent[];
-  errors: string[];
-}
-
-/** 残高という考えがない接続先（定額のサブスク） */
-export const isSubscriptionProvider = (p: string | null | undefined) => !!p && /^(claude-subscription|openai-codex)/.test(p);
-
-/** 1日ぶんの使用量（day は YYYY-MM-DD、VPS の地方時） */
-export interface UsageDay {
-  day: string;
-  tokens: number;
-  cost: number;
-  /** そのうちサブスクの接続先で動いた分（記録ごとの接続先で判定）。仲介が古いと無い */
-  sub_tokens?: number;
-  sub_cost?: number;
-}
-
-/** Claude のサブスクの枠: 5時間・週（全モデル・Opus・Sonnet など）の使用率と、リセットの時刻（epoch 秒） */
-export interface ClaudeLimits {
-  windows: { key: string; label: string; percent: number; resets_at: number | null }[];
-  /** 追加利用（extra usage）を有効にしているときだけ */
-  extra: { used: number | null; limit: number | null; percent: number | null } | null;
-  at: number;
-}
-
-export interface UsageSnapshot {
-  claude:
-    | {
-        h5: Record<string, number>;
-        d7: Record<string, number>;
-        messages_h5: number;
-        messages_d7: number;
-        oldest_h5: number | null;
-        /** API 換算の金額（ドル）。bridge に app-usage-cost.patch が当たっていなければ無い */
-        cost_h5?: number;
-        cost_d7?: number;
-        /** 単価が分からず金額に入れなかったモデル */
-        unpriced?: string[];
-        /** サブスクの枠（/usage と同じ）。つむぎ・レキなど同じアカウントの合計。bridge が古いと無い */
-        limits?: ClaudeLimits | { error: string };
-        /** 30日の合計と日ごと（グラフ用）。bridge が古いと無い */
-        d30?: UsageWindow;
-        daily?: UsageDay[];
-      }
-    | { error: string };
-  hermes: Record<string, { h5: UsageWindow; d7: UsageWindow; d30: UsageWindow; models: { model: string; tokens: number; cost: number }[]; daily?: UsageDay[]; provider?: string | null; /** 今の設定のモデル（config.yaml の model.default） */ model?: string | null } | { error: string }>;
-  plans: { name: string; usd: number }[];
-  monthlyUsd: number;
-  at: number;
-}
-
-/** Nous のクレジット（仲介の credits）。金額はドル */
-export interface NousCredits {
-  /** 接続先の名前（省略は Nous）。Venice・OpenRouter などの残高も同じ形で返す */
-  label?: string;
-  /** 金額の単位（省略はドル）。Venice の DIEM など */
-  unit?: string;
-  paidAccess: boolean | null;
-  reason: string | null;
-  plan: string | null;
-  /** 月の枠と、枠の残り（Hermes の「You've used $X of your $Y cap」の Y と Y−X） */
-  monthly: number | null;
-  subscriptionRemaining: number | null;
-  purchasedRemaining: number | null;
-  totalRemaining: number | null;
-  periodEnd: string | null;
-  /** 接続先の払い方。credits=月の枠＋買い足し（Nous）、topup=残高だけ（Venice・OpenRouter）、
-   *  subscription=使用率の枠（Claude・Codex など）、unknown=どちらも返さない。省略は従来どおり（枠と残りから判断） */
-  kind?: AccountKind;
-  /** Hermes の接続先の名前（claude-subscription-directsdk-experimental など） */
-  provider?: string;
-  /** サブスクの枠（使用率とリセット）。Hermes の /usage と同じ出どころ */
-  windows?: AccountWindow[];
-  /** 接続先が返した補足（Extra usage: off など）。短い行だけ */
-  details?: string[];
-  /** 残高も枠も返さない接続先（エラーではない） */
-  unsupported?: boolean;
-  error?: string;
-  at: number;
-}
-
-export type AccountKind = "credits" | "topup" | "subscription" | "unknown";
-
-export interface AccountWindow {
-  label: string;
-  /** 使った割合（0〜100）。分からなければ null */
-  percent: number | null;
-  /** リセットの時刻（ISO）。分からなければ null */
-  resetsAt: string | null;
-}
-
-export interface ModelEntry {
-  key: string;
-  name: string;
-  current: string;
-  /** current: いまのモデルと同じもの */
-  choices: { id: string; label: string; note: string; current?: boolean }[];
-  /** 考える深さ（effort）。null は既定。切り替えられないものには無い */
-  effort?: { current: string | null; choices: string[] };
-  error?: string;
-}
-
-export interface FsList {
-  path: string;
-  items: { name: string; dir: boolean; size: number; mtime: number; locked: boolean }[];
-}
-
-export interface FsRead {
-  path: string;
-  size: number;
-  binary: boolean;
-  truncated?: boolean;
-  text: string;
 }
 
 export interface TaskBadge {
@@ -946,13 +593,6 @@ export interface AppNotice {
   avatar?: string;
 }
 
-/** 画面（/api/stream の reply イベント）に流す、エージェントの返事 */
-export interface ReplyEvent {
-  agent: string;
-  session: string;
-  text: string;
-  at: number;
-}
 export type NoticeEvent = AppNotice | { id: number; at: number; type: "clear"; key: string };
 
 /** 速さの記録: startup_*＝起動の内訳（startupStages）、startup＝起動から操作できるまで、session_new・session_reply＝話しかけてから最初の返事が見えるまで（新しいセッション・続き） */
@@ -963,16 +603,4 @@ export interface PerfRow {
   n: number;
   p50: number;
   p90: number;
-}
-
-/** Inkvault の名前を Hermes の表示名に写した結果（#36） */
-export type NameSyncState = "synced" | "conflict" | "failed";
-export interface NameSync {
-  state: NameSyncState;
-  /** Inkvault が最後に Hermes へ書けた名前 */
-  synced?: string;
-  /** 競合のとき、Hermes 側にある名前 */
-  current?: string;
-  error?: string;
-  at: number;
 }

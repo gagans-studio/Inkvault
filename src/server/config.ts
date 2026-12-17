@@ -33,10 +33,6 @@ function profiles(): AgentProfile[] {
 export const config = {
   /** アプリで呼ぶときの持ち主の名前 */
   ownerName: env("INKVAULT_OWNER_NAME", "オーナー") as string,
-  /** 設定の VPS に出す追加のサービス（カンマ区切りの glob）。例: my-*.service */
-  extraUnits: env("INKVAULT_EXTRA_UNITS").split(",").map((s) => s.trim()).filter(Boolean),
-  /** カンバンでオーナー宛てとして扱う担当（owner・me のほかに） */
-  ownerAssignees: env("INKVAULT_OWNER_ASSIGNEES").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean),
   /** 設定の「このアプリについて」に出す: 開発者とリポジトリ */
   developer: env("INKVAULT_DEVELOPER"),
   repoUrl: env("INKVAULT_REPO_URL"),
@@ -56,7 +52,6 @@ export const config = {
   tailscaleSelfIps: ["*"] as string[],
   /** 開発用: 認証を切る（127.0.0.1 からのアクセスだけ） */
   devNoAuth: env("INKVAULT_DEV_NO_AUTH") === "1",
-  pollMs: Number(env("INKVAULT_POLL_MS", "5000")),
   /** 外の送り手（自動デプロイ・inkvault-rootd）が知らせの受け口（/notify-relay）に付けるトークン */
   relayToken: env("INKVAULT_NOTIFY_TOKEN"),
   /** 既読にならないときの再通知の間隔（分）と回数 */
@@ -75,7 +70,6 @@ export const config = {
   taskRefPrefix: env("INKVAULT_TASK_PREFIX", "TASK"),
   /** root 作業の承認（inkvault-rootd）の承認用ソケット */
   rootdSock: env("INKVAULT_ROOTD_SOCK", "/run/inkvault-rootd/app.sock"),
-  hubProfile: env("INKVAULT_HUB_PROFILE", "default"),
   /** AI からメモを読み書きする受け渡しのフォルダ（空なら使わない）。例: /var/lib/inkvault-spool/memo */
   memoSpool: env("INKVAULT_MEMO_SPOOL"),
   /** 受け渡しを使ってよい OS のユーザーと、記録に残す名前（user=名前,…） */
