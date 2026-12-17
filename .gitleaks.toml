@@ -3,5 +3,5 @@
 useDefault = true
 
 [allowlist]
-description = "テストの偽の値"
-paths = ['''^tests/''', '''^rootd/test_''', '''^deploy/watch/test_''', '''^bridge/test_''', '''^fixtures/''']
+description = "テストの偽の値と、値が空の設定例（deploy/env.example）"
+paths = ['''^tests/''', '''^rootd/test_''', '''^deploy/watch/test_''', '''^bridge/test_''', '''^fixtures/''', '''^deploy/env\.example$''']
