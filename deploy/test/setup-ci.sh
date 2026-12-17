@@ -36,3 +36,11 @@ before=$(sha256sum /etc/inkvault/env)
 [ "$before" = "$(sha256sum /etc/inkvault/env)" ] || ng "2回目で env が変わった"
 check
 ok "2回目（何度流しても大丈夫）"
+
+# 並べて動かす用: --no-serve なら入口（tailscale serve）に触らず、env の別ポートで起動を待つ
+sed -i 's/^INKVAULT_PORT=.*/INKVAULT_PORT=8791/; s#^INKVAULT_NOTIFY_URL=.*#INKVAULT_NOTIFY_URL=http://127.0.0.1:8791/notify-relay#' /etc/inkvault/env
+: >/tmp/fake-tailscale-serve.log
+./setup.sh --no-serve </dev/null || ng "--no-serve の setup.sh"
+[ "$(code http://127.0.0.1:8791/api/health)" = 200 ] || ng "8791 で動いていない"
+grep -q -- '--https' /tmp/fake-tailscale-serve.log && ng "--no-serve なのに入口を切り替えた: $(cat /tmp/fake-tailscale-serve.log)"
+ok "--no-serve（別ポート・入口は切り替えない）"
