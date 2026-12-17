@@ -1,11 +1,6 @@
 // タスク。メール・Beeper・ops から見回りが拾ったものは、まずここに「元の ID 付き」で登録する。
 // ホームのカードは、Inbox（inbox）のタスクの見え方の1つ。判断はタスクに残るので、同じ元がまた来ても起こし直さない。
 //
-const KANBAN_ACTIVE = ["todo", "ready", "running", "scheduled"];
-const KANBAN_GONE_GRACE_MS = 10 * 60_000;
-/** カンバンのカードにつながっていない AI-Driven（inkvault-task status doing など）は、この時間で Inbox に戻す */
-export const DOING_TTL_MS = 6 * 3_600_000;
-
 // 状態（4つ）: inbox Inbox（＝カード）／todo やる（オーナー）／doing 任せ中（エージェントがカンバンで）／
 //       done 完了（理由が不要なら done_reason = unneeded）。完了でも、同じ元に判断より新しい動きがあれば Inbox に戻る
 //       （不要は、キーがぴったり同じときだけ。言い換え・似た題名では戻さない）
@@ -15,7 +10,7 @@ import { normalizeTags } from "./memos";
 import { normalizeAliases } from "../shared/aliases";
 import { normalizeChoices } from "../shared/choices";
 import { SearchIndex } from "./search";
-import { type TaskStatus, type TaskDoneReason, TASK_STATUSES, LEGACY_DISMISSED, statusLabel, OPEN, type Task, type TaskEvent, TaskError, type TaskInput, type MirrorInput, GONE, type UpsertResult, NAME_RE, STATUS_LABEL, KINDS, clean, LOOSE_KEY_SOURCES, keyParts, sameLooseKey, titleScore, TITLE_WINDOW_MS, TAGS, OPEN_CHILDREN, type Row, toTask } from "./task-model";
+import { type TaskStatus, type TaskDoneReason, TASK_STATUSES, LEGACY_DISMISSED, statusLabel, OPEN, type Task, type TaskEvent, TaskError, type TaskInput, GONE, type UpsertResult, NAME_RE, STATUS_LABEL, KINDS, clean, LOOSE_KEY_SOURCES, keyParts, sameLooseKey, titleScore, TITLE_WINDOW_MS, TAGS, OPEN_CHILDREN, type Row, toTask } from "./task-model";
 import { config } from "./config";
 import { localDay, tzOffsetMs } from "../shared/time";
 import { DAY_MS, STALE_STATUSES, type StaleRule, type StaleStatus } from "../shared/stale";
@@ -316,83 +311,6 @@ export class TaskStore {
   }
 
   /**
-   * カード（カンバン・承認依頼・メモ）を Inbox のタスクに写す。何度呼んでも同じ（変わったときだけ書く）。
-   *   無い → Inbox で作る
-   *   Inbox → 中身を合わせる（アプリのタスクから任せたものは、題・本文はアプリの方を残す）
-   *   閉じている（不要も） → カードが判断より新しい（また止まった）か、元が消えて自動で閉じていたなら、Inbox に戻す
-   *   削除済み → 戻さない（カードも出ない）
-   * healthy の元（取得できている元）で、もうカードの無い Inbox のタスクは閉じる:
-   *   カンバンにつながっているもの → 任せた（カンバンが進んだ）、ほか → 済み
-   * 返すのはカードの key → タスク。
-   * boardStatus（カンバンのカード id → 状態）を渡すと、カードが止まったまま（blocked）・一覧に無いものは任せ中に戻さない
-   * （syncKanban が Inbox に戻したもの。オーナーが判断するまで Inbox に置く）
-   */
-  mirror(items: MirrorInput[], healthy: Set<string>, now = Date.now(), boardStatus?: Map<string, string>): Map<string, Task> {
-    return this.db.transaction(() => {
-      const out = new Map<string, Task>();
-      const seen = new Set<number>();
-      for (const i of items) {
-        const linked = i.kanbanId ? this.row("t.kanban_id = ? AND t.done_reason IS NULL ORDER BY t.updated_at DESC", i.kanbanId) : null;
-        let t = linked ?? this.bySource(i.source, i.key);
-        if (!t && this.wasDeleted(i.source, i.key)) continue;
-        const title = clean(i.title).slice(0, 200) || i.key;
-        const body = i.body.trim().slice(0, 20_000);
-        if (!t) {
-          const r = this.db
-            .query(
-              `INSERT INTO tasks (ref, title, body, kind, status, source, source_key, url, agent, created_by, kanban_id, event_at, inbox_at, created_at, updated_at)
-               VALUES (?, ?, ?, ?, 'inbox', ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?)`,
-            )
-            .run(this.nextRef(), title, body, i.kind, i.source, i.key, i.url ?? null, i.agent, i.kanbanId ?? null, i.createdAt, now, now, now);
-          const id = Number(r.lastInsertRowid);
-          this.event(id, "create", i.agent, i.reopenText, now);
-          t = this.fresh(id);
-        } else if (t.status === "inbox") {
-          if (t.source === i.source && (t.title !== title || t.body !== body)) {
-            this.db.query("UPDATE tasks SET title = ?, body = ?, updated_at = ? WHERE id = ?").run(title, body, Math.max(now, t.updatedAt + 1), t.id);
-            t = this.fresh(t.id);
-          }
-        } else if (i.createdAt > (t.decidedAt ?? 0) || this.closedByGone(t.id)) {
-          const at = Math.max(now, t.updatedAt + 1);
-          const own = t.source === i.source;
-          this.db
-            .query(`UPDATE tasks SET status = 'inbox', inbox_at = ?, updated_at = ?${own ? ", title = ?, body = ?" : ""} WHERE id = ?`)
-            .run(...((own ? [at, at, title, body, t.id] : [at, at, t.id]) as [number, number, ...(string | number)[]]));
-          this.event(t.id, "reopen", i.agent, i.reopenText, at);
-          t = this.fresh(t.id);
-        }
-        if (t.status !== "inbox") continue;
-        seen.add(t.id);
-        out.set(i.cardKey, t);
-      }
-      // もうカードの無い Inbox（元で片付いた）
-      const rows = this.db.query("SELECT id, source, kanban_id FROM tasks WHERE status = 'inbox' AND (source IN ('kanban', 'perm', 'note') OR kanban_id IS NOT NULL)").all() as { id: number; source: string; kanban_id: string | null }[];
-      for (const r of rows) {
-        if (seen.has(r.id)) continue;
-        const from = r.kanban_id ? "kanban" : r.source;
-        if (!healthy.has(from)) continue;
-        if (r.kanban_id && boardStatus) {
-          const st = boardStatus.get(r.kanban_id);
-          if (!st || st === "blocked") continue;
-        }
-        const status: TaskStatus = r.kanban_id ? "doing" : "done";
-        const at = now;
-        this.db.query("UPDATE tasks SET status = ?, decided_at = ?, updated_at = MAX(updated_at + 1, ?) WHERE id = ?").run(status, at, at, r.id);
-        const text = r.kanban_id ? `カンバン ${r.kanban_id} が先に進んだ（カードは閉じた）` : r.source === "perm" ? "承認依頼が無くなった（開発エージェント側で片付いた・期限切れ）" : "元で片付いた";
-        this.event(r.id, "decide", GONE, text, at);
-        this.fresh(r.id);
-      }
-      return out;
-    })();
-  }
-
-  /** 最後の判断が「元が消えて自動で閉じた」もの */
-  private closedByGone(id: number): boolean {
-    const e = this.db.query("SELECT author FROM task_events WHERE task_id = ? AND kind = 'decide' ORDER BY at DESC, id DESC LIMIT 1").get(id) as { author: string } | null;
-    return e?.author === GONE;
-  }
-
-  /**
    * エージェント（inkvault-task）が状態を動かす。誰が登録したタスクでも動かせる。誰が動かしたかは記録に残る。
    * 計画の子を Inbox から外す・作業が終わったら完了・実態に合わせて直す、のため
    */
@@ -412,17 +330,6 @@ export class TaskStore {
       const at = Math.max(now, cur.updatedAt + 1);
       this.db.query("UPDATE tasks SET status = ?, done_reason = ?, decided_at = ?, updated_at = ? WHERE id = ?").run(status, status === "done" ? doneReason : null, at, at, id);
       this.event(id, "decide", author, [label || status, note.trim()].filter(Boolean).join(": "), at);
-      return this.fresh(id);
-    })();
-  }
-
-  /** エージェントに任せた（カンバンのカードにつないだ） */
-  linkKanban(id: number, kanbanId: string, to: string, note: string, author: string, now = Date.now()): Task {
-    return this.db.transaction(() => {
-      const cur = this.must(id);
-      const at = Math.max(now, cur.updatedAt + 1);
-      this.db.query("UPDATE tasks SET status = 'doing', kanban_id = ?, decided_at = ?, updated_at = ? WHERE id = ?").run(kanbanId, at, at, id);
-      this.event(id, "kanban", author, [`${to} に任せた（カンバン ${kanbanId}）`, note.trim()].filter(Boolean).join(": "), at);
       return this.fresh(id);
     })();
   }
@@ -542,84 +449,6 @@ export class TaskStore {
     this.must(id);
     this.event(id, "comment", author, t, now);
     return this.must(id);
-  }
-
-  /**
-   * タスクを正本にして、カンバンの動きを写す（読めたカンバンの一覧を渡す）:
-   *   進行中でタスクの無いカード → AI-Driven のタスクを作る（止まったカードは mirror が Inbox で作る）
-   *   カードが完了・アーカイブ → つないだタスクも Done
-   * 逆向き（AI-Driven のまま実行の実体が無くならないように）:
-   *   カードが止まった（blocked） → Inbox に戻す（オーナーの判断が要る）
-   *   カードが一覧から消えた（猶予のあとも無い） → Inbox に戻す（片付いたのか分からないので、オーナーが見る）
-   *   カードが todo に戻った（依存待ち・仕分け後・取り直し） → そのまま。担当が拾い直すので、実行の実体はまだある
-   *   カードにつながっていない AI-Driven → DOING_TTL_MS で Inbox に戻す（expireDoing）
-   */
-  syncKanban(board: { id: string; title?: string; body?: string | null; status: string; assignee?: string | null; created_by?: string | null; result?: string | null }[], now = Date.now(), ownerAssignees: string[] = []): number {
-    return this.db.transaction(() => {
-      let n = this.expireDoing(now);
-      const known = new Set((this.db.query("SELECT kanban_id FROM tasks WHERE kanban_id IS NOT NULL").all() as { kanban_id: string }[]).map((r) => r.kanban_id));
-      for (const b of board) {
-        if (known.has(b.id) || !KANBAN_ACTIVE.includes(b.status) || !b.title) continue;
-        if ((b.assignee && ownerAssignees.includes(b.assignee.toLowerCase())) || this.wasDeleted("kanban", b.id) || this.bySource("kanban", b.id)) continue;
-        const r = this.db
-          .query(
-            `INSERT INTO tasks (ref, title, body, kind, status, source, source_key, agent, created_by, kanban_id, inbox_at, created_at, updated_at)
-             VALUES (?, ?, ?, 'todo', 'doing', 'kanban', ?, ?, ?, ?, ?, ?, ?)`,
-          )
-          .run(this.nextRef(), clean(b.title).slice(0, 200) || b.id, (b.body ?? "").trim().slice(0, 20_000), b.id, b.assignee ?? null, b.created_by || "kanban", b.id, now, now, now);
-        const id = Number(r.lastInsertRowid);
-        this.event(id, "create", "kanban", `カンバン ${b.id} の作業を写した`, now);
-        this.fresh(id);
-        n++;
-      }
-      const onBoard = new Map(board.map((b) => [b.id, b]));
-      const rows = this.db.query("SELECT id, kanban_id, updated_at FROM tasks WHERE status = 'doing' AND kanban_id IS NOT NULL").all() as { id: number; kanban_id: string; updated_at: number }[];
-      for (const r of rows) {
-        const card = onBoard.get(r.kanban_id);
-        // 任せた直後は、読み始めが作成より前の一覧に載っていないことがある
-        const gone = !card && now - r.updated_at > KANBAN_GONE_GRACE_MS;
-        if (card?.status === "done" || card?.status === "archived") {
-          const text = card.status === "done" ? `カンバン ${r.kanban_id} が完了${card.result ? `: ${card.result.slice(0, 2000)}` : ""}` : `カンバン ${r.kanban_id} が片付いた（アーカイブ）`;
-          this.db.query("UPDATE tasks SET status = 'done', updated_at = ? WHERE id = ?").run(now, r.id);
-          this.event(r.id, "done", "kanban", text, now);
-        } else if (card?.status === "blocked" || gone) {
-          this.backToInbox(r.id, card ? `カンバン ${r.kanban_id} が止まった（blocked）ので、Inbox に戻した` : `カンバン ${r.kanban_id} が一覧から消えた（アーカイブ・古い完了など）ので、Inbox に戻した`, now);
-        } else continue; // todo・ready・running・review・triage など: カードはまだ生きている
-        this.fresh(r.id);
-        n++;
-      }
-      return n;
-    })();
-  }
-
-  /** AI-Driven から Inbox に戻す（自動）。理由は記録（task_events）に残る */
-  private backToInbox(id: number, text: string, now: number) {
-    const cur = this.must(id);
-    const at = Math.max(now, cur.updatedAt + 1);
-    this.db.query("UPDATE tasks SET status = 'inbox', inbox_at = ?, decided_at = ?, updated_at = ? WHERE id = ?").run(at, at, at, id);
-    this.event(id, "reopen", GONE, text, at);
-  }
-
-  /**
-   * カンバンのカードにつながっていない AI-Driven（inkvault-task status doing・doing で登録など）は、
-   * 任せてから DOING_TTL_MS たったら Inbox に戻す（実行の実体が無いまま残らないように）。戻した件数
-   */
-  expireDoing(now = Date.now()): number {
-    return this.db.transaction(() => {
-      const rows = this.db
-        .query("SELECT id FROM tasks WHERE status = 'doing' AND kanban_id IS NULL AND COALESCE(decided_at, created_at) <= ?")
-        .all(now - DOING_TTL_MS) as { id: number }[];
-      for (const r of rows) {
-        this.backToInbox(r.id, `カンバンのカードにつながらないまま ${DOING_TTL_MS / 3_600_000} 時間たったので、Inbox に戻した`, now);
-        this.fresh(r.id);
-      }
-      return rows.length;
-    })();
-  }
-
-  /** カンバンのカードにつながるタスク（カード画面からタスクへ戻るため） */
-  byKanban(kanbanId: string): Task | null {
-    return this.row("t.kanban_id = ? ORDER BY t.updated_at DESC", kanbanId);
   }
 
   events(id: number): TaskEvent[] {

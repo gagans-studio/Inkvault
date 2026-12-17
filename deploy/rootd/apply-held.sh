@@ -1,5 +1,5 @@
 #!/bin/bash
-# 自動デプロイが「手作業が要る」と止めた変更（broker・sudoers・systemd・inkvault-rootd 自身など）を root で入れる。
+# 自動デプロイが「手作業が要る」と止めた変更（sudoers・systemd・inkvault-rootd 自身など）を root で入れる。
 # root 所有の /usr/local/sbin/inkvault-apply-held として置く（初回は管理者が設置。以後はこのスクリプト自身が
 # 保留の対象として入れ替える）。rootreq の依頼のスクリプトは次の 1 行だけ（cc が中身を組み立てない）:
 #   COMMIT=<40桁> LAST=<40桁> /usr/local/sbin/inkvault-apply-held
@@ -8,7 +8,7 @@
 # やること:
 #   1. COMMIT が、root の clone の origin/main の先頭で、GitHub（web-flow）の署名であることを確かめる
 #   2. LAST..COMMIT で変わった「保留の対象」を、種類ごとの決まった場所に入れる（sudoers は visudo -c を通してから）
-#   3. 自動で入れられないもの（bridge のパッチなど）が残っていれば、入れずに知らせて止まる（exit 3）
+#   3. 自動で入れられないものが残っていれば、入れずに知らせて止まる（exit 3）
 #   4. 自動デプロイを「保留なし」で 1 回走らせ、アプリ本体（/opt）を COMMIT にする
 set -euo pipefail
 
@@ -22,7 +22,7 @@ REPO=$STATE/repo
 DEST=${DEST:-}                                  # テスト用: 入れ先の接頭辞（本番は空）
 SYSTEMCTL=${SYSTEMCTL:-systemctl}
 DEPLOY=${DEPLOY:-/usr/local/sbin/inkvault-deploy}
-HOLD_RE=${HOLD_RE:-'^(broker/|bridge/|rootd/|deploy/(sudoers|systemd|tmpfiles|autodeploy|rootd|update)/)'}
+HOLD_RE=${HOLD_RE:-'^(rootd/|deploy/(sudoers|systemd|tmpfiles|autodeploy|rootd|update)/)'}
 GNUPGHOME=${GNUPGHOME:-/etc/inkvault-deploy/gnupg}
 export GNUPGHOME
 
@@ -39,7 +39,7 @@ FPR=$(git -C "$REPO" verify-commit --raw "$COMMIT" 2>&1 | awk '$2=="VALIDSIG"{pr
 # ---- 2. 保留の対象を入れる ----
 TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
 git -C "$REPO" archive "$COMMIT" | tar -x -C "$TMP"
-reload=0; tmpfiles=0; restart_rootd=0; restart_bridge=0; unhandled=()
+reload=0; tmpfiles=0; restart_rootd=0; unhandled=()
 inst() { # inst MODE FILE 入れ先
   install -D -m "$1" -o root -g root "$TMP/$2" "$DEST$3"
   echo "入れた: $3  <- $2"
@@ -48,7 +48,6 @@ while IFS= read -r f; do
   [ -n "$f" ] || continue
   if [ ! -e "$TMP/$f" ]; then unhandled+=("$f（削除された。手で消すか確かめる）"); continue; fi
   case $f in
-    broker/inkvault-broker) inst 755 "$f" /usr/local/bin/inkvault-broker ;;
     deploy/sudoers/inkvault)
       visudo -cf "$TMP/$f" >/dev/null || die "sudoers の文法が不正。何も入れていない"
       inst 440 "$f" /etc/sudoers.d/inkvault ;;
@@ -57,8 +56,6 @@ while IFS= read -r f; do
     deploy/autodeploy/inkvault-deploy) inst 755 "$f" /usr/local/sbin/inkvault-deploy ;;
     deploy/autodeploy/*.service|deploy/autodeploy/*.timer) inst 644 "$f" "/etc/systemd/system/$(basename "$f")"; reload=1 ;;
     deploy/autodeploy/deploy.conf.example|deploy/autodeploy/test_*) ;;   # 設置用の見本・テスト。入れない
-    bridge/inkvault_bridge.py|bridge/thread_channel.py) inst 755 "$f" "/usr/local/lib/inkvault-bridge/$(basename "$f")"; restart_bridge=1 ;;
-    bridge/test_*|bridge/run_tests.sh) ;;
     rootd/inkvault-rootd) inst 755 "$f" /usr/local/sbin/inkvault-rootd; restart_rootd=1 ;;
     rootd/rootreq) inst 755 "$f" /usr/local/bin/rootreq ;;
     rootd/test_*) ;;
@@ -71,7 +68,6 @@ while IFS= read -r f; do
 done < <(git -C "$REPO" diff --name-only "$LAST" "$COMMIT" | grep -E "$HOLD_RE" || true)
 [ "$reload" = 1 ] && $SYSTEMCTL daemon-reload
 [ "$tmpfiles" = 1 ] && [ -z "$DEST" ] && systemd-tmpfiles --create
-[ "$restart_bridge" = 1 ] && $SYSTEMCTL restart inkvault-bridge
 
 # ---- 3. 自動では入れられないもの ----
 if [ "${#unhandled[@]}" -gt 0 ]; then

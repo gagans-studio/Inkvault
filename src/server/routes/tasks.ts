@@ -42,10 +42,6 @@ export function tasksRoutes({ app, cfg, hub, memos, tasks, taskSync }: RouteCont
     const project = c.req.query("project");
     return c.json(tasks.view({ status: status.length ? status : undefined, q: (c.req.query("q") ?? "").slice(0, 200), project: project === undefined ? null : project, tag: c.req.query("tag") || null, hideDoneApprovals: c.req.query("approvals") !== "1", dueFrom: dayParam(c.req.query("dueFrom")), dueTo: dayParam(c.req.query("dueTo")), stale: c.req.query("stale") === "1", staleRule: cfg.staleRule }));
   });
-  app.get("/api/apptasks-by-kanban/:id", (c) => {
-    const t = tasks?.byKanban(c.req.param("id"));
-    return t ? c.json({ id: t.id, ref: t.ref }) : c.json({ ok: false, error: "つながるタスクは無い" }, 404);
-  });
   // PR のマージでタスクを閉じる処理の様子。画面のタスクの一覧の下に出す
   app.get("/api/apptasks-sync", (c) =>
     c.json({

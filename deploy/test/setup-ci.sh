@@ -27,7 +27,6 @@ check() {
   [ "$(stat -c '%a' /etc/inkvault-rootd)" = 700 ] || ng "rootd の設定の権限"
   sudo -u nobody test ! -r /etc/inkvault/env || ng "ほかのユーザーが env を読める"
   grep -q '^INKVAULT_ALLOWED_LOGINS=ci@example.com$' /etc/inkvault/env || ng "ログインの設定: $(grep ALLOWED /etc/inkvault/env)"
-  visudo -cf /etc/sudoers.d/inkvault >/dev/null || ng "sudoers"
 }
 check
 ok "入った状態"

@@ -22,11 +22,9 @@ sudo ./setup.sh
 
 1. Bun とビルドに要るものを入れる
 2. 専用のユーザーを作り、権限の無いユーザーでビルドして `/opt` に置く
-3. 仲介（決まった操作だけを Hermes に頼む）と sudoers を入れる
-4. 設定ファイルを作る。開けるのはこの VPS の Tailscale のログインだけ（`--login` で変更）
-5. Hermes の各プロファイルに API キーが無ければ足して、gateway を再起動する（`--no-hermes-api` で止める）
-6. root 作業の承認（inkvault-rootd）を入れ、承認用のパスワードを決める
-7. アプリを起動して、Tailscale の入口を開く
+3. 設定ファイルを作る。開けるのはこの VPS の Tailscale のログインだけ（`--login` で変更）
+4. root 作業の承認（inkvault-rootd）を入れ、承認用のパスワードを決める
+5. アプリを起動して、Tailscale の入口を開く
 
 終わると住所（`https://<machine>.<tailnet>.ts.net:8443`）が出ます。
 
@@ -90,20 +88,7 @@ Android アプリは [Releases](../../../releases) から入れて、最初の�
 | エージェントのスキル | `deploy/hermes-skills/` を Hermes の skills に置く。更新は `rootreq action skill.sync` |
 | 見回りの登録（メールなど） | `inbox-card` スキルが手順。何を見回るかは、自分のエージェントに決めさせる。無くても手でタスクを足せる |
 | エージェントからメモ・タスクを使う | `sudo bash deploy/memo-spool/setup.sh` |
-| 監察チームの週次データ | `sudo bash deploy/watch/install.sh`（Claude Code の会話も集めるなら `BRIDGE_USER=<ユーザー>` を付ける） |
-| 開発エージェント（Claude Code） | 下の「開発エージェント」 |
 | 自動デプロイ | 下の「自動デプロイ」 |
-
-### 開発エージェント
-
-Claude Code をアプリのセッションから使う部品です。`bridge/` にあります。
-
-- 専用のユーザーを作って、そのユーザーで Claude Code にログインする（アプリのユーザーとは別にする）
-- `sudo BRIDGE_USER=<そのユーザー> bash deploy/bridge/install.sh` で、サービスと `/run/inkvault-dev/app.sock` の置き場所を入れる
-- 呼び名は `BRIDGE_AGENT_NAME`・`BRIDGE_OWNER_NAME`
-- テストは `bash bridge/run_tests.sh`
-
-ソケットがあると、アプリの一覧に自動で出ます。
 
 ### 自動デプロイ
 
@@ -113,7 +98,7 @@ GitHub の画面でマージされた commit だけを、署名を確かめて `
 2. 読み取り専用の deploy key を作って GitHub に登録する。`inkvault-build` ユーザーを作る
 3. `deploy/autodeploy/` の本体と timer を入れて有効にする
 
-root に関わる変更（`broker/`・`bridge/`・`rootd/`・`deploy/` の一部）は自動では入りません。アプリの root 作業の承認で入れます（`deploy/rootd/request-held.sh`）。
+root に関わる変更（`rootd/`・`deploy/` の一部）は自動では入りません。アプリの root 作業の承認で入れます（`deploy/rootd/request-held.sh`）。
 
 ## エージェントの権限を広げる
 
@@ -156,7 +141,6 @@ sudo tailscale serve status
 ```
 
 - **VPS の中から開くと 403**: 正しい動きです。VPS 自身からのアクセスは通しません
-- **エージェントが出ない**: Hermes の `.env` に `API_SERVER_KEY` があるか。足したら gateway とアプリを再起動
 - **承認できない**: Tailscale のログインが `INKVAULT_ALLOWED_LOGINS` にあるか
 
 ## アンインストール
@@ -166,11 +150,10 @@ sudo tailscale serve --https=8443 off
 sudo systemctl disable --now inkvault inkvault-rootd
 sudo rm -rf /opt/inkvault /etc/inkvault /etc/inkvault-rootd /var/lib/inkvault /var/lib/inkvault-rootd
 sudo rm -f /etc/sudoers.d/inkvault /etc/systemd/system/inkvault.service /etc/systemd/system/inkvault-rootd.service \
-  /usr/local/bin/inkvault-broker /usr/local/bin/rootreq /usr/local/sbin/inkvault-rootd
+  /usr/local/bin/rootreq /usr/local/sbin/inkvault-rootd
 sudo userdel inkvault; sudo userdel inkvault-build
 ```
 
-Hermes の `.env` に足した `API_SERVER_KEY` は残ります。
 
 ## 固定の版（安定版）で更新する
 

@@ -10,7 +10,7 @@
   1. 自動デプロイ（main に追いつく方式）が動いていない。動いていると次の2分で上書きされる
   2. パッケージの sha256 が manifest と一致し、`gh attestation verify` で「このリポジトリの release.yml が作った」と確かめられる
   3. manifest が想定の形（版・対象・名前）で、アーカイブが安全（絶対パス・..・外を指すリンク・デバイスファイルを拒否、大きさの上限）
-  4. manifest の privileged（broker・bridge・rootd・sudoers・systemd…の指紋）が、いま入れてある版と同じ。違えば、通常の更新とは別に
+  4. manifest の privileged（rootd・sudoers・systemd…の指紋）が、いま入れてある版と同じ。違えば、通常の更新とは別に
      中身を確かめて root の手順で入れる必要があるので止まる（確かめたうえで --accept-privileged を付ければアプリだけ入れる）
 入れ方: 別の場所に展開 → サービスを止める → 入れ替え → 起動 → 確認（health・画面の配信・認証なしの拒否）。
 だめなら前の版に戻す。設定（/etc/inkvault）とデータ（/var/lib/inkvault）には触らない。DB は戻さない（アプリの更新だけを戻す）。
@@ -230,7 +230,7 @@ def tree_digest(root, rel):
     return h.hexdigest()
 
 
-PRIVILEGED = ["broker", "bridge", "rootd", "deploy/sudoers", "deploy/systemd", "deploy/tmpfiles", "deploy/autodeploy", "deploy/rootd", "deploy/update"]
+PRIVILEGED = ["rootd", "deploy/sudoers", "deploy/systemd", "deploy/tmpfiles", "deploy/autodeploy", "deploy/rootd", "deploy/update"]
 
 
 def privileged_diff(m, cur):

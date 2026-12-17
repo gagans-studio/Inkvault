@@ -2,11 +2,10 @@
 # Inkvault を VPS に入れる。Ubuntu 22.04 以降、root で実行する。何度流しても大丈夫。
 #
 #   前提: Tailscale にログイン済み（tailscale up）／Hermes を入れてある
-#   使い方: sudo ./setup.sh [--login you@example.com] [--hermes-user hermes] [--hermes-home パス] [--no-hermes-api] [--check]
+#   使い方: sudo ./setup.sh [--login you@example.com] [--hermes-user hermes] [--hermes-home パス] [--check]
 #     --login          アプリを開けるログイン（Tailscale）。省略するとこの VPS のログイン
 #     --hermes-user    Hermes を動かすユーザー（既定 hermes）
 #     --hermes-home    Hermes のフォルダ（既定 そのユーザーのホーム/.hermes）
-#     --no-hermes-api  Hermes の API キーを足さない（自分で設定する）
 #     --check          前提を調べるだけ。何も変えない
 set -euo pipefail
 
@@ -18,14 +17,12 @@ HERMES_USER=hermes
 HERMES_HOME=""
 SRC=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 LOGIN=""
-HERMES_API=1
 CHECK=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --login) LOGIN=${2:?--login にログイン名が要る}; shift 2 ;;
     --hermes-user) HERMES_USER=${2:?--hermes-user にユーザー名が要る}; shift 2 ;;
     --hermes-home) HERMES_HOME=${2:?--hermes-home にパスが要る}; shift 2 ;;
-    --no-hermes-api) HERMES_API=0; shift ;;
     --check) CHECK=1; shift ;;
     -h|--help) sed -n '2,10p' "$0" | cut -c3-; exit 0 ;;
     *) echo "知らない指定: $1" >&2; exit 2 ;;
@@ -107,23 +104,6 @@ chmod 755 "$B"
 sudo -u inkvault-build env HOME="$B/home" TMPDIR="$B/home" bash -c "cd '$B/src' && bun install --frozen-lockfile --ignore-scripts && bun node_modules/vite/bin/vite.js build"
 rsync -a --delete --chown=root:root --chmod=D755,F644 "$B/src/" "$OPT/"
 
-step "仲介と sudoers"
-install -m 755 -o root -g root "$OPT/broker/inkvault-broker" /usr/local/bin/inkvault-broker
-# Hermes の場所は仲介の設定に書く（root が置く。仲介はこれを読むだけ）
-{
-  echo "HERMES_USER_HOME=$USER_HOME"
-  echo "HERMES_HOME=$HERMES_HOME"
-} >/etc/inkvault-broker.conf
-chmod 644 /etc/inkvault-broker.conf
-# 切り替えられるモデルの許可リスト（中身は設定 → VPS → 許可リストで足す。無いと選べるモデルが出ない）
-if [ ! -e /etc/inkvault-models.json ]; then
-  echo '{}' >/etc/inkvault-models.json
-  chmod 644 /etc/inkvault-models.json
-fi
-sed "s/(hermes)/($HERMES_USER)/" "$OPT/deploy/sudoers/inkvault" >/etc/sudoers.d/inkvault
-chmod 440 /etc/sudoers.d/inkvault
-visudo -cf /etc/sudoers.d/inkvault >/dev/null || { rm -f /etc/sudoers.d/inkvault; die "sudoers の文法が不正"; }
-
 step "設定"
 [ -n "$LOGIN" ] || LOGIN=$(ts_field "d['User'][str(d['Self']['UserID'])]['LoginName']")
 HOSTNAME_TS=$(ts_field "d['Self']['DNSName'].rstrip('.')")
@@ -135,37 +115,12 @@ INKVAULT_ALLOWED_LOGINS=$LOGIN
 INKVAULT_PUBLIC_URL=https://$HOSTNAME_TS:8443
 INKVAULT_NOTIFY_URL=http://127.0.0.1:8790/notify-relay
 INKVAULT_NOTIFY_TOKEN=$(openssl rand -hex 32)
-INKVAULT_BROKER_CMD=sudo -n -u $HERMES_USER /usr/local/bin/inkvault-broker
 ENV
   umask 022
   chown root:"$APP" "$ETC/env"
   echo "  $ETC/env を作りました（ログイン: $LOGIN）"
 else
   echo "  $ETC/env はあるので、そのまま使います"
-fi
-
-if [ "$HERMES_API" = 1 ]; then
-  step "Hermes の API キー（無いプロファイルにだけ足す）"
-  changed=0
-  for d in "$HERMES_HOME" "$HERMES_HOME"/profiles/*/; do
-    [ -d "$d" ] || continue
-    f=${d%/}/.env
-    if ! sudo -u "$HERMES_USER" grep -q '^API_SERVER_KEY=' "$f" 2>/dev/null; then
-      sudo -u "$HERMES_USER" bash -c "umask 077; { echo API_SERVER_ENABLED=true; echo API_SERVER_KEY=\$(openssl rand -hex 32); } >>'$f'"
-      echo "  足しました: $f"
-      changed=1
-    fi
-  done
-  if [ "$changed" = 1 ]; then
-    units=$(systemctl list-units --type=service --all --plain --no-legend 'hermes-gateway*' | awk '{print $1}')
-    if [ -n "$units" ]; then
-      # shellcheck disable=SC2086
-      systemctl restart $units
-      echo "  再起動しました: $units"
-    else
-      echo "  gateway のサービスが見つかりません。Hermes の gateway を再起動してください"
-    fi
-  fi
 fi
 
 step "root 作業の承認（inkvault-rootd）"
