@@ -195,7 +195,10 @@ export function CardView({ snap, cardKey }: { snap: Snapshot | null; cardKey: st
     location.hash = to;
     toast(z ? `${z.label}まで伏せた` : `「${o.label}」で返した`);
     act(key, o.id, note.trim(), snooze)
-      .then(() => refreshSnapshot())
+      .then((r) => {
+        if (r === "queued") toast("オフラインです。つながったら送ります");
+        else void refreshSnapshot();
+      })
       .catch((e) => {
         refreshSnapshot();
         // 別の端末・通知のボタンで、もう判断されていた: そのまま
