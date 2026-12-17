@@ -1,0 +1,688 @@
+@import "tailwindcss";
+@import "@fontsource/ibm-plex-sans-jp/400.css";
+@import "@fontsource/ibm-plex-sans-jp/500.css";
+@import "@fontsource/ibm-plex-sans-jp/700.css";
+@import "@fontsource/jetbrains-mono/400.css";
+@import "@fontsource/jetbrains-mono/600.css";
+
+@theme {
+  --font-sans: "IBM Plex Sans JP", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+  /* 白を基調にした配色。ground＝画面の地、panel＝カード、ink＝文字 */
+  --color-ground: #f7f6f2;
+  --color-panel: #ffffff;
+  --color-panel-2: #fbfaf8;
+  --color-chip: #efede8;
+  --color-line: #e6e3dc;
+  --color-line-2: #d2cec5;
+  --color-ink: #17171a;
+  --color-ink-2: #44413b;
+  --color-mute: #76736b;
+  /* アクセント（塗り）と、白の上で読める文字の色 */
+  --color-lime: #c8f25a;
+  --color-lime-ink: #3f6b00;
+  --color-lime-soft: #eef7d6;
+  --color-orange: #f07a2a;
+  --color-orange-ink: #b4501a;
+  --color-orange-soft: #fdebdd;
+  --color-blue: #2f6fdb;
+  --color-blue-soft: #e4edfd;
+  --color-yellow-soft: #fbf1dc;
+  --color-yellow-ink: #8a5a00;
+  --color-red-soft: #fce4e0;
+  --color-red-ink: #c2410c;
+  --color-red-line: #f0b5a8;
+  --color-lime-line: #b9d77a;
+  /* 塗り・線に使う色（リング・状態の点・図の線） */
+  --color-ring-lime: #9fd13a;
+  --color-ring-orange: #f07a2a;
+  --color-ring-idle: #c9c5bb;
+  --color-track: #d2cec5;
+  --color-dot-done: #b9b5ac;
+  --color-me: #e9e5dc;
+  --color-unknown: #d9d5cc;
+  /* アクセントの上の文字（暗）と、暗い面（ink の塗り）の上の文字 */
+  --color-on: #17171a;
+  --color-paper: #ffffff;
+  /* アクセントの塗り（bg-lime）の上の文字。旧版はライムに黒、新版は青に白 */
+  --color-on-lime: #17171a;
+  /* 承認・許可・決定の塗り。見た目（Moss / Cobalt）や白黒に関わらず、アメーバと同じネオンの黄に黒文字 */
+  --color-approve: #fcee0a;
+  --color-on-approve: #0d0d0f;
+  /* 横長のボタン・絞り込み（旧版はまるいピル、新版は角の小さい四角） */
+  --radius-pill: 9999px;
+  /* 小さな見出し（新版は大文字・字間広め・青） */
+  --color-label: var(--color-mute);
+}
+
+/* 黒基調。data-theme は theme.ts が決める（自動ならスマホの設定に合わせる。システム画面で白・黒に固定もできる） */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --color-ground: #0d0d0f;
+  --color-panel: #15151a;
+  --color-panel-2: #111114;
+  --color-chip: #1e1e23;
+  --color-line: #26262b;
+  --color-line-2: #3a3a42;
+  --color-ink: #f3f1ec;
+  --color-ink-2: #c9c6be;
+  --color-mute: #a8a59d;
+  --color-lime-ink: #c8f25a;
+  --color-lime-soft: #1e2a10;
+  --color-orange: #ff8a3d;
+  --color-orange-ink: #ffb27a;
+  --color-orange-soft: #3a2614;
+  --color-blue: #8fb8ff;
+  --color-blue-soft: #1a2233;
+  --color-yellow-soft: #2a2414;
+  --color-yellow-ink: #f2c98a;
+  --color-red-soft: #3a1a14;
+  --color-red-ink: #ff9a8a;
+  --color-red-line: #7a2e2a;
+  --color-lime-line: #4a5a2a;
+  --color-ring-lime: #c8f25a;
+  --color-ring-orange: #ff8a3d;
+  --color-ring-idle: #4a4a52;
+  --color-track: #3a3a42;
+  --color-dot-done: #4a4a52;
+  --color-me: #2a2a30;
+  --color-unknown: #9a978f;
+  --color-on: #0d0d0f;
+  --color-paper: #0d0d0f;
+}
+
+/*
+ * 新版（Hermes Desktop 風: 白×青・角ばった形）。data-look は theme.ts が決める（設定の一般で新版・旧版を切り替える）。
+ * 色・角の大きさ・影をここで上書きするだけで、画面の大半が変わる。
+ */
+:root[data-look="new"] {
+  --color-ground: #f3f7fc;
+  --color-panel: #ffffff;
+  --color-panel-2: #f8fafd;
+  --color-chip: #e9eff8;
+  --color-line: #dfe6f0;
+  --color-line-2: #c6d2e3;
+  --color-ink: #0b1220;
+  --color-ink-2: #33405a;
+  --color-mute: #66748e;
+  --color-lime: #0153fe;
+  --color-lime-ink: #0146d8;
+  --color-lime-soft: #e5edff;
+  --color-lime-line: #a8c1ff;
+  --color-orange: #f2552c;
+  --color-orange-ink: #c7401a;
+  --color-orange-soft: #fde9e3;
+  --color-blue: #0153fe;
+  --color-blue-soft: #e5edff;
+  --color-yellow-soft: #fdf3dc;
+  --color-yellow-ink: #8a5a00;
+  --color-red-soft: #fde4e4;
+  --color-red-ink: #cc2b2b;
+  --color-red-line: #f3b1b1;
+  --color-ring-lime: #0153fe;
+  --color-ring-orange: #f2552c;
+  --color-ring-idle: #c6d2e3;
+  --color-track: #c6d2e3;
+  --color-dot-done: #b4c0d2;
+  --color-me: #e4ebf5;
+  --color-unknown: #d3dcea;
+  --color-on: #0b1220;
+  --color-on-lime: #ffffff;
+  --color-paper: #ffffff;
+  --color-label: #0153fe;
+  --radius-xs: 1px;
+  --radius-sm: 2px;
+  --radius-md: 3px;
+  --radius-lg: 4px;
+  --radius-xl: 4px;
+  --radius-2xl: 5px;
+  --radius-3xl: 6px;
+  --radius-pill: 3px;
+  --shadow-sm: 0 0 0 0 transparent;
+  --shadow-md: 0 1px 2px rgb(11 18 32 / 0.06);
+  --shadow-lg: 0 2px 8px -2px rgb(11 18 32 / 0.12), 0 0 0 1px rgb(11 18 32 / 0.04);
+}
+:root[data-look="new"][data-theme="dark"] {
+  /* 黒はほぼ真っ黒（青みはごく少し）。アクセントの青だけが目立つように */
+  --color-ground: #050608;
+  --color-panel: #0c0e12;
+  --color-panel-2: #08090c;
+  --color-chip: #15181e;
+  --color-line: #1b1f26;
+  --color-line-2: #2a303a;
+  --color-ink: #eef1f6;
+  --color-ink-2: #c2c8d2;
+  --color-mute: #8a919d;
+  --color-lime: #3d7bff;
+  --color-lime-ink: #7fa6ff;
+  --color-lime-soft: #0e1a36;
+  --color-lime-line: #22396e;
+  --color-orange: #ff6a40;
+  --color-orange-ink: #ff9a7a;
+  --color-orange-soft: #3a1c14;
+  --color-blue: #7fa6ff;
+  --color-blue-soft: #0e1a36;
+  --color-red-soft: #3a1618;
+  --color-red-ink: #ff8a8a;
+  --color-red-line: #7a2a2e;
+  --color-ring-lime: #3d7bff;
+  --color-ring-orange: #ff6a40;
+  --color-ring-idle: #2a303a;
+  --color-track: #2a303a;
+  --color-dot-done: #363d49;
+  --color-me: #181b21;
+  --color-unknown: #8a919d;
+  --color-on: #050608;
+  --color-on-lime: #ffffff;
+  --color-paper: #050608;
+  --color-label: #7fa6ff;
+}
+/* 新版のカードは影でなく 1px の線で区切る */
+:root[data-look="new"] .pl-card {
+  box-shadow: 0 0 0 1px var(--color-line);
+}
+/* 小さな見出し: 新版は大文字・字間広め・青（Hermes の PINNED / AGENTS 風） */
+.pl-label {
+  color: var(--color-label);
+}
+:root[data-look="new"] .pl-label {
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  font-weight: 700;
+}
+/* 小さなアメーバ（dots.tsx）: 新版は線で描いた青 */
+/* メモの json の箱（json-box.ts）: 枠・背景・影なし。Moss は基本の形のまま。Cobalt は見出しを大文字・字間広めの青にして締める */
+:root[data-look="new"] .cm-lp-jbox .jb-k .jb-label {
+  letter-spacing: 0.04em;
+}
+:root[data-look="new"] .cm-lp-jbox .jb-item.is-group > .jb-k {
+  color: var(--color-label);
+  font-size: 0.78em;
+  letter-spacing: 0.1em;
+}
+:root[data-look="new"] .cm-lp-jbox .jb-item.is-group > .jb-k .jb-label {
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+:root[data-look="new"] .cm-lp-jbox .jb-msg {
+  text-transform: uppercase;
+}
+
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+/* 一番上でさらに引っぱっても、ブラウザの「引っぱって再読み込み」にしない（チャットを遡っていて誤って読み込み直さないように） */
+html,
+body {
+  overscroll-behavior-y: none;
+}
+
+body {
+  margin: 0;
+  background: var(--color-ground);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  -webkit-tap-highlight-color: transparent;
+}
+
+button {
+  font-family: inherit;
+}
+
+/* カードの浮き（白地では薄い影、黒地では上辺のかすかな光） */
+.pl-card {
+  box-shadow: 0 1px 2px rgb(23 23 26 / 0.04), 0 4px 12px -6px rgb(23 23 26 / 0.08);
+}
+:root[data-theme="dark"] .pl-card {
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.03);
+}
+
+/*
+ * 動きの決まり（v2.0 D1）。新しい動きは、この値を使う。
+ * 速い 120ms: 押した反応  ／ 普通 200ms: 開閉・知らせ  ／ ゆっくり 520ms: 画面に現れる
+ * 押したものは少し縮む。動きを減らす設定なら動かさない。
+ */
+:root {
+  --motion-fast: 120ms;
+  --motion-base: 200ms;
+  --motion-slow: 520ms;
+  --ease-out: cubic-bezier(0.05, 0.7, 0.1, 1);
+}
+button:not(:disabled) {
+  transition: transform var(--motion-fast) var(--ease-out);
+}
+button:not(:disabled):active {
+  transform: scale(0.97);
+}
+.gh-nocallout {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+@keyframes gh-shine {
+  from { background-position: 200% 0; }
+  to { background-position: -200% 0; }
+}
+.gh-skel {
+  background: linear-gradient(90deg, var(--color-chip) 25%, var(--color-line) 50%, var(--color-chip) 75%);
+  background-size: 200% 100%;
+  animation: gh-shine 1.4s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .gh-skel { animation: none; }
+}
+@keyframes gh-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+.gh-toast {
+  animation: gh-toast-in var(--motion-base) var(--ease-out) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  button:not(:disabled),
+  button:not(:disabled):active {
+    transition: none;
+    transform: none;
+  }
+  .gh-toast {
+    animation: none;
+  }
+}
+
+/* 返事バブル（ReplyBubbles.tsx）: 左から滑り込み、少し浮き上がって落ち着く。光は1回だけ横切る */
+@keyframes gh-bubble-in {
+  0% { opacity: 0; transform: translate3d(-118%, 16px, 0) scale(0.94) rotate(-1.5deg); }
+  55% { opacity: 1; transform: translate3d(1.5%, -5px, 0) scale(1.012) rotate(0.2deg); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1) rotate(0); }
+}
+.gh-bubble {
+  box-shadow: 0 14px 32px -14px rgb(0 0 0 / 0.38), 0 2px 6px -2px rgb(0 0 0 / 0.14);
+  animation: gh-bubble-in 560ms cubic-bezier(0.2, 0.9, 0.25, 1) backwards;
+}
+/* 黒背景でも浮いて見えるように、暗いテーマでは縁を明るくして、エージェントの色を弱く外側へにじませる（静的な影だけ。動かさない） */
+:root[data-theme="dark"] .gh-bubble {
+  border-color: color-mix(in srgb, var(--color-ink) 24%, transparent);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--color-ink) 7%, transparent),
+    0 0 20px -2px color-mix(in srgb, var(--bubble-accent, var(--color-ink)) 38%, transparent),
+    0 14px 32px -14px rgb(0 0 0 / 0.6);
+}
+@keyframes gh-bubble-sheen {
+  from { transform: translate3d(-120%, 0, 0); }
+  to { transform: translate3d(120%, 0, 0); }
+}
+.gh-bubble-sheen {
+  background: linear-gradient(105deg, transparent 35%, color-mix(in srgb, var(--color-ink) 6%, transparent) 50%, transparent 65%);
+  animation: gh-bubble-sheen 900ms 260ms ease-out both;
+}
+@keyframes gh-bubble-fade {
+  from { opacity: 0; transform: translate3d(6px, 0, 0); }
+}
+.gh-bubble-fade {
+  animation: gh-bubble-fade var(--motion-base) var(--ease-out) backwards;
+}
+@media (prefers-reduced-motion: reduce) {
+  .gh-bubble { animation: gh-bubble-fade var(--motion-base) linear backwards; }
+  .gh-bubble-sheen, .gh-bubble-fade { animation: none; }
+}
+
+/* つながらなかったときの表示（loading.tsx の Unreachable）: 触手が窓口へ伸びて、×の火花に弾かれて縮む。3.2秒の繰り返し */
+@keyframes gh-unr-arm {
+  0%, 8% { transform: scaleX(0.12); }
+  38% { transform: scaleX(1); }
+  46% { transform: scaleX(1); }
+  54% { transform: scaleX(0.82); }
+  88%, 100% { transform: scaleX(0.12); }
+}
+@keyframes gh-unr-spark {
+  0%, 38% { opacity: 0; transform: scale(0.4); }
+  44% { opacity: 1; transform: scale(1.25); }
+  58% { opacity: 1; transform: scale(1); }
+  74%, 100% { opacity: 0; transform: scale(1); }
+}
+@keyframes gh-unr-port {
+  0%, 38%, 62%, 100% { transform: translate3d(0, 0, 0); }
+  42% { transform: translate3d(3px, 0, 0); }
+  46% { transform: translate3d(-3px, 0, 0); }
+  50% { transform: translate3d(2px, 0, 0); }
+  54% { transform: translate3d(-1px, 0, 0); }
+}
+@keyframes gh-unr-body {
+  0%, 38%, 100% { transform: scale(1, 1); }
+  52% { transform: scale(0.92, 1.06) translate3d(-3px, 0, 0); }
+  66% { transform: scale(1.04, 0.97); }
+}
+@keyframes gh-unr-pupil {
+  0%, 8% { transform: translate3d(-1px, 0, 0); }
+  38%, 54% { transform: translate3d(2px, 0, 0); }
+  88%, 100% { transform: translate3d(-1px, 0, 0); }
+}
+.gh-unr-arm, .gh-unr-spark, .gh-unr-port, .gh-unr-body, .gh-unr-pupil { transform-box: fill-box; }
+.gh-unr-arm { transform-origin: 0 50%; animation: gh-unr-arm 3.2s ease-in-out infinite; }
+.gh-unr-spark { transform-origin: 50% 50%; animation: gh-unr-spark 3.2s ease-out infinite; opacity: 0; }
+.gh-unr-port { animation: gh-unr-port 3.2s ease-out infinite; }
+.gh-unr-body { transform-origin: 50% 50%; animation: gh-unr-body 3.2s ease-in-out infinite; }
+.gh-unr-pupil { animation: gh-unr-pupil 3.2s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .gh-unr-arm, .gh-unr-port, .gh-unr-body, .gh-unr-pupil { animation: none; }
+  .gh-unr-arm { transform: scaleX(0.9); }
+  .gh-unr-spark { animation: none; opacity: 1; }
+}
+
+/* レポートの動き（Material の emphasized decelerate に寄せる）。動きを減らす設定なら出さない */
+/* 問題のある接続の丸 */
+@keyframes gh-pulse {
+  50% { opacity: 0.45; }
+}
+/* 承認待ちの点（緑の作業中をオレンジの点滅に） */
+@keyframes gh-blink {
+  50% { opacity: 0.2; }
+}
+.gh-blink { animation: gh-blink 1s ease-in-out infinite; }
+.gh-pulse { animation: gh-pulse 1.6s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .gh-pulse, .gh-blink { animation: none; }
+}
+
+/* プロフィールカードの節が、順に明滅する */
+@keyframes pl-seg {
+  0%, 82%, 100% { stroke-opacity: 1; }
+  90% { stroke-opacity: 0.25; }
+}
+.pl-seg { animation: pl-seg 3.1s linear infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .pl-seg { animation: none; }
+}
+
+@keyframes gh-sheet-in {
+  from { opacity: 0; transform: translateY(24px) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes gh-sheet-back-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.gh-sheet { animation: gh-sheet-in var(--motion-base) var(--ease-out) both; }
+.gh-sheet-back { animation: gh-sheet-back-in var(--motion-base) var(--ease-out) both; }
+@media (prefers-reduced-motion: reduce) {
+  .gh-sheet, .gh-sheet-back { animation: none; }
+}
+
+@keyframes gh-rise {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+}
+@keyframes gh-grow {
+  from {
+    transform: scaleX(0);
+  }
+}
+@keyframes gh-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.6) rotate(-8deg);
+  }
+}
+@keyframes gh-fill {
+  from {
+    width: 0;
+  }
+  to {
+    width: 100%;
+  }
+}
+/* レポートの上のバー。時間を測る役目なので、動きを減らす設定でも止めない */
+.gh-fill {
+  animation: gh-fill linear forwards;
+}
+.gh-rise {
+  animation: gh-rise 520ms cubic-bezier(0.05, 0.7, 0.1, 1) both;
+}
+.gh-grow {
+  transform-origin: left;
+  animation: gh-grow 900ms cubic-bezier(0.05, 0.7, 0.1, 1) both;
+}
+.gh-pop {
+  animation: gh-pop 600ms cubic-bezier(0.05, 0.7, 0.1, 1) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .gh-rise,
+  .gh-grow,
+  .gh-pop {
+    animation: none;
+  }
+}
+
+/* 添付を送っている間（upload.tsx）。くるくると、サーバーの処理待ちの流れる縞 */
+@keyframes gh-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes gh-stripes {
+  to {
+    background-position: 28px 0;
+  }
+}
+.gh-spin {
+  animation: gh-spin 0.8s linear infinite;
+}
+.gh-stripes {
+  background-color: var(--color-ink);
+  background-image: repeating-linear-gradient(-45deg, transparent 0 7px, rgb(128 128 128 / 0.5) 7px 14px);
+  background-size: 28px 100%;
+  animation: gh-stripes 0.7s linear infinite;
+}
+/* 送っていることが伝わるよう、動きを減らす設定でも止めずにゆっくりにする */
+@media (prefers-reduced-motion: reduce) {
+  .gh-spin {
+    animation-duration: 2s;
+  }
+  .gh-stripes {
+    animation-duration: 2.5s;
+  }
+}
+
+/* 待っている言葉の点: 一点ずつ現れて、そろったら一緒に消える */
+.pl-dots { display: inline-block; width: 1.3em; text-align: left; white-space: nowrap; }
+.pl-dots i { font-style: normal; opacity: 0; animation: pl-dot1 1.5s infinite; }
+.pl-dots i:nth-child(2) { animation-name: pl-dot2; }
+.pl-dots i:nth-child(3) { animation-name: pl-dot3; }
+@keyframes pl-dot1 { 0% { opacity: 0; } 12%, 80% { opacity: 1; } 95%, 100% { opacity: 0; } }
+@keyframes pl-dot2 { 0%, 22% { opacity: 0; } 34%, 80% { opacity: 1; } 95%, 100% { opacity: 0; } }
+@keyframes pl-dot3 { 0%, 44% { opacity: 0; } 56%, 80% { opacity: 1; } 95%, 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .pl-dots i { animation: none; opacity: 1; } }
+
+/* 考え中の小さなアメーバ: 体がゆっくり形を変え、短い触手がゆれて、目がきょろきょろする */
+.pl-mini { position: relative; display: inline-block; width: 1.05em; height: 1em; vertical-align: -0.12em; margin-right: 0.35em; }
+.pl-mini-body {
+  position: absolute; inset: 0.08em 0.12em 0.08em 0.02em; background: var(--color-amoeba);
+  border-radius: 58% 42% 50% 50% / 50% 56% 44% 50%;
+  animation: pl-mini-morph 2.4s ease-in-out infinite;
+}
+.pl-mini-arm {
+  position: absolute; right: -0.12em; top: 0.38em; width: 0.42em; height: 0.2em; border-radius: 999px; background: var(--color-amoeba);
+  transform-origin: 0 50%; animation: pl-mini-arm 1.6s ease-in-out infinite;
+}
+.pl-mini-eye {
+  position: absolute; left: 0.3em; top: 0.3em; width: 0.4em; height: 0.4em; border-radius: 50%;
+  background: radial-gradient(circle at 60% 50%, #0d0d0f 0 38%, #f3f1ec 40%);
+  animation: pl-mini-look 3.2s ease-in-out infinite;
+}
+@keyframes pl-mini-morph {
+  0%, 100% { border-radius: 58% 42% 50% 50% / 50% 56% 44% 50%; transform: scale(1, 1); }
+  33% { border-radius: 44% 56% 58% 42% / 58% 44% 56% 42%; transform: scale(1.06, 0.95); }
+  66% { border-radius: 52% 48% 40% 60% / 44% 52% 48% 56%; transform: scale(0.96, 1.05); }
+}
+@keyframes pl-mini-arm { 0%, 100% { transform: rotate(-18deg) scaleX(0.7); } 50% { transform: rotate(16deg) scaleX(1.15); } }
+@keyframes pl-mini-look {
+  0%, 40%, 100% { background: radial-gradient(circle at 62% 50%, #0d0d0f 0 38%, #f3f1ec 40%); }
+  55%, 85% { background: radial-gradient(circle at 38% 58%, #0d0d0f 0 38%, #f3f1ec 40%); }
+}
+@media (prefers-reduced-motion: reduce) { .pl-mini-body, .pl-mini-arm, .pl-mini-eye { animation: none; } }
+/* 時間のかかる操作の間の覆い（dots.tsx の BusyVeil）。押した直後に出し、一瞬で終わるときはちらつかないよう少し遅れて見せる */
+.pl-busy-veil { animation: pl-busy-in 0.18s ease-out 0.12s both; }
+.pl-busy-card { animation: pl-busy-pop 0.22s cubic-bezier(0.2, 0.8, 0.2, 1) 0.12s both; }
+@keyframes pl-busy-in { from { opacity: 0; } }
+@keyframes pl-busy-pop { from { opacity: 0; transform: translateY(8px) scale(0.96); } }
+@media (prefers-reduced-motion: reduce) { .pl-busy-card { animation: pl-busy-in 0.18s ease-out 0.12s both; } }
+/* 小さなアメーバ: Cobalt は線で描く（基本の決まりより後に置く） */
+:root[data-look="new"] .pl-mini-body {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--color-amoeba);
+}
+:root[data-look="new"] .pl-mini-arm {
+  background: var(--color-amoeba);
+  height: 1.5px;
+  top: 0.45em;
+}
+:root[data-look="new"] .pl-mini-eye {
+  background: radial-gradient(circle at 60% 50%, var(--color-amoeba) 0 40%, transparent 44%);
+}
+
+/* アメーバの色: Moss・Cobalt ともネオンの黄（サイバーパンク）。暗い地では光をにじませ、明るい地では黒い縁で輪郭を立てる */
+:root {
+  --color-amoeba: #fcee0a;
+  --amoeba-neon: drop-shadow(0 0 0.6px #0d0d0f) drop-shadow(0 0 0.6px #0d0d0f) drop-shadow(0 0 5px rgb(252 238 10 / 0.45));
+  /* メニューのアメーバ（SVG のフィルターで光らせる）の縁。白地では黄が飛ぶので細い黒で縁取る */
+  --amoeba-edge: #0d0d0f;
+}
+:root[data-theme="dark"] {
+  --amoeba-neon: drop-shadow(0 0 3px rgb(252 238 10 / 0.75)) drop-shadow(0 0 12px rgb(252 238 10 / 0.35));
+  --amoeba-edge: transparent;
+}
+.pl-neon,
+.pl-mini {
+  filter: var(--amoeba-neon);
+}
+
+/* スマホでキーボードが開いている間、チャット画面の上のカードと下のバーをにゅっと畳む（閉じたら戻る）。幅の広い画面では何もしない */
+@media (max-width: 1023px) {
+  .kbd-fold {
+    display: grid;
+    grid-template-rows: 1fr;
+    transition: grid-template-rows 0.28s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.2s ease;
+  }
+  .kbd-fold > * {
+    min-height: 0;
+    overflow: hidden;
+  }
+  html[data-kbd] .kbd-fold {
+    grid-template-rows: 0fr;
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .kbd-fold { transition: none; }
+}
+
+/* 右端の縦3点（セッションの切り替え）は、キーボードが開いている間は隠す（打っている文字に重ねない） */
+html[data-kbd] .pl-switch {
+  display: none;
+}
+
+/* 長押しで出す直近の一覧。カードは半透明で1枚ずつ離す。
+   後ろでアメーバなどが動いていることがあるので、backdrop-filter のぼかしは使わない（毎フレーム計算し直して重くなる） */
+.pl-switch-card {
+  /* 後ろの画面がうっすら見える程度。これより薄いと、後ろのボタンや文字がカードの文字に重なって読みにくい */
+  background: color-mix(in srgb, var(--color-paper) 84%, transparent);
+  border: 1px solid color-mix(in srgb, var(--color-line-2) 55%, transparent);
+  box-shadow: 0 10px 28px -12px rgb(0 0 0 / 0.45);
+  transition: transform 0.12s ease, background-color 0.12s ease;
+}
+.pl-switch-card[data-hot] {
+  background: color-mix(in srgb, var(--color-paper) 94%, transparent);
+  transform: scale(1.03);
+}
+.pl-switch-in {
+  animation: pl-switch-in 0.2s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+@keyframes pl-switch-in {
+  from {
+    opacity: 0;
+    transform: translateX(18px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pl-switch-card { transition: none; }
+  .pl-switch-in { animation: none; }
+}
+
+/* プロファイルのアイコン: 待っている間の息づかい（ゆっくり膨らむ）と、受け取ったときのうなずき。周期は人ごとにずらす（ui.tsx の aliveTiming） */
+@keyframes gh-breathe-av {
+  0%,
+  100% {
+    transform: translateY(0) scale(1);
+  }
+  50% {
+    transform: translateY(-1.5%) scale(1.035);
+  }
+}
+@keyframes gh-nod {
+  0%,
+  100% {
+    transform: translateY(0) scale(1);
+  }
+  35% {
+    transform: translateY(8%) scale(0.94);
+  }
+  65% {
+    transform: translateY(-3%) scale(1.06);
+  }
+}
+/* 送ったメッセージが、宛先のアイコンへ飛んでいく */
+@keyframes gh-fly {
+  0% {
+    opacity: 0;
+    transform: translateX(46px) scale(1);
+  }
+  15% {
+    opacity: 1;
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(0) scale(0.3);
+  }
+}
+.gh-breathe-av {
+  animation: gh-breathe-av ease-in-out infinite;
+}
+.gh-nod {
+  animation: gh-nod 620ms ease-out 1;
+}
+.gh-fly {
+  animation: gh-fly 560ms cubic-bezier(0.4, 0, 0.2, 1) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .gh-breathe-av,
+  .gh-nod,
+  .gh-fly {
+    animation: none;
+  }
+}
+@keyframes pl-jump-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.9);
+  }
+}
+.pl-jump {
+  animation: pl-jump-in var(--motion-base) var(--ease-out) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .pl-jump {
+    animation: none;
+  }
+}

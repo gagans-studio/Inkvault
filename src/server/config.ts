@@ -1,0 +1,100 @@
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { type AgentProfile, CLAUDE_AGENT, DEFAULT_TEAMS, type Team } from "../shared/types";
+import { parseStaleRule } from "../shared/stale";
+
+const env = (k: string, d = "") => process.env[k] ?? d;
+
+// エージェントの名前・並び・顔は INKVAULT_PROFILES で決める（例: deploy/profiles.example.json）。無ければこの2つ
+const DEFAULT_PROFILES: AgentProfile[] = [
+  { id: "default", name: "アシスタント", initial: "ア", color: "#8FB8FF", role: "WINGMAN", osUser: "hermes" },
+  { id: CLAUDE_AGENT, name: "開発", initial: "開", color: "#E8A27C", role: "DEVELOPER", runtime: "claude-code", osUser: "cc" },
+];
+
+/** INKVAULT_PROFILES に別名・顔の画像が書かれていなければ、同じ id の既定のものを足す（別名で来ても同じ名前で出すため） */
+export function withDefaults(list: AgentProfile[]): AgentProfile[] {
+  return list.map((p) => {
+    const d = DEFAULT_PROFILES.find((x) => x.id === p.id);
+    return { ...p, aliases: p.aliases ?? d?.aliases, avatar: p.avatar ?? d?.avatar, team: p.team ?? d?.team, runtime: p.runtime ?? d?.runtime, osUser: p.osUser ?? d?.osUser, role: p.role ?? d?.role };
+  });
+}
+
+function profiles(): AgentProfile[] {
+  const raw = env("INKVAULT_PROFILES");
+  if (!raw) return DEFAULT_PROFILES;
+  try {
+    return withDefaults(JSON.parse(raw) as AgentProfile[]);
+  } catch {
+    console.warn("INKVAULT_PROFILES が JSON として読めないので既定値を使う");
+    return DEFAULT_PROFILES;
+  }
+}
+
+export const config = {
+  /** アプリで呼ぶときの持ち主の名前 */
+  ownerName: env("INKVAULT_OWNER_NAME", "オーナー") as string,
+  /** 設定の VPS に出す追加のサービス（カンマ区切りの glob）。例: my-*.service */
+  extraUnits: env("INKVAULT_EXTRA_UNITS").split(",").map((s) => s.trim()).filter(Boolean),
+  /** カンバンでオーナー宛てとして扱う担当（owner・me のほかに） */
+  ownerAssignees: env("INKVAULT_OWNER_ASSIGNEES").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean),
+  /** 設定の「このアプリについて」に出す: 開発者とリポジトリ */
+  developer: env("INKVAULT_DEVELOPER"),
+  repoUrl: env("INKVAULT_REPO_URL"),
+  /** アプリの住所（初回の案内に出す） */
+  publicUrl: env("INKVAULT_PUBLIC_URL"),
+  port: Number(env("INKVAULT_PORT", "8790")),
+  host: env("INKVAULT_HOST", "127.0.0.1"),
+  dataDir: env("INKVAULT_DATA_DIR", join(homedir(), ".inkvault")),
+  /** 通してよいログイン（Tailscale のログイン名） */
+  allowedLogins: env("INKVAULT_ALLOWED_LOGINS").split(",").map((s) => s.trim()).filter(Boolean),
+  /**
+   * Tailscale の入口の unix ソケット（tailscale serve の転送先）。空なら開かない。
+   * ここから来たリクエストだけ Tailscale-User-Login を信用する（ソケットは tailscaled とアプリしか開けない）
+   */
+  tailscaleSock: env("INKVAULT_TAILSCALE_SOCK"),
+  /** VPS 自身の tailnet の住所（ここから来たものは通さない）。起動のとき `tailscale ip` で埋める。"*" は「分からない＝全部断る」 */
+  tailscaleSelfIps: ["*"] as string[],
+  /** 開発用: 認証を切る（127.0.0.1 からのアクセスだけ） */
+  devNoAuth: env("INKVAULT_DEV_NO_AUTH") === "1",
+  /** カンバンの取得元: "broker"（本番）か "fixture"（開発） */
+  kanbanSource: env("INKVAULT_KANBAN_SOURCE", "broker") as "broker" | "fixture",
+  brokerCmd: env("INKVAULT_BROKER_CMD", "sudo -n -u hermes /usr/local/bin/inkvault-broker").split(" "),
+  fixturePath: env("INKVAULT_FIXTURE", join(import.meta.dir, "../../fixtures/board.json")),
+  pollMs: Number(env("INKVAULT_POLL_MS", "5000")),
+  /** セッション一覧（/api/sessions/:agent）を、エージェントごとに使い回す時間（ms）。0 で使い回さない（同時の問い合わせを束ねるだけ） */
+  sessionListTtlMs: Math.max(0, Number(env("INKVAULT_SESSION_LIST_TTL_MS", "2000")) || 0),
+  bridgeSock: env("INKVAULT_BRIDGE_SOCK", join(homedir(), ".inkvault-bridge", "app.sock")),
+  /** 外の送り手（自動デプロイ・inkvault-rootd）が知らせの受け口（/notify-relay）に付けるトークン */
+  relayToken: env("INKVAULT_NOTIFY_TOKEN"),
+  /** 既読にならないときの再通知の間隔（分）と回数 */
+  renotifyMin: Number(env("INKVAULT_RENOTIFY_MIN", "15")),
+  renotifyMax: Number(env("INKVAULT_RENOTIFY_MAX", "3")),
+  /** 「あとで」で隠す時間（分） */
+  snoozeMin: Number(env("INKVAULT_SNOOZE_MIN", "180")),
+  profiles: profiles(),
+  /** チーム。TeamStore が保存した内容に入れ替える */
+  teams: [...DEFAULT_TEAMS] as Team[],
+  /** Hermes の API サーバー（プロファイルごとの URL とキー）。JSON。例は deploy/env.example */
+  hermesApi: env("INKVAULT_HERMES_API"),
+  /** GitHub の読み取り専用トークンと対象の org（マージ済み PR の「Closes TASK-N」でタスクを閉じる） */
+  githubToken: env("INKVAULT_GITHUB_TOKEN"),
+  githubOwner: env("INKVAULT_GITHUB_OWNER"),
+  githubApi: env("INKVAULT_GITHUB_API", "https://api.github.com"),
+  /** システム画面の月額の内訳。JSON: [{"name":"Claude Pro","usd":20},{"name":"Nous","usd":100}] */
+  plans: env("INKVAULT_PLANS"),
+  /** タスクの番号の頭（TASK-123 の TASK） */
+  taskRefPrefix: env("INKVAULT_TASK_PREFIX", "TASK"),
+  /** root 作業の承認（inkvault-rootd）の承認用ソケット */
+  rootdSock: env("INKVAULT_ROOTD_SOCK", "/run/inkvault-rootd/app.sock"),
+  hubProfile: env("INKVAULT_HUB_PROFILE", "default"),
+  /** AI からメモを読み書きする受け渡しのフォルダ（空なら使わない）。例: /var/lib/inkvault-spool/memo */
+  memoSpool: env("INKVAULT_MEMO_SPOOL"),
+  /** 受け渡しを使ってよい OS のユーザーと、記録に残す名前（user=名前,…） */
+  memoAgents: env("INKVAULT_MEMO_AGENTS", "cc=dev,hermes=hermes"),
+  /** マージされた PR の「Closes TASK-N」で、取り込んだタスクを済みにする（INKVAULT_GITHUB_TOKEN があるときだけ）。止めるなら 0 */
+  taskCloseByPr: env("INKVAULT_TASK_CLOSE_BY_PR", "1") === "1",
+  /** タスクの滞留とみなす日数（最後に動いてから）。例: doing=1,todo=14,inbox=7（書かない状態は既定、0 で見ない） */
+  staleRule: parseStaleRule(env("INKVAULT_STALE_DAYS")),
+};
+
+export type Config = typeof config;

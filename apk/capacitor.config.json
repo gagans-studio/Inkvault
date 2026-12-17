@@ -1,0 +1,15 @@
+{
+  "appId": "dev.inkvault.app",
+  "appName": "Inkvault",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https",
+    "allowNavigation": [
+      "*.ts.net",
+      "*.*.ts.net"
+    ]
+  },
+  "android": {
+    "allowMixedContent": false
+  }
+}

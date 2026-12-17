@@ -1,0 +1,5 @@
+# /etc/inkvault-rootd/config（root:root 0600）。無くても既定値で動く（下の値が既定）
+# 依頼してよいユーザー（空白かカンマ区切り）
+REQUESTERS=cc hermes
+# 承認・却下してよいユーザー（Inkvault のサーバー）。REQUESTERS と重なっていたら inkvault-rootd は起動しない
+APPROVER=inkvault

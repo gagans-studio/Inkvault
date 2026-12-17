@@ -1,0 +1,11 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Inkvault</string>
+    <string name="title_activity_main">Inkvault</string>
+    <string name="package_name">dev.inkvault.app</string>
+    <string name="custom_url_scheme">dev.inkvault.app</string>
+    <string name="widget_cards_name">BackLog</string>
+    <string name="widget_cards_desc">BackLog の枚数と一番上の1枚。押すとそのカードを開く</string>
+    <string name="widget_quick_name">すぐ書く</string>
+    <string name="widget_quick_desc">アシスタントに頼む（新しいチャット）</string>
+</resources>

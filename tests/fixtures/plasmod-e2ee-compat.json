@@ -1,0 +1,25 @@
+{
+  "password": "compat-test-password-2026",
+  "recoveryCode": "39QF-D6NH-Y8ZG-K1JR-PVW6-7M0R-DXW2-0Y39",
+  "keyring": {
+    "v": 1,
+    "wraps": [
+      {
+        "kind": "password",
+        "salt": "-1jWp6CjKb4EgjBbZiWW6w",
+        "iter": 600000,
+        "iv": "rtTDCG0iag5y1Rv6",
+        "ct": "V_znIAfRBuJ-w6_JUj9moSj6_BFOROwWIUnoIQm6bmVQyeDRYrZ7IXE_xN2a85Rs"
+      },
+      {
+        "kind": "recovery",
+        "salt": "lcC28nZxWV8Mzf5K80025w",
+        "iv": "DlnWU0nu20Z8FEhU",
+        "ct": "7Nont0m8OkeW9JQ8ibTHEofsnyFBySRbZH-ozihn5homK7K5HzFDlr1WJOhdMUgW"
+      }
+    ]
+  },
+  "memoId": 42,
+  "envelope": "plasmod-e2e:v1:DMUH00w5eQOpSAHGMiIYLrHqpLQEAwNjKKB8BGGWDgvffmrTGvTP3TPPwukGYgGUoRB-eor-_5N875ZuBHIx5knCeenzCscbRP5tpZHdR6ls29h03T2KPiY9QD5i8T11gx1DC7Y0zUl6EBYSHg",
+  "plain": "改名前の Plasmod で暗号化したメモ。Inkvault でも開けること。"
+}

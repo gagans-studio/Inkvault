@@ -1,0 +1,22 @@
+[Unit]
+Description=Inkvault (AI agent control app)
+After=network-online.target inkvault-bridge.service
+Wants=network-online.target
+
+[Service]
+User=inkvault
+Group=inkvault
+# コードは root 所有。サービス自身は書き換えられない
+WorkingDirectory=/opt/inkvault
+EnvironmentFile=/etc/inkvault/env
+Environment=INKVAULT_DATA_DIR=/var/lib/inkvault
+Environment=INKVAULT_BRIDGE_SOCK=/run/inkvault-dev/app.sock
+StateDirectory=inkvault
+ExecStart=/usr/local/bin/bun run src/server/index.ts
+Restart=always
+RestartSec=5
+# sudo（broker 呼び出し）が要るので NoNewPrivileges は付けない
+ProtectSystem=strict
+
+[Install]
+WantedBy=multi-user.target
