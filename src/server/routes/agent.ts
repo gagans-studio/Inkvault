@@ -24,37 +24,47 @@ export function parseAgentTokens(spec: string): { name: string; hash: Buffer }[]
   return out;
 }
 
-export const isAgentPath = (path: string) => path.startsWith("/api/agent/");
+/** トークンの照合と失敗の数え上げ（HTTP の窓口と MCP が共通で使う）。通れば書き手の名前、だめなら返す Response の素 */
+export function agentGuard(spec: string) {
+  const tokens = parseAgentTokens(spec);
+  let fails: number[] = [];
+  return {
+    enabled: tokens.length > 0,
+    check(header: string | undefined, now = Date.now()): { name: string } | { status: 401 | 429; error: string } {
+      fails = fails.filter((t) => now - t < FAIL_WINDOW_MS);
+      if (fails.length >= FAIL_LIMIT) return { status: 429, error: "失敗が続いたので少し待つ" };
+      const m = /^Bearer\s+(\S+)$/i.exec(header ?? "");
+      let found: string | null = null;
+      if (m) {
+        const h = createHash("sha256").update(m[1]).digest();
+        for (const t of tokens) if (timingSafeEqual(h, t.hash)) found = t.name; // 全部と比べる（早く抜けない）
+      }
+      if (!found) {
+        fails.push(now);
+        return { status: 401, error: "トークンが違う" };
+      }
+      return { name: found };
+    },
+  };
+}
+
+/** X-Inkvault-As を足した書き手の名前。形が違えば null */
+export function authorOf(name: string, as: string | undefined): string | null {
+  if (!as) return name;
+  return AS_RE.test(as) ? `${name}/${as}` : null;
+}
 
 export function agentRoutes(ctx: RouteContext) {
   const { app, cfg } = ctx;
   const run = ctx.agentRun;
-  const tokens = parseAgentTokens(cfg.agentTokens);
-  let fails: number[] = [];
-  const blocked = (now: number) => {
-    fails = fails.filter((t) => now - t < FAIL_WINDOW_MS);
-    return fails.length >= FAIL_LIMIT;
-  };
-  const who = (header: string | undefined): string | null => {
-    const m = /^Bearer\s+(\S+)$/i.exec(header ?? "");
-    if (!m) return null;
-    const h = createHash("sha256").update(m[1]).digest();
-    let found: string | null = null;
-    for (const t of tokens) if (timingSafeEqual(h, t.hash)) found = t.name; // 全部と比べる（早く抜けない）
-    return found;
-  };
+  const guard = ctx.agentGuard;
 
   app.post("/api/agent/:op", async (c) => {
-    if (!run || !tokens.length) return c.json({ ok: false, error: "HTTP の窓口は使えない" }, 404);
-    const now = Date.now();
-    if (blocked(now)) return c.json({ ok: false, error: "失敗が続いたので少し待つ" }, 429);
-    const name = who(c.req.header("Authorization"));
-    if (!name) {
-      fails.push(now);
-      return c.json({ ok: false, error: "トークンが違う" }, 401);
-    }
-    const as = c.req.header("X-Inkvault-As") ?? "";
-    if (as && !AS_RE.test(as)) return c.json({ ok: false, error: "X-Inkvault-As の形が違う" }, 400);
+    if (!run || !guard.enabled) return c.json({ ok: false, error: "HTTP の窓口は使えない" }, 404);
+    const who = guard.check(c.req.header("Authorization"));
+    if ("error" in who) return c.json({ ok: false, error: who.error }, who.status);
+    const author = authorOf(who.name, c.req.header("X-Inkvault-As") || undefined);
+    if (!author) return c.json({ ok: false, error: "X-Inkvault-As の形が違う" }, 400);
     const text = await c.req.text();
     if (text.length > MAX_BODY) return c.json({ ok: false, error: "依頼が大きすぎる" }, 413);
     let args: Record<string, unknown> = {};
@@ -68,7 +78,7 @@ export function agentRoutes(ctx: RouteContext) {
       }
     }
     try {
-      return c.json({ ok: true, result: run(c.req.param("op"), args, as ? `${name}/${as}` : name) });
+      return c.json({ ok: true, result: run(c.req.param("op"), args, author) });
     } catch (e) {
       const status = (e as { status?: number }).status;
       return c.json({ ok: false, error: e instanceof Error ? e.message : String(e) }, (status && status >= 400 && status < 600 ? status : 500) as 400);

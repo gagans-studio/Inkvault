@@ -16,7 +16,8 @@ import { memosRoutes } from "./routes/memos";
 import { projectsRoutes } from "./routes/projects";
 import { habitsRoutes } from "./routes/habits";
 import { pushRoutes } from "./routes/push";
-import { agentRoutes } from "./routes/agent";
+import { agentGuard, agentRoutes } from "./routes/agent";
+import { mcpRoutes } from "./routes/mcp";
 
 export type { AppServices } from "./routes/context";
 
@@ -35,7 +36,7 @@ export function createApp(cfg: Config, hub: Hub, store: Store, webRoot: string, 
     if (!c.res.headers.has("Cache-Control")) c.header("Cache-Control", "no-store");
   });
 
-  const ctx: RouteContext = { ...services, app, cfg, hub, store };
+  const ctx: RouteContext = { ...services, app, cfg, hub, store, agentGuard: agentGuard(cfg.agentTokens) };
   liveRoutes(ctx);
   aboutRoutes(ctx);
   cardsRoutes(ctx);
@@ -48,6 +49,7 @@ export function createApp(cfg: Config, hub: Hub, store: Store, webRoot: string, 
   habitsRoutes(ctx);
   pushRoutes(ctx);
   agentRoutes(ctx);
+  mcpRoutes(ctx);
 
   // 画面の版（index.html の中身のハッシュ。ビルドするたびに変わる）。インストールしたアプリが古い版のまま開いていないかを、画面が確かめる
   let ver: { mtime: number; id: string } | null = null;
