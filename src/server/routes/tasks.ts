@@ -24,20 +24,6 @@ export function tasksRoutes({ app, cfg, hub, memos, tasks, taskSync }: RouteCont
       ),
     });
   });
-  // カード（メモ・BackLog・承認依頼・受信箱）から、オーナーのタスクを作る
-  app.post("/api/apptasks/from-card", async (c) => {
-    const body = await c.req.json<{ key?: string; note?: string }>().catch(() => ({}) as { key?: string; note?: string });
-    const card = [...hub.cards(), ...hub.cards("only")].find((x) => x.key === body.key);
-    if (!card) return c.json({ ok: false, error: "このカードはもう無い" }, 404);
-    try {
-      const t = hub.taskFromCard(card, (body.note ?? "").trim());
-      if (card.taskId) await hub.commentTask(card.taskId, `${cfg.ownerName}（Inkvault）: タスクにした → ${t.ref ?? `#${t.id}`}`);
-      return c.json({ ok: true, task: t });
-    } catch (e) {
-      return taskFail(c, e);
-    }
-  });
-
   // ---- タスク（TASK-173）。カンバンの /api/tasks とは別 ----
   const taskFail = (c: Context, e: unknown) =>
     c.json({ ok: false, error: e instanceof Error ? e.message : String(e) }, e instanceof TaskError ? e.status : 500);
@@ -135,7 +121,7 @@ export function tasksRoutes({ app, cfg, hub, memos, tasks, taskSync }: RouteCont
       return taskFail(c, e);
     }
   });
-  // 消す（長押しのメニュー）。BackLog のカードも一緒に消える
+  // 消す（長押しのメニュー）。Inbox のカードも一緒に消える
   app.delete("/api/apptasks/:id", (c) => {
     try {
       if (!tasks) throw new TaskError("タスクは使えない", 404);

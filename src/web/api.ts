@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import type { SnoozeKind, Snapshot } from "../shared/types";
 import { reportSnapshotSplit, reportStartup } from "./perf";
-import { pushReply } from "./reply-bubbles";
 import { type Progress, upload } from "./upload";
 
 /**
@@ -129,15 +128,6 @@ export function useSnapshot(): { snap: Snapshot | null; online: boolean } {
         reportStartup(Date.now(), retries);
         setOnline(true);
       });
-      // エージェントの返事（開いていないセッションなら、画面の上にバブルで知らせる）
-      es.addEventListener("reply", (e) => {
-        lastMsg = Date.now();
-        try {
-          pushReply(JSON.parse((e as MessageEvent).data));
-        } catch {
-          /* 壊れた知らせは捨てる */
-        }
-      });
       es.addEventListener("ping", () => {
         lastMsg = Date.now();
         setOnline(true);
@@ -189,18 +179,7 @@ export class ActFailed extends Error {
   }
 }
 
-export async function act(key: string, option: string, text: string, files: File[] = [], onProgress: Progress = () => {}, snooze?: SnoozeKind): Promise<void> {
-  if (files.length) {
-    // 添付は XHR で送って進み具合を出す
-    const fd = new FormData();
-    fd.append("option", option);
-    fd.append("text", text);
-    if (snooze) fd.append("snooze", snooze);
-    for (const f of files) fd.append("files", f);
-    const u = await upload(`/api/cards/${encodeURIComponent(key)}/act`, fd, onProgress);
-    if (!u.ok || !u.json.ok) throw new ActFailed(String(u.json.error ?? `HTTP ${u.status}`), u.status);
-    return;
-  }
+export async function act(key: string, option: string, text: string, snooze?: SnoozeKind): Promise<void> {
   const res = await fetch(`/api/cards/${encodeURIComponent(key)}/act`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ option, text, ...(snooze ? { snooze } : {}) }) });
   const body = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
   if (!res.ok || !body.ok) throw new ActFailed(body.error ?? `HTTP ${res.status}`, res.status);

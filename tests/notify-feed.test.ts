@@ -40,38 +40,14 @@ describe("APK の通知（TASK-250）", () => {
     const n = new Notifier(config, store, feed);
     await n.sweep([card("task:k1")]);
     await n.sweep([card("task:k1")]); // 2回目は再通知の時刻前なので出ない
-    n.reply("default", "s1", "終わりました");
     await n.sweep([]);
     expect(seen.map((e) => [e.type, e.type === "clear" ? e.key : e.kind])).toEqual([
       ["notice", "card"],
-      ["notice", "reply"],
       ["clear", "task:k1"],
     ]);
     expect(feed.since(0).map((e) => e.id)).toEqual(seen.map((e) => e.id));
-    expect(feed.since(seen[1].id).map((e) => e.type)).toEqual(["clear"]);
-    expect(feed.last()).toBe(seen[2].id);
-  });
-
-  test("承認依頼の通知: セッションが分かればバブルの印（agent・session・名前・色）を付ける。ほかのカードには付けない", () => {
-    const p = config.profiles.find((x) => x.id === "default")!;
-    const perm = { ...card("hperm:1"), kind: "permission" as const, agent: "default", session: "s9" };
-    expect(cardNotice(config, perm, 1)).toMatchObject({ kind: "card", key: "hperm:1", agent: "default", session: "s9", agentName: p.name, color: p.color, path: "#/card/hperm%3A1" });
-    expect(cardNotice(config, { ...perm, session: undefined }, 1)).not.toHaveProperty("session");
-    expect(cardNotice(config, card("task:k1"), 1)).not.toHaveProperty("session");
-  });
-
-  test("返事の通知: APK のバブルに描く名前・頭文字・色を付ける", () => {
-    const store = new Store(":memory:");
-    const feed = new NotifyFeed(store.db);
-    const seen: NoticeEvent[] = [];
-    feed.subscribe((e) => seen.push(e));
-    const p = config.profiles.find((x) => x.id === "default")!;
-    new Notifier(config, store, feed).reply("default", "s1", "終わりました");
-    new Notifier(config, store, feed).reply("nobody", "s2", "x");
-    expect(seen[0]).toMatchObject({ kind: "reply", agent: "default", session: "s1", agentName: p.name, initial: p.initial, color: p.color, path: "#/session/default/s1" });
-    // 知らないエージェントは id を名前に（色・顔は無し）
-    expect(seen[1]).toMatchObject({ agentName: "nobody" });
-    expect((seen[1] as { color?: string }).color).toBeUndefined();
+    expect(feed.since(seen[0].id).map((e) => e.type)).toEqual(["clear"]);
+    expect(feed.last()).toBe(seen[1].id);
   });
 
   test("/api/notify/stream: since より後の分を送り、そのあとの新しいものも流す", async () => {
@@ -99,7 +75,7 @@ describe("APK の通知（TASK-250）", () => {
 });
 
 describe("ウィジェット（TASK-249）", () => {
-  test("/api/widget: BackLog の枚数と一番上の1枚（行き先つき）。無ければ top は null", async () => {
+  test("/api/widget: Inbox の枚数と一番上の1枚（行き先つき）。無ければ top は null", async () => {
     const store = new Store(":memory:");
     let cards: Card[] = [card("task:k1"), card("perm:t:r")];
     const hub = { snapshot: () => ({}), subscribe: () => () => {}, cards: () => cards };

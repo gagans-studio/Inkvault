@@ -5,7 +5,6 @@ import { join, relative } from "node:path";
 import { createApp } from "../src/server/app";
 import { config } from "../src/server/config";
 import { Hub } from "../src/server/hub";
-import { FixtureSource } from "../src/server/kanban";
 import { Store } from "../src/server/store";
 
 describe("古い版のまま開かない", () => {
@@ -15,7 +14,7 @@ describe("古い版のまま開かない", () => {
     writeFileSync(join(dir, "index.html"), "<script src=/assets/a1.js></script>");
     writeFileSync(join(dir, "assets", "a1.js"), "1");
     const store = new Store(":memory:");
-    const hub = new Hub({ ...config, devNoAuth: true }, new FixtureSource(join(import.meta.dir, "../fixtures/board.json")), store, null, null);
+    const hub = new Hub({ ...config, devNoAuth: true }, store, null);
     const app = createApp({ ...config, devNoAuth: true }, hub, store, relative(process.cwd(), dir));
     const v1 = (await (await app.request("/api/version")).json()).id;
     expect((await app.request("/")).headers.get("cache-control")).toBe("no-cache");

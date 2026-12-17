@@ -2,13 +2,10 @@ import { describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import { ProfileRegistry } from "../src/server/profiles";
 import { Store } from "../src/server/store";
-import { inkOn } from "../src/web/AgentSquad";
 import { buildLivePreview, memoExtensions, setAuthorship } from "../src/web/live-preview";
 import { attribute, humanRanges, nextVersion } from "../src/web/memo-authorship";
 import { holdSwipeDirection } from "../src/web/touch";
-import { linePath, niceMax } from "../src/web/VpsChart";
 
 const human = (doc: string, a: ReturnType<typeof attribute>) => humanRanges(a).map((r) => doc.slice(r.from, r.to));
 
@@ -75,31 +72,6 @@ describe("そのほかの部品", () => {
     expect(holdSwipeDirection(-56)).toBe(1);
     expect(holdSwipeDirection(55)).toBe(0);
     expect(holdSwipeDirection(0)).toBe(0);
-  });
-
-  test("グラフの線: 測れなかったところで切る", () => {
-    expect(linePath([{ x: 0, y: 1 }, { x: 1, y: 2 }, { x: 2, y: null }, { x: 3, y: 4 }])).toEqual(["M0.0,1.0L1.0,2.0", "M3.0,4.0"]);
-  });
-
-  test("ネットの縦軸は切りのいい値", () => {
-    expect(niceMax(0)).toBe(1024);
-    expect(niceMax(1500)).toBe(2048);
-    expect(niceMax(3 * 1024 * 1024)).toBe(5 * 1024 * 1024);
-  });
-
-  test("カードの文字の色: 明るい色に黒、暗い色に白", () => {
-    expect(inkOn("#C8F25A")).toBe("#17171a");
-    expect(inkOn("#17171a")).toBe("#ffffff");
-    expect(inkOn("var(--x)")).toBe("#ffffff");
-  });
-
-  test("役割を変えられ、空にすると消える", () => {
-    const db: Database = new Store(":memory:").db;
-    const reg = new ProfileRegistry(db, [{ id: "a", name: "A", initial: "A", color: "#000000", role: "元" }], () => false);
-    reg.setOverride("a", { role: "WINGMAN" });
-    expect(reg.all()[0].role).toBe("WINGMAN");
-    reg.setOverride("a", { role: "" });
-    expect(reg.all()[0].role).toBeUndefined();
   });
 });
 

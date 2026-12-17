@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import { type AppTask, type AppTaskList, type MemoList, type MemoSummary, hoursLabel, staleHours, type Snapshot } from "../shared/types";
-import { SessionPanel } from "./Session";
 import { fetchTaskList } from "./task-db";
 import { MemoLink } from "./pjmenus";
 import { openTaskMenu } from "./taskmenu";
@@ -41,7 +40,7 @@ function DueRow({ t, today, onChanged }: { t: AppTask; today: string; onChanged:
   );
 }
 
-/** 広い画面（xl 以上）の右の列: BackLog を題名つきで並べる・最近のメモ */
+/** 広い画面（xl 以上）の右の列: 今日・期限切れのタスク・最近のメモ */
 function HomeAside({ snap }: { snap: Snapshot }) {
   const [memos, setMemos] = useState<MemoSummary[]>([]);
   const [due, setDue] = useState<AppTask[]>([]);
@@ -61,26 +60,7 @@ function HomeAside({ snap }: { snap: Snapshot }) {
       .catch(() => {});
   }, [snap, today, tick]);
   return (
-    <aside className="hidden w-[340px] flex-none flex-col gap-5 overflow-y-auto pr-4 xl:flex 2xl:w-[400px]" aria-label="BackLog と最近のメモ">
-      <section className="flex flex-col gap-1.5">
-        <div className="flex items-baseline px-1 text-[12px] font-semibold pl-label">
-          BackLog<span className="ml-auto tabular-nums">{snap.cards.length}</span>
-        </div>
-        {snap.cards.length === 0 && <div className="px-1 text-[12.5px] text-mute">ありません</div>}
-        {snap.cards.map((c) => {
-          const p = profileOf(snap.agents, c.agent);
-          const h = staleHours(c);
-          return (
-            <a key={c.key} href={`#/card/${encodeURIComponent(c.key)}`} className="flex items-start gap-2.5 rounded-xl border border-line bg-panel px-3 py-2.5 text-ink no-underline hover:border-line-2">
-              <Avatar p={p} size={28} ring={RING[c.kind]} />
-              <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                <span className="line-clamp-2 text-[13px] font-semibold leading-snug">{c.title}</span>
-                <span className={`text-[11px] ${h !== null ? "font-semibold text-red-ink" : "text-mute"}`}>{h !== null ? hoursLabel(h).short : c.statusLabel} · {p.name}</span>
-              </span>
-            </a>
-          );
-        })}
-      </section>
+    <aside className="hidden w-[340px] flex-none flex-col gap-5 overflow-y-auto pr-4 xl:flex 2xl:w-[400px]" aria-label="今日のタスクと最近のメモ">
       <section className="flex flex-col gap-1">
         <div className="flex items-baseline px-1 text-[12px] font-semibold pl-label">
           今日・期限切れのタスク<a href="#/todos" className="ml-auto text-[11.5px] font-normal text-mute">すべて ›</a>
@@ -106,6 +86,31 @@ function HomeAside({ snap }: { snap: Snapshot }) {
   );
 }
 
+/** Inbox（エージェントや自動の取り込みから届いた、判断待ちのもの）を題名つきで並べる */
+function InboxList({ snap }: { snap: Snapshot }) {
+  return (
+    <section className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto px-4 pb-4" aria-label="Inbox">
+      <div className="flex items-baseline px-1 text-[12px] font-semibold pl-label">
+        Inbox<span className="ml-auto tabular-nums">{snap.cards.length}</span>
+      </div>
+      {snap.cards.length === 0 && <div className="px-1 text-[12.5px] text-mute">ありません</div>}
+      {snap.cards.map((c) => {
+        const p = profileOf(snap.agents, c.agent);
+        const h = staleHours(c);
+        return (
+          <a key={c.key} href={`#/card/${encodeURIComponent(c.key)}`} className="flex items-start gap-2.5 rounded-xl border border-line bg-panel px-3 py-2.5 text-ink no-underline hover:border-line-2">
+            <Avatar p={p} size={28} ring={RING[c.kind]} />
+            <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <span className="line-clamp-2 text-[13px] font-semibold leading-snug">{c.title}</span>
+              <span className={`text-[11px] ${h !== null ? "font-semibold text-red-ink" : "text-mute"}`}>{h !== null ? hoursLabel(h).short : c.statusLabel} · {p.name}{c.source && c.source !== "app" ? ` · ${c.source}` : ""}</span>
+            </span>
+          </a>
+        );
+      })}
+    </section>
+  );
+}
+
 /** カードの下に出す短い題名。先頭の【】や [] を除いて5文字 */
 export function shortTitle(title: string): string {
   const t = title.replace(/^\s*(?:\[[^\]]*\]|【[^】]*】|（[^）]*）|\([^)]*\))\s*/, "").trim() || title.trim();
@@ -115,22 +120,15 @@ const SHORT = "max-w-[68px] truncate text-[10.5px] leading-tight text-ink-2";
 
 
 export function Home({ snap, online }: { snap: Snapshot | null; online: boolean }) {
-  const running = snap?.agents.filter((a) => a.state === "running").length ?? 0;
   const roots = useRootPending();
-  // 右上の「!」: 画面の更新が止まっている・開発エージェントにつながっていない・カンバンが読めない
-  const problems = [
-    !online && "接続を待っています",
-    snap?.devEnabled && !snap.bridgeConnected && "Claude Code の bridge に未接続",
-    snap?.boardError && `カンバンを読めない: ${snap.boardError}`,
-  ].filter((x): x is string => !!x);
   return (
     <div className={`h-full ${RAIL}`}>
       <div className={`${COL} flex h-full flex-col`}>
         <div className="kbd-fold">
-        {/* 一番上の列: 左にレポート・BackLog のカード、右端にアプリのアイコン・検索・接続状況の小さなマス */}
+        {/* 一番上の列: 左にレポート・Inbox のカード、右端にアプリのアイコン・検索・接続状況の小さなマス */}
         <div className="flex items-start gap-3 pb-4 pl-5 pr-4 pt-[max(env(safe-area-inset-top),14px)]">
           {/* 右端は薄くして、カードが続いていることを見せる（右上の小さなマスで切れて見えないように） */}
-          <div className="flex min-w-0 flex-1 gap-3.5 overflow-x-auto pr-4 [mask-image:linear-gradient(to_right,black_calc(100%-28px),transparent)] [scrollbar-width:none]" role="list" aria-label="BackLog のカード">
+          <div className="flex min-w-0 flex-1 gap-3.5 overflow-x-auto pr-4 [mask-image:linear-gradient(to_right,black_calc(100%-28px),transparent)] [scrollbar-width:none]" role="list" aria-label="Inbox のカード">
             <a href="#/report" className="flex w-[68px] flex-none flex-col items-center gap-1.5" role="listitem">
               <span className="flex size-16 items-center justify-center rounded-full border-[3px] border-approve p-[3px]">
                 <span className="flex size-full items-center justify-center rounded-full bg-ink text-paper"><Icon name="insights" size={26} /></span>
@@ -141,7 +139,7 @@ export function Home({ snap, online }: { snap: Snapshot | null; online: boolean 
             {snap &&
               roots.map((r) => (
                 <a key={r.id} href={`#/root/${r.id}`} className="flex w-[68px] flex-none flex-col items-center gap-1" role="listitem" title={r.title}>
-                  <Avatar p={profileOf(snap.agents, snap.agents.find((a) => a.osUser === r.requester)?.id ?? r.requester ?? "root")} size={64} ring="var(--color-red-ink)" />
+                  <Avatar p={profileOf(snap.agents, r.requester ?? "root")} size={64} ring="var(--color-red-ink)" />
                   <span className={SHORT}>{shortTitle(r.title)}</span>
                   <span className="max-w-[68px] truncate text-[11px] font-semibold text-red-ink">root 承認</span>
                 </a>
@@ -174,7 +172,7 @@ export function Home({ snap, online }: { snap: Snapshot | null; online: boolean 
               );
             })}
             {snap && snap.cards.length === 0 && !snap.snoozed?.length && roots.length === 0 && (
-              <div className="flex items-center text-xs text-mute">BackLog はありません</div>
+              <div className="flex items-center text-xs text-mute">Inbox はありません</div>
             )}
           </div>
           {/* 右上は小さく: 検索と、稼働（色の丸＋数。何かおかしければ「!」） */}
@@ -182,32 +180,16 @@ export function Home({ snap, online }: { snap: Snapshot | null; online: boolean 
             <a href="#/search" aria-label="検索" className="flex size-8 items-center justify-center rounded-full text-ink-2 hover:bg-chip">
               <Icon name="search" size={17} />
             </a>
-            {problems.length ? (
-              <a href="#/settings?tab=vps" title={problems.join("・")} aria-label={`異常: ${problems.join("・")}`} className="flex size-6 items-center justify-center rounded-full bg-orange text-[12px] font-bold text-white no-underline">!</a>
-            ) : (
-              <span className="flex items-center gap-1 text-[11px] font-semibold tabular-nums text-ink-2" title={`${running} 稼働中`} aria-label={`${running} 稼働中`}>
-                <span className="size-2 rounded-full bg-lime" />
-                {running}
-              </span>
-            )}
+            {!online && <span title="接続を待っています" aria-label="接続を待っています" className="flex size-6 items-center justify-center rounded-full bg-orange text-[12px] font-bold text-white">!</span>}
           </div>
         </div>
         </div>
 
         <div className="flex min-h-0 flex-1 gap-4">
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        {snap?.devEnabled && !snap.bridgeConnected && (
-          <div className="mx-4 mb-3 rounded-xl border border-line-2 px-3 py-2 text-xs text-orange-ink">bridge に未接続: Claude Code の承認依頼・セッションはまだここに出ません</div>
-        )}
-        {snap?.boardError && (
-          <div className="mx-4 mb-3 rounded-xl border border-orange/40 bg-orange/10 px-3 py-2 text-xs text-orange-ink">
-            カンバンを読めませんでした: {snap.boardError}
-          </div>
-        )}
-
-        <SessionPanel snap={snap} />
+        {snap && <InboxList snap={snap} />}
         </div>
-        {/* 広い画面: 右に BackLog の一覧と最近のメモ */}
+        {/* 広い画面: 右に今日のタスクと最近のメモ */}
         {snap && <HomeAside snap={snap} />}
         </div>
 

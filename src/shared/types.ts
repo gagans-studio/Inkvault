@@ -261,7 +261,7 @@ export interface Card {
   snoozedUntil?: number;
   /** アプリのタスク（TASK-173）から作ったカード: タスクの番号 */
   appTaskId?: number;
-  /** カンバン・承認依頼・メモのカードを記録している、BackLog のタスク（「カード＝BackLog のタスク」） */
+  /** カンバン・承認依頼・メモのカードを記録している、Inbox のタスク（「カード＝Inbox のタスク」） */
   recordTaskId?: number;
   /** カードのタスクの番号（TASK-123）。右上に出して、押すとタスクを開く */
   recordRef?: string;
@@ -370,24 +370,12 @@ export interface AgentNode extends AgentProfile {
 
 /** レポートのスライド（ストーリー型） */
 export type ReportSlide =
-  /** カンバンとエージェントの実績をまとめた1枚（最後に出す） */
-  | {
-      kind: "digest";
-      done: number;
-      running: number;
-      cards: { name: string; agent: string; color: string }[];
-      agents: { id: string; name: string; done: number; running: number; color: string }[];
-      tasksDone: TaskSummaryItem[];
-    }
   | { kind: "memos"; items: { id: number; title: string; project: string | null; excerpt: string; at: number }[] }
   | { kind: "habits"; items: Habit[] }
   | { kind: "waiting"; items: { key: string; agent: string; label: string; title: string }[] }
   | { kind: "tasks"; today: TaskSummaryItem[]; week: TaskSummaryItem[]; doing: TaskSummaryItem[]; error?: string }
-  /** AI に任せず自分で持っているタスク（Todo）。埋もれないよう全件出す */
-  | { kind: "mine"; items: TaskSummaryItem[] }
-  /** 実行の間隔が1日より長いジョブの報告 */
-  | { kind: "watch"; items: WatchReport[] }
-  | { kind: "routine"; items: WatchReport[]; late: { agent: string; name: string; reason: string }[]; error?: string };
+  /** 自分で持っているタスク（Todo）。埋もれないよう全件出す */
+  | { kind: "mine"; items: TaskSummaryItem[] };
 
 /** ルーティーン */
 export interface Habit {
@@ -469,7 +457,6 @@ export interface TaskSummaryItem {
 /** 下のメニューの数字 */
 export interface NavBadges {
   home: number;
-  watching: number;
   system: number;
 }
 
@@ -537,8 +524,8 @@ export interface MemoList {
 
 /** タスク（TASK-173）。見回りが元の ID 付きで登録したもの・オーナーが画面で足したもの */
 /**
- * タスクの状態は4つ: BackLog（inbox。ホームにカードが出る）・Todo（todo）・AI-Driven（doing）・Done（done）。前の3つをまとめて Undone と呼ぶ。
- * 「不要」は状態ではなく Done の理由（doneReason）。返事待ち（waiting）はやめた（完了にしておけば、元に新しい動きがあると BackLog に戻る）
+ * タスクの状態は4つ: Inbox（inbox。ホームにカードが出る）・Todo（todo）・AI-Driven（doing）・Done（done）。前の3つをまとめて Undone と呼ぶ。
+ * 「不要」は状態ではなく Done の理由（doneReason）。返事待ち（waiting）はやめた（完了にしておけば、元に新しい動きがあると Inbox に戻る）
  */
 export type AppTaskStatus = "inbox" | "todo" | "doing" | "done";
 /** Done の理由。null は普通の完了 */
@@ -584,7 +571,7 @@ export interface AppTask {
   /** 元の最後の動き（新しいメールが来た時刻など） */
   eventAt: number | null;
   decidedAt: number | null;
-  /** BackLog（inbox）になった時刻 */
+  /** Inbox（inbox）になった時刻 */
   inboxAt: number;
   createdAt: number;
   updatedAt: number;
@@ -924,16 +911,11 @@ export interface TaskBadge {
 }
 
 export interface Snapshot {
-  board: Board | null;
-  boardError: string | null;
   cards: Card[];
   /** 「あとで」で伏せているカード。cards とは別（通知・数字には数えない） */
   snoozed: Card[];
-  agents: AgentNode[];
-  teams?: Team[];
-  bridgeConnected: boolean;
-  /** 開発エージェントの bridge を入れているか。入れていなければ未接続の警告を出さない */
-  devEnabled?: boolean;
+  /** カードに名前・色を付けるための名簿（設定で決めたもの） */
+  agents: AgentProfile[];
 }
 
 /**
@@ -944,7 +926,7 @@ export interface AppNotice {
   id: number;
   at: number;
   type: "notice";
-  /** card＝BackLog、reply＝エージェントの返事、system＝デプロイ・root など */
+  /** card＝Inbox、reply＝エージェントの返事、system＝デプロイ・root など */
   kind: "card" | "reply" | "system";
   /** 同じ key の通知は上書きし、clear で消す（カードの key など） */
   key: string;

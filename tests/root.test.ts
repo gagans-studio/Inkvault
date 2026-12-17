@@ -7,10 +7,8 @@ import { createApp } from "../src/server/app";
 import { tailscaleEnv } from "../src/server/auth";
 import { config } from "../src/server/config";
 import { Hub } from "../src/server/hub";
-import { FixtureSource } from "../src/server/kanban";
 import { RootClient } from "../src/server/root";
 import { Store } from "../src/server/store";
-import { BridgeClient } from "../src/server/bridge";
 
 const EMAIL = "owner@example.com";
 const cfg = { ...config, allowedLogins: [EMAIL], devNoAuth: false, tailscaleSelfIps: ["100.64.0.1"] };
@@ -48,8 +46,7 @@ function fakeRootd(reply: (req: Record<string, unknown>) => Record<string, unkno
 
 async function appFor(sock: string) {
   const store = new Store(":memory:");
-  const bridge = new BridgeClient("/nonexistent");
-  const hub = new Hub(cfg, new FixtureSource(join(import.meta.dir, "../fixtures/board.json")), store, bridge, null);
+  const hub = new Hub(cfg, store, null);
   const raw = createApp(cfg, hub, store, ".", { rootd: new RootClient(sock, 2000) });
   // ふつうの道は Tailscale の入口（ソケット）から
   const app = { request: (path: string, init?: RequestInit) => raw.request(path, init, tailscaleEnv()) };

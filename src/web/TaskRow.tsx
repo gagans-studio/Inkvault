@@ -10,8 +10,8 @@ import { Avatar, profileOf } from "./ui";
 import { localDay, tzOffsetMs } from "../shared/time";
 import { staleDays, type StaleRule, type StaleStatus } from "../shared/stale";
 
-/** 状態は4つ（BackLog・Todo・AI-Driven・Done）。前の3つをまとめて Undone。不要は Done の理由なので、札では小さく添える */
-export const STATUS_LABEL: Record<AppTaskStatus, string> = { inbox: "BackLog", todo: "Todo", doing: "AI-Driven", done: "Done" };
+/** 状態は4つ（Inbox・Todo・AI-Driven・Done）。前の3つをまとめて Undone。不要は Done の理由なので、札では小さく添える */
+export const STATUS_LABEL: Record<AppTaskStatus, string> = { inbox: "Inbox", todo: "Todo", doing: "AI-Driven", done: "Done" };
 
 export const UNDONE_LABEL = "Undone";
 
@@ -96,7 +96,7 @@ export function TaskRow({ t, selected, href, onToggle, snap, expand, onChanged, 
         <span className={`text-[13.5px] leading-snug ${t.status === "done" ? "text-mute line-through" : "font-medium"}`}>{t.title}</span>
         <span className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-mute">
           {t.ref && <CopyRef text={t.ref} className="font-mono text-[10.5px]" />}
-          {t.status === "inbox" && <span className="font-semibold text-orange-ink">BackLog</span>}
+          {t.status === "inbox" && <span className="font-semibold text-orange-ink">Inbox</span>}
           {t.doneReason === "unneeded" && <span>不要</span>}
           {d && <span className={DUE_CLS[d.tone]}>{d.text}</span>}
           {idle !== null && <span className="font-semibold text-orange-ink" title={`${STATUS_LABEL[t.status]} のまま ${idle} 日（しきい値 ${staleRule?.[t.status as StaleStatus]} 日）`}>{idle}日 動きなし</span>}

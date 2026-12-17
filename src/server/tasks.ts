@@ -1,13 +1,13 @@
 // タスク。メール・Beeper・ops から見回りが拾ったものは、まずここに「元の ID 付き」で登録する。
-// ホームのカードは、BackLog（inbox）のタスクの見え方の1つ。判断はタスクに残るので、同じ元がまた来ても起こし直さない。
+// ホームのカードは、Inbox（inbox）のタスクの見え方の1つ。判断はタスクに残るので、同じ元がまた来ても起こし直さない。
 //
 const KANBAN_ACTIVE = ["todo", "ready", "running", "scheduled"];
 const KANBAN_GONE_GRACE_MS = 10 * 60_000;
-/** カンバンのカードにつながっていない AI-Driven（inkvault-task status doing など）は、この時間で BackLog に戻す */
+/** カンバンのカードにつながっていない AI-Driven（inkvault-task status doing など）は、この時間で Inbox に戻す */
 export const DOING_TTL_MS = 6 * 3_600_000;
 
-// 状態（4つ）: inbox BackLog（＝カード）／todo やる（オーナー）／doing 任せ中（エージェントがカンバンで）／
-//       done 完了（理由が不要なら done_reason = unneeded）。完了でも、同じ元に判断より新しい動きがあれば BackLog に戻る
+// 状態（4つ）: inbox Inbox（＝カード）／todo やる（オーナー）／doing 任せ中（エージェントがカンバンで）／
+//       done 完了（理由が不要なら done_reason = unneeded）。完了でも、同じ元に判断より新しい動きがあれば Inbox に戻る
 //       （不要は、キーがぴったり同じときだけ。言い換え・似た題名では戻さない）
 import type { Database } from "bun:sqlite";
 import type { AppTaskLinks, AppTaskList, TaskSummaryItem } from "../shared/types";
@@ -111,7 +111,7 @@ export class TaskStore {
       );
       CREATE INDEX IF NOT EXISTS task_deleted_source ON task_deleted(source, source_key);
     `);
-    // 2026-10-29: 返事待ちをやめた → 完了へ（元に新しい動きがあれば、これまでどおり BackLog に戻る）
+    // 2026-10-29: 返事待ちをやめた → 完了へ（元に新しい動きがあれば、これまでどおり Inbox に戻る）
     const waiting = db.query("SELECT id FROM tasks WHERE status = 'waiting'").all() as { id: number }[];
     for (const w of waiting) {
       const now = Date.now();
@@ -300,7 +300,7 @@ export class TaskStore {
       // 選択肢は、付けて来たときだけ入れ替える（付けずに来た更新で消さない）
       const choicesChanged = v.choices.length > 0 && newChoices !== JSON.stringify(cur.choices ?? []);
       const changed = v.title !== cur.title || v.body !== cur.body || v.url !== cur.url || v.due !== cur.due || choicesChanged;
-      // 完了したものは、元に新しい動きがあれば BackLog に戻す（返事が来た・催促が来た。オーナーの手が要るかもしれない）
+      // 完了したものは、元に新しい動きがあれば Inbox に戻す（返事が来た・催促が来た。オーナーの手が要るかもしれない）
       const reopen = cur.status === "done" && newer;
       if (!changed && !reopen && !(v.eventAt && v.eventAt > (cur.eventAt ?? 0))) return { action: "unchanged", task: cur };
       const at = Math.max(now, cur.updatedAt + 1);
@@ -310,22 +310,22 @@ export class TaskStore {
              event_at = MAX(COALESCE(event_at, 0), COALESCE(?, 0)), status = ?, inbox_at = ?, updated_at = ? WHERE id = ?`,
         )
         .run(v.title, v.body, v.url, v.due, v.kind, v.agent, JSON.stringify(v.propose), newChoices, newChoices, v.eventAt, reopen ? "inbox" : cur.status, reopen ? at : cur.inboxAt, at, cur.id);
-      this.event(cur.id, reopen ? "reopen" : "update", author, reopen ? "元に新しい動きがあったので、BackLog に戻した" : "見回りが中身を更新した", at);
+      this.event(cur.id, reopen ? "reopen" : "update", author, reopen ? "元に新しい動きがあったので、Inbox に戻した" : "見回りが中身を更新した", at);
       return { action: reopen ? "reopened" : "updated", task: this.fresh(cur.id) };
     })();
   }
 
   /**
-   * カード（カンバン・承認依頼・メモ）を BackLog のタスクに写す。何度呼んでも同じ（変わったときだけ書く）。
-   *   無い → BackLog で作る
-   *   BackLog → 中身を合わせる（アプリのタスクから任せたものは、題・本文はアプリの方を残す）
-   *   閉じている（不要も） → カードが判断より新しい（また止まった）か、元が消えて自動で閉じていたなら、BackLog に戻す
+   * カード（カンバン・承認依頼・メモ）を Inbox のタスクに写す。何度呼んでも同じ（変わったときだけ書く）。
+   *   無い → Inbox で作る
+   *   Inbox → 中身を合わせる（アプリのタスクから任せたものは、題・本文はアプリの方を残す）
+   *   閉じている（不要も） → カードが判断より新しい（また止まった）か、元が消えて自動で閉じていたなら、Inbox に戻す
    *   削除済み → 戻さない（カードも出ない）
-   * healthy の元（取得できている元）で、もうカードの無い BackLog のタスクは閉じる:
+   * healthy の元（取得できている元）で、もうカードの無い Inbox のタスクは閉じる:
    *   カンバンにつながっているもの → 任せた（カンバンが進んだ）、ほか → 済み
    * 返すのはカードの key → タスク。
    * boardStatus（カンバンのカード id → 状態）を渡すと、カードが止まったまま（blocked）・一覧に無いものは任せ中に戻さない
-   * （syncKanban が BackLog に戻したもの。オーナーが判断するまで BackLog に置く）
+   * （syncKanban が Inbox に戻したもの。オーナーが判断するまで Inbox に置く）
    */
   mirror(items: MirrorInput[], healthy: Set<string>, now = Date.now(), boardStatus?: Map<string, string>): Map<string, Task> {
     return this.db.transaction(() => {
@@ -365,7 +365,7 @@ export class TaskStore {
         seen.add(t.id);
         out.set(i.cardKey, t);
       }
-      // もうカードの無い BackLog（元で片付いた）
+      // もうカードの無い Inbox（元で片付いた）
       const rows = this.db.query("SELECT id, source, kanban_id FROM tasks WHERE status = 'inbox' AND (source IN ('kanban', 'perm', 'note') OR kanban_id IS NOT NULL)").all() as { id: number; source: string; kanban_id: string | null }[];
       for (const r of rows) {
         if (seen.has(r.id)) continue;
@@ -394,7 +394,7 @@ export class TaskStore {
 
   /**
    * エージェント（inkvault-task）が状態を動かす。誰が登録したタスクでも動かせる。誰が動かしたかは記録に残る。
-   * 計画の子を BackLog から外す・作業が終わったら完了・実態に合わせて直す、のため
+   * 計画の子を Inbox から外す・作業が終わったら完了・実態に合わせて直す、のため
    */
   setStatusBy(id: number, input: string, note: string, author: string, now = Date.now()): Task {
     const t = this.must(id);
@@ -546,13 +546,13 @@ export class TaskStore {
 
   /**
    * タスクを正本にして、カンバンの動きを写す（読めたカンバンの一覧を渡す）:
-   *   進行中でタスクの無いカード → AI-Driven のタスクを作る（止まったカードは mirror が BackLog で作る）
+   *   進行中でタスクの無いカード → AI-Driven のタスクを作る（止まったカードは mirror が Inbox で作る）
    *   カードが完了・アーカイブ → つないだタスクも Done
    * 逆向き（AI-Driven のまま実行の実体が無くならないように）:
-   *   カードが止まった（blocked） → BackLog に戻す（オーナーの判断が要る）
-   *   カードが一覧から消えた（猶予のあとも無い） → BackLog に戻す（片付いたのか分からないので、オーナーが見る）
+   *   カードが止まった（blocked） → Inbox に戻す（オーナーの判断が要る）
+   *   カードが一覧から消えた（猶予のあとも無い） → Inbox に戻す（片付いたのか分からないので、オーナーが見る）
    *   カードが todo に戻った（依存待ち・仕分け後・取り直し） → そのまま。担当が拾い直すので、実行の実体はまだある
-   *   カードにつながっていない AI-Driven → DOING_TTL_MS で BackLog に戻す（expireDoing）
+   *   カードにつながっていない AI-Driven → DOING_TTL_MS で Inbox に戻す（expireDoing）
    */
   syncKanban(board: { id: string; title?: string; body?: string | null; status: string; assignee?: string | null; created_by?: string | null; result?: string | null }[], now = Date.now(), ownerAssignees: string[] = []): number {
     return this.db.transaction(() => {
@@ -583,7 +583,7 @@ export class TaskStore {
           this.db.query("UPDATE tasks SET status = 'done', updated_at = ? WHERE id = ?").run(now, r.id);
           this.event(r.id, "done", "kanban", text, now);
         } else if (card?.status === "blocked" || gone) {
-          this.backToInbox(r.id, card ? `カンバン ${r.kanban_id} が止まった（blocked）ので、BackLog に戻した` : `カンバン ${r.kanban_id} が一覧から消えた（アーカイブ・古い完了など）ので、BackLog に戻した`, now);
+          this.backToInbox(r.id, card ? `カンバン ${r.kanban_id} が止まった（blocked）ので、Inbox に戻した` : `カンバン ${r.kanban_id} が一覧から消えた（アーカイブ・古い完了など）ので、Inbox に戻した`, now);
         } else continue; // todo・ready・running・review・triage など: カードはまだ生きている
         this.fresh(r.id);
         n++;
@@ -592,7 +592,7 @@ export class TaskStore {
     })();
   }
 
-  /** AI-Driven から BackLog に戻す（自動）。理由は記録（task_events）に残る */
+  /** AI-Driven から Inbox に戻す（自動）。理由は記録（task_events）に残る */
   private backToInbox(id: number, text: string, now: number) {
     const cur = this.must(id);
     const at = Math.max(now, cur.updatedAt + 1);
@@ -602,7 +602,7 @@ export class TaskStore {
 
   /**
    * カンバンのカードにつながっていない AI-Driven（inkvault-task status doing・doing で登録など）は、
-   * 任せてから DOING_TTL_MS たったら BackLog に戻す（実行の実体が無いまま残らないように）。戻した件数
+   * 任せてから DOING_TTL_MS たったら Inbox に戻す（実行の実体が無いまま残らないように）。戻した件数
    */
   expireDoing(now = Date.now()): number {
     return this.db.transaction(() => {
@@ -610,7 +610,7 @@ export class TaskStore {
         .query("SELECT id FROM tasks WHERE status = 'doing' AND kanban_id IS NULL AND COALESCE(decided_at, created_at) <= ?")
         .all(now - DOING_TTL_MS) as { id: number }[];
       for (const r of rows) {
-        this.backToInbox(r.id, `カンバンのカードにつながらないまま ${DOING_TTL_MS / 3_600_000} 時間たったので、BackLog に戻した`, now);
+        this.backToInbox(r.id, `カンバンのカードにつながらないまま ${DOING_TTL_MS / 3_600_000} 時間たったので、Inbox に戻した`, now);
         this.fresh(r.id);
       }
       return rows.length;
@@ -741,7 +741,7 @@ export class TaskStore {
     return new Map(rows.map((r) => [r.p, r.n]));
   }
 
-  /** BackLog（カードにするもの） */
+  /** Inbox（カードにするもの） */
   inbox(): Task[] {
     return (this.db.query(`SELECT t.*, p.name AS project, ${TAGS} FROM tasks t LEFT JOIN memo_projects p ON p.id = t.project_id WHERE t.status = 'inbox' ORDER BY t.inbox_at`).all() as Row[]).map(toTask);
   }

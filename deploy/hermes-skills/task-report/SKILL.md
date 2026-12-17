@@ -40,7 +40,7 @@ cron では最初の行に `[CRON_FAILURE]` を書き、次の行に上の一文
 1. `terminal` で JST の今日 `YYYY-MM-DD` を確認する。
 2. `terminal`（本文は **スクリプトにだけ** 作らせる。手で Markdown を組まない）:
    `python3 <this-skill>/scripts/tasks_report_json.py --as default | python3 <this-skill>/scripts/format_task_report.py --today YYYY-MM-DD --mode todo|morning|evening`
-   - `tasks_report_json.py` は、開いているタスク（BackLog・やる・任せた・返事待ち）と直近24時間に済み・不要になったタスクを、`format_task_report.py` が読む形（`issues` 配列）にする。状態は BackLog・やる→Todo、任せた→In Progress、返事待ち→In Review、済み→Done、不要→Canceled
+   - `tasks_report_json.py` は、開いているタスク（Inbox・やる・任せた・返事待ち）と直近24時間に済み・不要になったタスクを、`format_task_report.py` が読む形（`issues` 配列）にする。状態は Inbox・やる→Todo、任せた→In Progress、返事待ち→In Review、済み→Done、不要→Canceled
 3. stdout をそのまま投稿する。**タスク番号の の番号は本文に出さない**（スクリプトが保証）。
 4. スナップショットは `--snapshot --fetched-at 'YYYY-MM-DD HH:MM JST'` の stdout で `~/work/タスク報告_前回.md` を上書きする（同じく `tasks_report_json.py` の出力を入れる）。ここだけ番号を残す。
 
@@ -65,7 +65,7 @@ cron では最初の行に `[CRON_FAILURE]` を書き、次の行に上の一文
 🧳 **夏の旅行**
 - タイトル
 
-## ToDo　※BackLog・やる。h2。アイコンなし
+## ToDo　※Inbox・やる。h2。アイコンなし
 🛍️ **example**
 - タイトル
 
@@ -75,13 +75,13 @@ cron では最初の行に `[CRON_FAILURE]` を書き、次の行に上の一文
 
 🌙 **今日の振り返り**　（evening のみ）
 
--# ToDo n / In Processing n / BackLog n
+-# ToDo n / In Processing n / Inbox n
 ```
 
 - **本日締め切り** と **期限切れ・近い** は絵文字＋太字（h2 にしない）。In Processing / ToDo は `## ` のみで絵文字なし。
 - **期限切れ・近い**: `dueDate < 今日`、または `今日 < dueDate <= 今日+3日`（今日本体は入れない）。
 - 期限がある行は末尾 `（期限 MM/DD）`。
-- BackLog はアプリのタスクには無い。空なので見出しごと省かれる。
+- Inbox はアプリのタスクには無い。空なので見出しごと省かれる。
 - プロジェクト絵文字の正はスクリプトの `PROJECT_EMOJI`（未設定 📁、なし 📂）。
 
 ## Pitfalls

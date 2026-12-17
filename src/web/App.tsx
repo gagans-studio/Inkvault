@@ -1,19 +1,14 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { useSnapshot } from "./api";
-import { SessionMenu } from "./sessionmenu";
 import { TaskMenu } from "./taskmenu";
 import { MemoMenu, ProjectMenu } from "./pjmenus";
 import { Drawer } from "./ui";
 import { useStale } from "./version";
 import { HeldBar } from "./HeldBar";
 import { Home } from "./Home";
-import { BUBBLE_PREFIX, inBubble, OpenLastSession, SessionPage } from "./Session";
 import { Toaster } from "./touch";
-import { ReplyBubbles } from "./ReplyBubbles";
-import { setScreenHash } from "./reply-bubbles";
 import { AmoebaLoader } from "./loading";
 import { useAbout } from "./identity";
-import { SessionSwitcher } from "./switcher";
 import type { Snapshot } from "../shared/types";
 
 // メモはエディタ（CodeMirror）が大きいので、開いたときに読み込む
@@ -30,15 +25,9 @@ const loadShare = () => import("./Share");
 const Share = lazy(() => loadShare().then((m) => ({ default: m.Share })));
 const loadSystem = () => import("./System");
 const System = lazy(() => loadSystem().then((m) => ({ default: m.System })));
-const loadTaskView = () => import("./Task");
-const TaskView = lazy(() => loadTaskView().then((m) => ({ default: m.TaskView })));
-const loadWatching = () => import("./Watching");
-const Watching = lazy(() => loadWatching().then((m) => ({ default: m.Watching })));
-const loadWatchPage = () => import("./WatchPage");
-const WatchPage = lazy(() => loadWatchPage().then((m) => ({ default: m.WatchPage })));
 const loadWelcome = () => import("./Welcome");
 const Welcome = lazy(() => loadWelcome().then((m) => ({ default: m.Welcome })));
-const PRELOAD = [loadCardView, loadReport, loadRoot, loadSearch, loadShare, loadSystem, loadTaskView, loadWatching, loadWatchPage, loadWelcome, () => import("./MemoPage"), () => import("./Projects")];
+const PRELOAD = [loadCardView, loadReport, loadRoot, loadSearch, loadShare, loadSystem, loadWelcome, () => import("./MemoPage"), () => import("./Projects")];
 const MemoPage = lazy(() => import("./MemoPage").then((m) => ({ default: m.MemoPage })));
 const PjShell = lazy(() => import("./Projects").then((m) => ({ default: m.PjShell })));
 const PjSettings = lazy(() => import("./Projects").then((m) => ({ default: m.PjSettings })));
@@ -102,12 +91,10 @@ export function App() {
       <Suspense fallback={loading}>
         <Routes />
       </Suspense>
-      {/* APK のバブルの小さな窓では、なぞって出る左のメニューを出さない（窓は1つの話だけを見る） */}
-      {!inBubble() && <Drawer />}
+      <Drawer />
       <TaskMenu />
       <MemoMenu />
       <ProjectMenu />
-      <SessionMenu />
     </>
   );
 }
@@ -115,34 +102,15 @@ export function App() {
 function Routes() {
   const hash = useHash();
   const { snap, online } = useSnapshot();
-  // APK: いま見ているセッションを知らせる（全画面・トップ画面の小窓・バブルの窓。そのセッションへの返事は、通知・バブルにしない）
-  useEffect(() => {
-    setScreenHash(hash);
-  }, [hash]);
   if (useAbout().setupDone === false) return <Welcome />;
-  // 右端の縦3点（セッションの切り替え）は、どの画面にも出す（共有ページと、APK のバブルの小さな窓を除く）
-  const bare = hash.startsWith("#/share/") || hash.startsWith(BUBBLE_PREFIX);
-  return (
-    <>
-      <Page hash={hash} snap={snap} online={online} />
-      {!bare && <SessionSwitcher snap={snap} hash={hash} />}
-      {!bare && <ReplyBubbles snap={snap} hash={hash} />}
-    </>
-  );
+  return <Page hash={hash} snap={snap} online={online} />;
 }
 
 function Page({ hash, snap, online }: { hash: string; snap: Snapshot | null; online: boolean }) {
   if (hash.startsWith("#/card/")) return <CardView snap={snap} cardKey={decodeURIComponent(hash.slice("#/card/".length))} />;
-  if (hash === "#/watching" || hash === "#/dev") return <Watching snap={snap} />;
-  const task = hash.match(/^#\/task\/([A-Za-z0-9_-]{1,64})$/);
-  if (task) return <TaskView snap={snap} id={task[1]} />;
   if (hash === "#/report") return <Report snap={snap} />;
-  if (hash === "#/watch") return <WatchPage snap={snap} />;
   const share = hash.match(/^#\/share\/([0-9a-f]{24}|error)/);
   if (share) return <Share id={share[1]} />;
-  if (hash === "#/session") return <OpenLastSession />;
-  const ses = hash.match(/^#\/(session|bubble)\/([a-z0-9_-]+)\/(.+)$/);
-  if (ses) return <SessionPage snap={snap} agent={ses[2]} id={decodeURIComponent(ses[3])} bubble={ses[1] === "bubble"} />;
   if (hash.startsWith("#/search")) return <Search snap={snap} />;
   const root = hash.match(/^#\/root(?:\/([0-9]{14}-[0-9a-f]{6}))?$/);
   if (root) return <Root id={root[1] ?? null} />;

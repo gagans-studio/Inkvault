@@ -3,7 +3,6 @@ import { join } from "node:path";
 import { createApp } from "../src/server/app";
 import { config } from "../src/server/config";
 import { Hub } from "../src/server/hub";
-import { FixtureSource } from "../src/server/kanban";
 import { Store } from "../src/server/store";
 import { TaskStore } from "../src/server/tasks";
 
@@ -63,7 +62,7 @@ describe("タスク同士のつながり", () => {
   test("API: 親・つながり・サブタスク", async () => {
     const store = new Store(":memory:");
     const tasks = new TaskStore(store.db);
-    const hub = new Hub({ ...config, devNoAuth: true }, new FixtureSource(join(import.meta.dir, "../fixtures/board.json")), store, null, null);
+    const hub = new Hub({ ...config, devNoAuth: true }, store, null);
     const app = createApp({ ...config, devNoAuth: true }, hub, store, ".", { tasks });
     const call = (method: string, path: string, body?: unknown) => app.request(path, { method, headers: { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
     const a = await (await call("POST", "/api/apptasks", { title: "a" })).json();

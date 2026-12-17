@@ -9,7 +9,7 @@ import type { RouteContext } from "./context";
 /** アプリから再起動できる unit（Hermes のゲートウェイ・ダッシュボード）。inkvault 自身や rootd は含まない */
 export const isHermesUnit = (v: unknown): v is string => typeof v === "string" && /^hermes-[A-Za-z0-9@._-]{1,80}\.service$/.test(v);
 
-export function rootRoutes({ app, cfg, store, rootd, system, deployHeld }: RouteContext) {
+export function rootRoutes({ app, cfg, store, rootd, deployHeld }: RouteContext) {
   // ---- root 作業の承認（inkvault-rootd）----
   // Tailscale の入口から来た VPS の外の本人が必須。パスワードは inkvault-rootd（root）が照合する。ここでは保存もログもしない。
   app.use("/api/root/*", requireRootLogin(cfg));
@@ -88,7 +88,7 @@ export function rootRoutes({ app, cfg, store, rootd, system, deployHeld }: Route
   });
   // 許可リストを見る。ログインは今動いているアプリの設定、モデルは仲介が読んだ /etc/inkvault-models.json
   app.get("/api/root/allowlists", async (c) => {
-    const m = system ? await system.modelAllowlist() : { models: {}, current: {}, error: "システムは使えない" };
+    const m = { models: {}, current: {}, error: "モデルの許可リストは Hermes 連携とともに外した" };
     return c.json({ logins: cfg.allowedLogins, me: cfg.devNoAuth ? "" : String(c.get("loginName" as never) ?? "").replace(/（Tailscale）$/, ""), rootd: !!rootd, ...m });
   });
   // 許可リスト（ログイン・モデル）の書き換え。決まった形のスクリプトにして、持ち主のパスワードで実行する

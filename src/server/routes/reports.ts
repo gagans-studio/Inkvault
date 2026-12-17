@@ -1,44 +1,32 @@
 // レポート・速さ・ウィジェット・メニューの数字
-import type { NavBadges, ReportSlide } from "../../shared/types";
+import type { NavBadges, Report, ReportSlide } from "../../shared/types";
+import { reportText } from "../report";
 import { PerfLog } from "../perf";
 import type { RouteContext } from "./context";
 
-export function reportsRoutes({ app, cfg, hub, store, system, rootd, watch, tasks, memos, habits }: RouteContext) {
-  // レポート: 今日のタスク → 自分のタスク → メモ → ルーティーン → BackLog → 定期報告 → 監察 → まとめ（実績はここに1枚）
-  app.get("/api/report", async (c) => {
-    const r = hub.report();
-    // 定期報告（間隔が1日以内のジョブ）と今週の報告（もっと長いジョブ）は、最後のまとめの前に、この順で
-    if (watch?.configured) {
-      try {
-        const d = await watch.routine();
-        if (d.items.length || d.late.length || d.error) r.slides.splice(r.slides.length - 1, 0, { kind: "routine", ...d });
-        const w = await watch.weekly();
-        if (w.items.length) r.slides.splice(r.slides.length - 1, 0, { kind: "watch", ...w });
-      } catch {
-        /* 定期報告の枚が出ないだけ */
-      }
-    }
-    const first: ReportSlide[] = [];
+export function reportsRoutes({ app, cfg, hub, store, rootd, tasks, memos, habits }: RouteContext) {
+  const nameOf = (id: string) => cfg.profiles.find((p) => p.id === id)?.name ?? (id === "me" ? cfg.ownerName : id);
+  // レポート: タスク・自分のタスク・メモ・ルーティーン・Inbox。データから組み立てる
+  app.get("/api/report", (c) => {
+    const slides: ReportSlide[] = [];
     if (tasks) {
       const t = tasks.summary();
-      first.push({ kind: "tasks", today: t.today, week: t.week, doing: t.doing });
-      first.push({ kind: "mine", items: t.mine });
-      for (const s of r.slides) if (s.kind === "digest") s.tasksDone = t.done;
+      slides.push({ kind: "tasks", today: t.today, week: t.week, doing: t.doing });
+      slides.push({ kind: "mine", items: t.mine });
     }
     const recent = memos?.list({}).memos.slice(0, 5) ?? [];
-    if (recent.length) first.push({ kind: "memos", items: recent.map((m) => ({ id: m.id, title: m.title, project: m.project, excerpt: m.excerpt, at: m.updatedAt })) });
+    if (recent.length) slides.push({ kind: "memos", items: recent.map((m) => ({ id: m.id, title: m.title, project: m.project, excerpt: m.excerpt, at: m.updatedAt })) });
     const hs = habits?.overview().habits ?? [];
-    if (hs.length) first.push({ kind: "habits", items: hs });
-    r.slides.unshift(...first);
+    if (hs.length) slides.push({ kind: "habits", items: hs });
+    const inbox = hub.cards();
+    slides.push({ kind: "waiting", items: inbox.slice(0, 4).map((x) => ({ key: x.key, agent: nameOf(x.agent), label: x.statusLabel, title: x.title })) });
+    const now = Date.now();
+    const r: Report = { at: now, hours: 24, slides };
+    hub.search.upsert("report", new Date(now).toISOString().slice(0, 10), "レポート", reportText(r), now);
     return c.json(r);
   });
 
-  app.get("/api/watch", async (c) => {
-    if (!watch?.configured) return c.json({ reports: [], errors: [], late: [] });
-    return c.json(await watch.all(c.req.query("force") === "1"));
-  });
-
-  // 下のメニューの数字: ホーム＝BackLog のカード＋root の承認待ち、ウォッチング＝止まっているカード、システム＝root の承認待ち
+  // 下のメニューの数字: ホーム＝Inbox のカード＋root の承認待ち、ウォッチング＝止まっているカード、システム＝root の承認待ち
   // 速さの記録（設定の VPS に出す）
   let perfLog: PerfLog | null = null;
   const perf = () => (perfLog ??= new PerfLog(store.db));
@@ -49,7 +37,7 @@ export function reportsRoutes({ app, cfg, hub, store, system, rootd, watch, task
   });
   app.get("/api/perf", (c) => c.json(perf().summary()));
 
-  // ホーム画面のウィジェット（APK、TASK-249）: BackLog の枚数と一番上の1枚だけ。軽く返す
+  // ホーム画面のウィジェット（APK、TASK-249）: Inbox の枚数と一番上の1枚だけ。軽く返す
   app.get("/api/widget", (c) => {
     const cards = hub.cards();
     const top = cards[0];
@@ -73,8 +61,7 @@ export function reportsRoutes({ app, cfg, hub, store, system, rootd, watch, task
       }
     }
     const badges: NavBadges = {
-      home: snap.cards.filter((x) => x.kind !== "note").length + root,
-      watching: (snap.board?.tasks ?? []).filter((t) => t.status === "blocked").length,
+      home: snap.cards.length + root,
       system: root,
     };
     return c.json(badges);

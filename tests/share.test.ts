@@ -5,28 +5,15 @@ import { join } from "node:path";
 import { createApp } from "../src/server/app";
 import { config } from "../src/server/config";
 import { Hub } from "../src/server/hub";
-import { FixtureSource } from "../src/server/kanban";
 import { safeName, SHARE_LIMITS, ShareStore } from "../src/server/share";
 import { Store } from "../src/server/store";
 
-const FIXTURE = join(import.meta.dir, "../fixtures/board.json");
-
 async function setup() {
   const store = new Store(":memory:");
-  const source = new FixtureSource(FIXTURE);
-  const hub = new Hub(config, source, store, null, null);
-  await hub.refresh();
+  const hub = new Hub(config, store, null);
   const shares = new ShareStore(mkdtempSync(join(tmpdir(), "gh-share-")));
-  const sent: { agent: string; id: string | null; text: string; files: string[] }[] = [];
-  const sessions = {
-    agents: () => [],
-    send: async (agent: string, id: string | null, text: string, files: { name: string }[] = []) => {
-      sent.push({ agent, id, text, files: files.map((f) => f.name) });
-      return id ?? "777";
-    },
-  };
-  const app = createApp({ ...config, devNoAuth: true }, hub, store, ".", { sessions: sessions as never, shares });
-  return { app, hub, source, shares, sent };
+  const app = createApp({ ...config, devNoAuth: true }, hub, store, ".", { shares });
+  return { app, hub, shares };
 }
 
 const form = (fields: Record<string, string>, files: [string, string, string][] = []) => {
@@ -36,7 +23,7 @@ const form = (fields: Record<string, string>, files: [string, string, string][] 
   return fd;
 };
 
-describe("共有メニューとチャットの添付", () => {
+describe("共有メニュー", () => {
   test("ファイル名を安全にする", () => {
     expect(safeName("../../etc/passwd")).toBe("passwd");
     expect(safeName(".env")).toBe("env");
@@ -72,36 +59,6 @@ describe("共有メニューとチャットの添付", () => {
     expect((await app.request("/api/shares/..%2Fetc", { method: "DELETE" })).status).toBe(400);
     // 旧「投げ込み」の送信口は無い
     expect((await app.request(`/api/shares/${id}/send`, { method: "POST", body: "{}" })).status).not.toBe(200);
-  });
-
-  test("チャットの送信: JSON（文字だけ）も multipart（添付つき）も、同じ口で受ける", async () => {
-    const { app, sent } = await setup();
-    const j = await app.request("/api/sessions/dev/send", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: "42", text: "こんにちは" }) });
-    expect(((await j.json()) as { id: string }).id).toBe("42");
-    const m = await app.request("/api/sessions/default/send", { method: "POST", body: form({ text: "これ見て", id: "s9" }, [["a.png", "image/png", "x"], ["b.pdf", "application/pdf", "%PDF"]]) });
-    expect(((await m.json()) as { id: string }).id).toBe("s9");
-    const n = await app.request("/api/sessions/acct/send", { method: "POST", body: form({ text: "" }, [["c.pdf", "application/pdf", "%PDF"]]) });
-    expect(((await n.json()) as { id: string }).id).toBe("777");
-    expect(sent).toEqual([
-      { agent: "dev", id: "42", text: "こんにちは", files: [] },
-      { agent: "default", id: "s9", text: "これ見て", files: ["a.png", "b.pdf"] },
-      { agent: "acct", id: null, text: "", files: ["c.pdf"] },
-    ]);
-  });
-
-  test("添付が多すぎる・大きすぎるときは送らずに断る", async () => {
-    const { app, sent } = await setup();
-    const many = Array.from({ length: 11 }, (_, i) => [`f${i}.txt`, "text/plain", "x"] as [string, string, string]);
-    const r = await app.request("/api/sessions/dev/send", { method: "POST", body: form({ text: "x" }, many) });
-    expect(r.status).toBe(500);
-    expect(((await r.json()) as { error: string }).error).toContain("10 個");
-    expect(sent).toEqual([]);
-  });
-
-  test("レビュー待ちの差し戻しは request-changes になる", async () => {
-    const { hub, source } = await setup();
-    await hub.act("task:t_91c0", "changes", "金額をもう一度確認して", "app");
-    expect(source.log).toEqual(["request-changes t_91c0 オーナーさん（Inkvault）: 金額をもう一度確認して"]);
   });
 
   test("放っておかれたものは片付ける", () => {

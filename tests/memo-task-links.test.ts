@@ -4,7 +4,6 @@ import { join } from "node:path";
 import { createApp } from "../src/server/app";
 import { config } from "../src/server/config";
 import { Hub } from "../src/server/hub";
-import { FixtureSource } from "../src/server/kanban";
 import { MEMO_BOX_HTML } from "../src/server/memo-box";
 import { MemoStore } from "../src/server/memos";
 import { Store } from "../src/server/store";
@@ -48,7 +47,7 @@ describe("タスクに触れているメモ（API）", () => {
     const store = new Store(":memory:");
     const memos = new MemoStore(store.db);
     const tasks = new TaskStore(store.db);
-    const hub = new Hub({ ...config, devNoAuth: true }, new FixtureSource(join(import.meta.dir, "../fixtures/board.json")), store, null, null);
+    const hub = new Hub({ ...config, devNoAuth: true }, store, null);
     const app = createApp({ ...config, devNoAuth: true }, hub, store, ".", { memos, tasks });
     const t = tasks.create({ title: "x" }, "app");
     for (let i = 0; i < 11; i++) tasks.create({ title: `y${i}` }, "app");
@@ -65,7 +64,7 @@ describe("メモからメモへのつながり", () => {
     const store = new Store(":memory:");
     const memos = new MemoStore(store.db);
     const tasks = new TaskStore(store.db);
-    const hub = new Hub({ ...config, devNoAuth: true }, new FixtureSource(join(import.meta.dir, "../fixtures/board.json")), store, null, null);
+    const hub = new Hub({ ...config, devNoAuth: true }, store, null);
     return { memos, tasks, app: createApp({ ...config, devNoAuth: true }, hub, store, ".", { memos, tasks }) };
   };
 
@@ -170,7 +169,7 @@ describe("メモの html の箱", () => {
 
   test("枠のページ: 外へ通信できない CSP で、自分の画面の中にだけ入れられる", async () => {
     const store = new Store(":memory:");
-    const hub = new Hub({ ...config, devNoAuth: true }, new FixtureSource(join(import.meta.dir, "../fixtures/board.json")), store, null, null);
+    const hub = new Hub({ ...config, devNoAuth: true }, store, null);
     const app = createApp({ ...config, devNoAuth: true }, hub, store, ".", { memos: new MemoStore(store.db) });
     const r = await app.request("/memo-box");
     const csp = r.headers.get("Content-Security-Policy") ?? "";
@@ -189,7 +188,7 @@ describe("メモのネスト", () => {
   const fresh = () => {
     const store = new Store(":memory:");
     const memos = new MemoStore(store.db);
-    const hub = new Hub({ ...config, devNoAuth: true }, new FixtureSource(join(import.meta.dir, "../fixtures/board.json")), store, null, null);
+    const hub = new Hub({ ...config, devNoAuth: true }, store, null);
     return { memos, app: createApp({ ...config, devNoAuth: true }, hub, store, ".", { memos }) };
   };
   const post = (app: ReturnType<typeof createApp>, path: string, body: unknown) => app.request(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });

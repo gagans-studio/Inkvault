@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { TaskSummaryItem, Report as ReportT, ReportSlide, Snapshot } from "../shared/types";
 import { Avatar, Icon, ago, profileOf } from "./ui";
-import { plainSummary } from "./WatchPage";
 import { HabitRow } from "./Habits";
 import { Skeleton } from "./loading";
 import { ownerName } from "./identity";
@@ -9,7 +8,7 @@ import { useHoldSwipe } from "./touch";
 import { isNewLook } from "./theme";
 
 /** 1枚を見せる時間。上のバーがこの時間で 100% になったら次へ。中身が多いタスクの枚は長め */
-const slideMs = (s: ReportSlide) => (isHands(s) ? 12000 : s.kind === "digest" || s.kind === "watch" || s.kind === "routine" ? 9000 : 5000);
+const slideMs = (s: ReportSlide) => (isHands(s) ? 12000 : 5000);
 /** 中身を押して使う枚。左右の押す場所は置かない（下の ‹ › でも動ける）。自動で進むのは、触っていない間だけ */
 const isHands = (s: ReportSlide | undefined) => s?.kind === "tasks" || s?.kind === "mine" || s?.kind === "memos" || s?.kind === "habits";
 const BG = ["#FCEE0A", "#FF8A3D", "#8FB8FF", "#F3F1EC"];
@@ -77,7 +76,6 @@ function Group({ title, items, k0, empty }: { title: string; items: TaskSummaryI
 }
 
 function Slide({ s, snap }: { s: ReportSlide; snap: Snapshot | null }) {
-  const done = useCountUp(s.kind === "digest" ? s.done : 0);
   const [habits, setHabits] = useState(s.kind === "habits" ? s.items : []);
   switch (s.kind) {
     case "tasks":
@@ -141,98 +139,11 @@ function Slide({ s, snap }: { s: ReportSlide; snap: Snapshot | null }) {
           <a href="#/habits" className="gh-rise text-center text-[13px] font-bold text-on" style={delay(habits.length + 1)}>草グラフを見る ›</a>
         </div>
       );
-    case "digest":
-      return (
-        <div className="mt-3 flex flex-col gap-3">
-          <Badge name="taskDone" />
-          <div className="gh-rise mt-2 text-[26px] font-bold leading-tight md:text-[34px]" style={delay(0)}>この24時間のまとめ</div>
-          <div className="gh-rise flex gap-6 md:gap-12" style={delay(1)}>
-            <div><div className="text-[44px] font-bold leading-none tabular-nums md:text-[64px]">{done}</div><div className="mt-1 text-[12px] opacity-75">片付いたカード</div></div>
-            <div><div className="text-[44px] font-bold leading-none tabular-nums md:text-[64px]">{s.running}</div><div className="mt-1 text-[12px] opacity-75">実行中</div></div>
-            <div><div className="text-[44px] font-bold leading-none tabular-nums md:text-[64px]">{s.tasksDone.length}</div><div className="mt-1 text-[12px] opacity-75">今週終えたタスク</div></div>
-          </div>
-          <div className="flex flex-col gap-3 md:grid md:grid-cols-2 md:gap-x-10 md:gap-y-3">
-          {s.cards.length > 0 && (
-            <div className="gh-rise flex flex-col gap-1" style={delay(2)}>
-              {s.cards.map((c) => (
-                <div key={c.name} className="flex items-center gap-2 text-[13px]">
-                  <span className="size-2 flex-none rounded-full" style={{ background: c.color }} />
-                  <span className="min-w-0 flex-1 truncate font-semibold">{c.name}</span>
-                  <span className="flex-none text-[11.5px] opacity-70">{c.agent}</span>
-                </div>
-              ))}
-            </div>
-          )}
-          {s.agents.length > 0 && (
-            <div className="gh-rise flex flex-wrap gap-x-4 gap-y-1 text-[12.5px]" style={delay(3)}>
-              {s.agents.map((a) => <span key={a.id}><b>{a.name}</b> {a.done}件{a.running ? `・実行中 ${a.running}` : ""}</span>)}
-            </div>
-          )}
-          {s.tasksDone.length > 0 && (
-            <div className="flex flex-col">
-              {s.tasksDone.slice(0, 3).map((t, k) => <TaskRow key={t.id} t={t} k={k + 4} done />)}
-              {s.tasksDone.length > 3 && <div className="text-[12px] opacity-60">ほか {s.tasksDone.length - 3} 件</div>}
-            </div>
-          )}
-          </div>
-        </div>
-      );
-    case "routine":
-      return (
-        <div className="mt-3 flex flex-col gap-3">
-          <Badge name="insights" />
-          <div className="gh-rise mb-1 mt-2 text-[26px] font-bold leading-tight md:text-[34px]" style={delay(0)}>今日の定期報告</div>
-          {s.error && <div className="rounded-xl bg-on/10 p-3 text-[13px]">読めなかった: {s.error}</div>}
-          {s.late.map((l) => (
-            <div key={`${l.agent}:${l.name}`} className="gh-rise rounded-xl bg-[#17171a] px-3.5 py-2.5 text-[12.5px] text-[#FFB27A]" style={delay(1)}>
-              ⚠ {snap ? profileOf(snap.agents, l.agent).name : l.agent}「{l.name}」: {l.reason}
-            </div>
-          ))}
-          {s.items.length === 0 && s.late.length === 0 && !s.error && <div className="gh-rise text-base" style={delay(1)}>この1日はまだ報告がありません</div>}
-          <div className="flex flex-col gap-3 md:grid md:grid-cols-2 lg:grid-cols-3">
-          {s.items.map((r, k) => {
-            const p = snap ? profileOf(snap.agents, r.agent) : null;
-            return (
-              <div key={`${r.agent}:${r.job}`} className="gh-rise flex flex-col gap-2 rounded-2xl bg-[#17171a] p-4 text-white shadow-[0_6px_18px_rgba(0,0,0,0.18)]" style={delay(k + 1)}>
-                <div className="flex items-center gap-2">
-                  {p && <Avatar p={p} size={26} />}
-                  <span className="flex-none whitespace-nowrap text-sm font-bold">{p?.name ?? r.agent}</span>
-                  <span className="truncate text-xs text-white/60">{r.name} · {ago(r.at)}</span>
-                </div>
-                <div className={`line-clamp-4 text-[13px] leading-relaxed ${r.ok ? "" : "text-[#FFB27A]"}`}>{r.ok ? plainSummary(r.text, 240) : "実行に失敗した"}</div>
-              </div>
-            );
-          })}
-          </div>
-        </div>
-      );
-    case "watch":
-      return (
-        <div className="mt-3 flex flex-col gap-3">
-          <Badge name="watch" />
-          <div className="gh-rise mb-1 mt-2 text-[26px] font-bold leading-tight md:text-[34px]" style={delay(0)}>今週の報告</div>
-          <div className="flex flex-col gap-3 md:grid md:grid-cols-2 lg:grid-cols-3">
-          {s.items.map((r, k) => {
-            const p = snap ? profileOf(snap.agents, r.agent) : null;
-            return (
-              <div key={`${r.agent}:${r.job}`} className="gh-rise flex flex-col gap-2 rounded-2xl bg-[#17171a] p-4 text-white shadow-[0_6px_18px_rgba(0,0,0,0.18)]" style={delay(k + 1)}>
-                <div className="flex items-center gap-2">
-                  {p && <Avatar p={p} size={26} />}
-                  <span className="flex-none whitespace-nowrap text-sm font-bold">{p?.name ?? r.agent}</span>
-                  <span className="truncate text-xs text-white/60">{r.name} · {ago(r.at)}</span>
-                </div>
-                <div className={`line-clamp-4 text-[13px] leading-relaxed ${r.ok ? "" : "text-[#FFB27A]"}`}>{r.ok ? plainSummary(r.text, 240) : "実行に失敗した"}</div>
-              </div>
-            );
-          })}
-          </div>
-        </div>
-      );
     case "waiting":
       return (
         <div className="mt-3 flex flex-col gap-3.5">
           <Badge name="hourglass" />
-          <div className="gh-rise mb-1.5 mt-2 text-[26px] font-bold leading-tight md:text-[34px]" style={delay(0)}>{ownerName()}の<br />BackLog</div>
+          <div className="gh-rise mb-1.5 mt-2 text-[26px] font-bold leading-tight md:text-[34px]" style={delay(0)}>{ownerName()}の<br />Inbox</div>
           {s.items.length === 0 && <div className="gh-rise text-base" style={delay(1)}>いまは何もありません</div>}
           <div className="flex flex-col gap-3.5 md:grid md:grid-cols-2 lg:grid-cols-3">
           {s.items.map((i, k) => (
@@ -251,7 +162,7 @@ function Slide({ s, snap }: { s: ReportSlide; snap: Snapshot | null }) {
 }
 
 function slideTitle(s: ReportSlide): string {
-  return { digest: "この24時間のまとめ", memos: "最近のメモ", habits: "今日のルーティーン", waiting: "BackLog", tasks: "今日と今週のタスク", mine: "自分のタスク", watch: "今週の報告", routine: "今日の定期報告" }[s.kind];
+  return { memos: "最近のメモ", habits: "今日のルーティーン", waiting: "Inbox", tasks: "今日と今週のタスク", mine: "自分のタスク" }[s.kind];
 }
 
 export function Report({ snap }: { snap: Snapshot | null }) {
@@ -387,11 +298,6 @@ export function Report({ snap }: { snap: Snapshot | null }) {
 
       <div className="mx-auto flex w-full max-w-[640px] flex-col gap-2.5 p-4 pb-[max(env(safe-area-inset-bottom),24px)]">
         {saved && !noting && <div className="text-center text-sm font-bold">{saved}</div>}
-        {!noting && (report?.slides[i]?.kind === "watch" || report?.slides[i]?.kind === "routine") && (
-          <a href="#/watch" className="flex min-h-11 items-center justify-center rounded-pill border border-on/40 text-sm font-bold text-on no-underline">
-            {report.slides[i].kind === "watch" ? "報告を全文で読む" : "定期報告を全文で読む"}
-          </a>
-        )}
         {noting ? (
           <>
             <label className="flex items-start gap-2 rounded-2xl bg-[#17171a] p-3 text-white">
