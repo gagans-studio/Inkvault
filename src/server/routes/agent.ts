@@ -2,6 +2,7 @@
 // 本人確認は Authorization: Bearer <トークン>。トークンごとに書き手の名前が決まり、記録の「書いた人」になる。
 // X-Inkvault-As で、1つのトークンの中の名乗り（「名前/名乗り」の形で記録）を足せる。
 import { createHash, timingSafeEqual } from "node:crypto";
+import type { AgentTokenStore } from "../agent-tokens";
 import type { RouteContext } from "./context";
 
 const AS_RE = /^[A-Za-z0-9._-]{1,40}$/;
@@ -25,24 +26,35 @@ export function parseAgentTokens(spec: string): { name: string; hash: Buffer }[]
 }
 
 /** トークンの照合と失敗の数え上げ（HTTP の窓口と MCP が共通で使う）。通れば書き手の名前、だめなら返す Response の素 */
-export function agentGuard(spec: string) {
-  const tokens = parseAgentTokens(spec);
+export function agentGuard(spec: string, store?: AgentTokenStore) {
+  const fixed = parseAgentTokens(spec);
   let fails: number[] = [];
   return {
-    enabled: tokens.length > 0,
+    /** 使える鍵が1つでもあるか（画面で発行した分も、環境変数の分も） */
+    get enabled() {
+      return fixed.length > 0 || (store?.active().length ?? 0) > 0;
+    },
     check(header: string | undefined, now = Date.now()): { name: string } | { status: 401 | 429; error: string } {
       fails = fails.filter((t) => now - t < FAIL_WINDOW_MS);
       if (fails.length >= FAIL_LIMIT) return { status: 429, error: "失敗が続いたので少し待つ" };
       const m = /^Bearer\s+(\S+)$/i.exec(header ?? "");
       let found: string | null = null;
+      let foundId: number | null = null;
       if (m) {
         const h = createHash("sha256").update(m[1]).digest();
-        for (const t of tokens) if (timingSafeEqual(h, t.hash)) found = t.name; // 全部と比べる（早く抜けない）
+        for (const t of fixed) if (timingSafeEqual(h, t.hash)) found = t.name; // 全部と比べる（早く抜けない）
+        for (const t of store?.active() ?? []) {
+          if (timingSafeEqual(h, t.hash)) {
+            found = t.name;
+            foundId = t.id;
+          }
+        }
       }
       if (!found) {
         fails.push(now);
         return { status: 401, error: "トークンが違う" };
       }
+      if (foundId !== null) store?.touch(foundId, now);
       return { name: found };
     },
   };

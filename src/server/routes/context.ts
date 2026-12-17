@@ -2,6 +2,7 @@
 import type { Hono } from "hono";
 import type { HabitStore } from "../habits";
 import type { WebPush } from "../webpush";
+import type { AgentTokenStore } from "../agent-tokens";
 import type { agentGuard } from "./agent";
 import type { Config } from "../config";
 import type { Hub } from "../hub";
@@ -39,5 +40,7 @@ export interface RouteContext extends AppServices {
   hub: Hub;
   /** エージェント用の鍵の照合（HTTP の窓口と MCP で、失敗の数を共有する） */
   agentGuard: ReturnType<typeof agentGuard>;
+  /** 設定画面で発行・失効するエージェントのトークン */
+  agentTokens: AgentTokenStore;
   store: Store;
 }

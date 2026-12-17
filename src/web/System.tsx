@@ -10,6 +10,7 @@ import { RELEASE_NOTES, versionName } from "../shared/release-notes";
 import { ProfileCard } from "./ProfileCard";
 import { Allowlists } from "./Allowlists";
 import { Security } from "./Security";
+import { AgentTokens } from "./AgentTokens";
 
 
 
@@ -74,10 +75,11 @@ function LookPicker() {
   );
 }
 
-type Tab = "general" | "security" | "vps";
+type Tab = "general" | "security" | "agents" | "vps";
 export const SETTINGS_TABS: { id: Tab; label: string }[] = [
   { id: "general", label: "一般" },
   { id: "security", label: "セキュリティ" },
+  { id: "agents", label: "エージェント" },
   { id: "vps", label: "VPS" },
 ];
 
@@ -202,6 +204,8 @@ export function System({ snap }: { snap: Snapshot | null }) {
       </div>
       {tab === "security" ? (
         <Security />
+      ) : tab === "agents" ? (
+        <AgentTokens />
       ) : tab === "vps" ? (
         <VpsTab />
       ) : (

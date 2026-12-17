@@ -137,24 +137,26 @@ stateDiagram-v2
 | 受け渡しフォルダ | 同じ VPS の別ユーザー | ファイルの持ち主の OS ユーザー（`INKVAULT_MEMO_AGENTS`） |
 | HTTP（`POST /api/agent/<op>`） | 別のマシン・別のサービス | `Authorization: Bearer` のトークン（`INKVAULT_AGENT_TOKENS`） |
 
-HTTP の使い方:
+HTTP・MCP で書く鍵（トークン）は、**設定 → エージェント**で発行・失効する（環境変数の書き換えや再起動は要らない）。
+
+1. 「名前」（書き手として記録される。例: `claude-code`）を入れて「発行する」
+2. 出てきたトークンを、**その場で**エージェントの設定にコピーする（本体はこの一度しか見られない。アプリには SHA-256 だけが残る）。Claude Code・MCP の JSON・`inkvault-task` の環境変数・curl の書き方が、トークン入りで並ぶ
+3. やめるときは一覧の「失効」。すぐ通らなくなる。一覧には、最後に使った時刻が出る
 
 ```bash
-# 1. トークンを作る（本体は渡す相手だけが持つ。アプリには SHA-256 だけを置く）
-TOKEN=$(openssl rand -hex 32); printf %s "$TOKEN" | sha256sum
-# 2. /etc/inkvault/env に「名前=ハッシュ」を足して、アプリを再起動
-INKVAULT_AGENT_TOKENS=aki=<上のハッシュ>,bob=<別のハッシュ>
-# 3. エージェント側
-export INKVAULT_URL=https://<machine>.<tailnet>.ts.net:8443 INKVAULT_TOKEN=$TOKEN
+# エージェント側（別のマシンの例）
+export INKVAULT_URL=https://<machine>.<tailnet>.ts.net:8443 INKVAULT_TOKEN=<発行したトークン>
 inkvault-task add --source mail --key k1 --title "返信してよいか？"
 # curl でも同じ（op はメモの create・list、task.upsert など。本文は JSON）
-curl -sS -X POST "$INKVAULT_URL/api/agent/task.upsert" -H "Authorization: Bearer $TOKEN" -d '{"source":"mail","key":"k1","title":"返信してよいか？"}'
+curl -sS -X POST "$INKVAULT_URL/api/agent/task.upsert" -H "Authorization: Bearer $INKVAULT_TOKEN" -d '{"source":"mail","key":"k1","title":"返信してよいか？"}'
 ```
+
+環境変数 `INKVAULT_AGENT_TOKENS=名前=SHA-256,…`（`printf %s "$TOKEN" | sha256sum`）でも、同じ鍵を置ける。画面の発行と併用でき、環境変数の分は画面では失効できない。
 
 - 書き手の名前はトークンで決まり、偽れない。同じトークンの中で名乗りを分けたいときだけ `X-Inkvault-As: acct`（記録は `aki/acct`）
 - トークンの設定が空なら窓口は 404。失敗が 1 分に 20 回を超えると、全体を一時的に止める（429。総当たりを遅らせる代わりに、嫌がらせで止められる）
 - 窓口が受けるのは `/api/agent/` だけ。ほかの API は Tailscale の本人確認のまま。秘密のメモの本文は読めない
-- 外すときは、その名前をリストから消して再起動
+- トークン管理の API（`/api/tokens`）は通常のログイン（Tailscale の本人確認）で守られ、エージェントのトークンでは開けない
 
 ### MCP
 
