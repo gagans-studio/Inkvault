@@ -156,6 +156,18 @@ curl -sS -X POST "$INKVAULT_URL/api/agent/task.upsert" -H "Authorization: Bearer
 - 窓口が受けるのは `/api/agent/` だけ。ほかの API は Tailscale の本人確認のまま。秘密のメモの本文は読めない
 - 外すときは、その名前をリストから消して再起動
 
+### MCP
+
+MCP に対応したエージェント（Claude・Hermes など）には、同じ窓口を **MCP サーバー**（`POST /mcp`、Streamable HTTP の状態を持たない版）として出している。メモ・タスク・ルーティーンの読み書きが「ツール」（`task_add`・`task_list`・`memo_create` など 12 個）になる。トークンと書き手の記録は HTTP の窓口と同じ（失敗の数も共有）。
+
+```json
+{ "mcpServers": { "inkvault": { "type": "http", "url": "https://<machine>.<tailnet>.ts.net:8443/mcp", "headers": { "Authorization": "Bearer <トークン>", "X-Inkvault-As": "acct" } } } }
+```
+
+- `X-Inkvault-As` は省いてよい。設定の書き方は使うエージェントごとに少し違う（Claude Code なら `claude mcp add --transport http inkvault <url> --header "Authorization: Bearer <トークン>"`）
+- 道具の失敗（存在しないメモなど）は `isError` で返す。エージェントが読んで直せる
+- サーバーからの通知の流れ（GET）と、セッションの状態は持たない
+
 ## 6. root 作業の承認
 
 エージェント（cc）が VPS の root 作業をしたいときは、必ずオーナーのパスワード承認を通る。
