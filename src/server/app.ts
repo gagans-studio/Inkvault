@@ -6,16 +6,11 @@ import type { Hub } from "./hub";
 import type { Store } from "./store";
 import type { AppServices, RouteContext } from "./routes/context";
 import { liveRoutes } from "./routes/live";
-import { agentsRoutes } from "./routes/agents";
-import type { ProfileRegistry } from "./profiles";
+import { aboutRoutes } from "./routes/about";
 import { cardsRoutes } from "./routes/cards";
 import { reportsRoutes } from "./routes/reports";
-import { kanbanRoutes } from "./routes/kanban";
 import { sharesRoutes } from "./routes/shares";
 import { tasksRoutes } from "./routes/tasks";
-import { systemRoutes } from "./routes/system";
-import { mediaRoutes } from "./routes/media";
-import { sessionsRoutes } from "./routes/sessions";
 import { rootRoutes } from "./routes/root";
 import { memosRoutes } from "./routes/memos";
 import { projectsRoutes } from "./routes/projects";
@@ -24,7 +19,7 @@ import { pushRoutes } from "./routes/push";
 
 export type { AppServices } from "./routes/context";
 
-export function createApp(cfg: Config, hub: Hub, store: Store, webRoot: string, services: AppServices & { registry?: ProfileRegistry } = {}) {
+export function createApp(cfg: Config, hub: Hub, store: Store, webRoot: string, services: AppServices = {}) {
   const app = new Hono();
   app.use("*", requireLogin(cfg));
   app.use("*", sameOriginWrites());
@@ -41,15 +36,11 @@ export function createApp(cfg: Config, hub: Hub, store: Store, webRoot: string, 
 
   const ctx: RouteContext = { ...services, app, cfg, hub, store };
   liveRoutes(ctx);
-  agentsRoutes(ctx, services.registry);
-  cardsRoutes(ctx, services.registry);
+  aboutRoutes(ctx);
+  cardsRoutes(ctx);
   reportsRoutes(ctx);
-  kanbanRoutes(ctx);
   sharesRoutes(ctx);
   tasksRoutes(ctx);
-  systemRoutes(ctx);
-  mediaRoutes(ctx);
-  sessionsRoutes(ctx);
   rootRoutes(ctx);
   memosRoutes(ctx);
   projectsRoutes(ctx);

@@ -4,18 +4,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { config } from "../src/server/config";
 import { Hub } from "../src/server/hub";
-import { FixtureSource } from "../src/server/kanban";
 import { MemoSpool } from "../src/server/memo-spool";
 import { MemoStore } from "../src/server/memos";
 import { Store } from "../src/server/store";
 import { TaskStore } from "../src/server/tasks";
 
-const FIXTURE = join(import.meta.dir, "../fixtures/board.json");
 const fresh = () => new TaskStore(new Store(":memory:").db);
 const mail = (over: Record<string, unknown> = {}) => ({ source: "mail", key: "thread-1", title: "田中商事 請求書", body: "返信の要否", kind: "reply", ...over });
 
 describe("タスクの登録（同じ元は1件）", () => {
-  test("初回は BackLog、同じ元は1件のまま、中身が変われば更新", () => {
+  test("初回は Inbox、同じ元は1件のまま、中身が変われば更新", () => {
     const s = fresh();
     const a = s.upsert(mail(), "hermes/default", 1000);
     expect(a).toMatchObject({ action: "created", task: { status: "inbox", kind: "reply", sourceKey: "thread-1", createdBy: "hermes/default" } });
@@ -24,7 +22,7 @@ describe("タスクの登録（同じ元は1件）", () => {
     expect(s.list().length).toBe(1);
   });
 
-  test("完了（不要）は、同じ元に新しい動きが無ければ起こさない。新しい動きがあれば BackLog に戻す（2026-10-29 から）", () => {
+  test("完了（不要）は、同じ元に新しい動きが無ければ起こさない。新しい動きがあれば Inbox に戻す（2026-10-29 から）", () => {
     const s = fresh();
     const { task } = s.upsert(mail(), "hermes/default", 1000);
     s.decide(task.id, "done", "", "app", 2000, "", "unneeded");
@@ -109,14 +107,14 @@ describe("タスクの登録（同じ元は1件）", () => {
     expect(s.get(t.id)?.doneReason).toBeNull();
   });
 
-  test("不要で閉じた件も、同じキーに新しい動きがあれば理由を消して BackLog に戻る", () => {
+  test("不要で閉じた件も、同じキーに新しい動きがあれば理由を消して Inbox に戻る", () => {
     const s = fresh();
     const t = s.upsert(mail({ eventAt: 900 }), "hermes/default", 1000).task;
     s.decide(t.id, "done", "", "app", 2000, "", "unneeded");
     expect(s.upsert(mail({ eventAt: 3000 }), "hermes/default", 3000)).toMatchObject({ action: "reopened", task: { status: "inbox", doneReason: null } });
   });
 
-  test("カンバンをタスクに写す: 進行中は AI-Driven で1件、完了で Done、消えたら猶予のあと BackLog。オーナー宛て・止まった・消したものは写さない", () => {
+  test("カンバンをタスクに写す: 進行中は AI-Driven で1件、完了で Done、消えたら猶予のあと Inbox。オーナー宛て・止まった・消したものは写さない", () => {
     const s = fresh();
     const card = (id: string, status: string, over: Record<string, unknown> = {}) => ({ id, title: `作業 ${id}`, body: "本文", status, assignee: "dev", created_by: "default", ...over });
     const board = [card("a", "running"), card("b", "blocked"), card("c", "done"), card("d", "ready", { assignee: "owner" }), card("e", "archived")];
@@ -168,7 +166,7 @@ describe("タスクの登録（同じ元は1件）", () => {
     expect(s.upsert({ source: "beeper", key: "79:2", title: "田中さん：YouTube外部公開URLの反映報告（①②の回答）", eventAt: 3000 }, "hermes/default", 3000)).toMatchObject({ action: "reopened", task: { id: u.id } });
   });
 
-  test("済みは、判断より後に元の動きがあったときだけ BackLog に戻す", () => {
+  test("済みは、判断より後に元の動きがあったときだけ Inbox に戻す", () => {
     const s = fresh();
     const { task } = s.upsert(mail({ eventAt: 500 }), "hermes/default", 1000);
     s.decide(task.id, "done", "確認", "app", 2000);
@@ -180,7 +178,7 @@ describe("タスクの登録（同じ元は1件）", () => {
     expect(s.events(task.id).map((e) => e.kind)).toEqual(["reopen", "decide", "create"]);
   });
 
-  test("完了は、新しい動き（返事が来た）で BackLog に戻る。自分でやる（todo）は戻さない", () => {
+  test("完了は、新しい動き（返事が来た）で Inbox に戻る。自分でやる（todo）は戻さない", () => {
     const s = fresh();
     const a = s.upsert(mail(), "x", 1000).task;
     s.decide(a.id, "done", "", "app", 2000);
@@ -208,7 +206,7 @@ describe("タスクの登録（同じ元は1件）", () => {
     expect(s.events(task.id)[0].text).toContain("下書きを作った");
   });
 
-  test("カードにつながらない AI-Driven は、6時間で BackLog に戻り、記録に残る。カードにつないだものは戻さない", () => {
+  test("カードにつながらない AI-Driven は、6時間で Inbox に戻り、記録に残る。カードにつないだものは戻さない", () => {
     const s = fresh();
     const H = 3_600_000;
     const a = s.upsert(mail(), "x", 1000).task;
@@ -229,7 +227,7 @@ describe("タスクの登録（同じ元は1件）", () => {
     expect(s.expireDoing(3000 + 7 * H)).toBe(0); // 2度は戻さない
   });
 
-  test("止まった（blocked）・一覧から消えたカードの AI-Driven は BackLog に戻る。todo に戻ったカードはそのまま", () => {
+  test("止まった（blocked）・一覧から消えたカードの AI-Driven は Inbox に戻る。todo に戻ったカードはそのまま", () => {
     const s = fresh();
     const mk = (key: string, kid: string) => {
       const t = s.upsert(mail({ key, title: `件 ${key}` }), "x", 1000).task;
@@ -249,7 +247,7 @@ describe("タスクの登録（同じ元は1件）", () => {
     expect(s.get(gone.id)!.status).toBe("inbox");
     expect(s.events(gone.id)[0].text).toContain("一覧から消えた");
     expect(s.get(todo.id)!.status).toBe("doing");
-    // BackLog に戻したものを、カードの写し（mirror）が任せ中へ戻さない（止まったまま・消えたまま）
+    // Inbox に戻したものを、カードの写し（mirror）が任せ中へ戻さない（止まったまま・消えたまま）
     s.mirror([], new Set(["kanban"]), 2000 + 12 * 60_000, new Map([["t_b", "blocked"], ["t_t", "todo"]]));
     expect(s.get(blocked.id)!.status).toBe("inbox");
     expect(s.get(gone.id)!.status).toBe("inbox");
@@ -258,7 +256,7 @@ describe("タスクの登録（同じ元は1件）", () => {
     expect(s.get(blocked.id)!.status).toBe("doing");
   });
 
-  test("任せ中が無く、つながりの無い BackLog だけのときは、同期しても何も変わらない", () => {
+  test("任せ中が無く、つながりの無い Inbox だけのときは、同期しても何も変わらない", () => {
     const s = fresh();
     for (let i = 0; i < 20; i++) s.upsert(mail({ key: `k${i}`, title: `題 ${i} ${"あいうえおかきくけこ"[i % 10]}${i}` }), "x", 1000);
     const before = s.list({ status: ["inbox", "todo", "doing", "done"], limit: 500 }).map((t) => [t.id, t.status, t.updatedAt]);
@@ -269,24 +267,22 @@ describe("タスクの登録（同じ元は1件）", () => {
 });
 
 describe("タスクからカード", () => {
-  async function setup() {
+  function setup() {
     const store = new Store(":memory:");
     const tasks = new TaskStore(store.db);
-    const source = new FixtureSource(FIXTURE);
-    const hub = new Hub(config, source, store, null, null);
+    const hub = new Hub(config, store, null);
     hub.setTasks(tasks);
-    await hub.refresh();
-    return { hub, tasks, source };
+    return { hub, tasks };
   }
 
-  test("BackLog のタスクがカードになり、「不要」（完了・不要）で消えて、同じ元は新しい動きがあったときだけ戻る", async () => {
-    const { hub, tasks } = await setup();
-    tasks.upsert(mail({ propose: ["kanban"], agent: "acct" }), "hermes/default");
+  test("Inbox のタスクがカードになり、「不要」（完了・不要）で消えて、同じ元は新しい動きがあったときだけ戻る", () => {
+    const { hub, tasks } = setup();
+    tasks.upsert(mail({ agent: "acct" }), "hermes/default");
     const card = hub.cards().find((c) => c.key.startsWith("apptask:"))!;
-    expect(card).toMatchObject({ kind: "reply", source: "mail", delegate: "acct", agent: "default" });
+    expect(card).toMatchObject({ kind: "reply", source: "mail", agent: "default" });
     expect(card.ref).toBeUndefined(); // メールのスレッド ID は見せない
-    expect(card.options.map((o) => o.id)).toEqual(["draft", "later", "ok", "dismiss"]);
-    await hub.act(card.key, "dismiss", "営業メール", "app");
+    expect(card.options.map((o) => o.id)).toEqual(["later", "ok", "dismiss"]);
+    hub.act(card.key, "dismiss", "営業メール", "app");
     expect(hub.cards().some((c) => c.key === card.key)).toBe(false);
     expect(tasks.list({ status: ["dismissed"] }).length).toBe(1);
     tasks.upsert(mail(), "hermes/default"); // 同じ元・新しい動きなし → 出ない
@@ -295,13 +291,12 @@ describe("タスクからカード", () => {
     expect(hub.cards().some((c) => c.key.startsWith("apptask:"))).toBe(true);
   });
 
-  test("AI が付けた選択肢（最大3つ）がボタンになり、押すとその指示で任せ中になる", async () => {
-    const { hub, tasks, source } = await setup();
+  test("エージェントが付けた選択肢（最大3つ）がボタンになり、押すとその内容が記録されて Todo になる", () => {
+    const { hub, tasks } = setup();
     const { task } = tasks.upsert(
       mail({
         key: "choice-1",
         title: "請求書に返信するか？",
-        agent: "acct",
         choices: [
           { label: "下書きを頼む", instruction: "返信の下書きを作る（送信しない）" },
           { label: "金額の確認を頼む", instruction: "台帳と照合して報告する" },
@@ -316,33 +311,29 @@ describe("タスクからカード", () => {
     expect(tasks.get(task.id)!.choices![2]).toEqual({ label: "経理に回す", instruction: "経理に回す" });
     const card = hub.cards().find((c) => c.key === `apptask:${task.id}`)!;
     expect(card.options.map((o) => o.id)).toEqual(["choice-1", "choice-2", "choice-3", "later", "ok", "dismiss"]);
-    expect(card.options.some((o) => o.id === "mine" || o.id === "task" || o.id === "draft")).toBe(false);
-    await hub.act(card.key, "choice-2", "急ぎで", "app");
-    const created = source.log.find((l) => l.startsWith("create"));
-    expect(created).toBeTruthy();
-    expect(tasks.get(task.id)).toMatchObject({ status: "doing", kanbanId: expect.any(String) });
+    hub.act(card.key, "choice-2", "急ぎで", "app");
+    expect(tasks.get(task.id)!.status).toBe("todo");
     expect(tasks.events(task.id).some((e) => e.text.includes("急ぎで"))).toBe(true);
     // 付けずに来た更新では、選択肢を消さない
     tasks.upsert(mail({ key: "choice-1", title: "請求書に返信するか？（更新）" }), "hermes/default");
     expect(tasks.get(task.id)!.choices).toHaveLength(3);
   });
 
-  test("カードに「任せる」は無い（任せるときは「〇〇と話す」で既定の AI に頼む）", async () => {
-    const { hub, tasks, source } = await setup();
+  test("カードに「任せる」は無い", () => {
+    const { hub, tasks } = setup();
     const { task } = tasks.upsert({ source: "beeper", key: "chat-9:msg-3", title: "打ち合わせの日程", kind: "todo", agent: "default" }, "hermes/default");
     const card = hub.cards().find((c) => c.key === `apptask:${task.id}`)!;
     expect(card.options.map((o) => o.id)).toEqual(["later", "ok", "dismiss"]);
-    await expect(hub.act(card.key, "handle", "来週で", "app")).rejects.toThrow("無い");
+    expect(() => hub.act(card.key, "handle", "来週で", "app")).toThrow("選択肢");
     expect(tasks.get(task.id)!.status).toBe("inbox");
-    expect(source.log.some((l) => l.startsWith("create"))).toBe(false);
   });
 
-  test("「完了」は done に、「あとで」は伏せるだけ（タスクは BackLog のまま）", async () => {
-    const { hub, tasks } = await setup();
+  test("「完了」は done に、「あとで」は伏せるだけ（タスクは Inbox のまま）", () => {
+    const { hub, tasks } = setup();
     const a = tasks.upsert(mail({ key: "a" }), "x").task;
     const b = tasks.upsert(mail({ key: "b", title: "山田工業 見積" }), "x").task;
-    await hub.act(`apptask:${a.id}`, "ok", "", "app");
-    await hub.act(`apptask:${b.id}`, "later", "週明けに", "app");
+    hub.act(`apptask:${a.id}`, "ok", "", "app");
+    hub.act(`apptask:${b.id}`, "later", "週明けに", "app");
     expect(tasks.get(a.id)!.status).toBe("done");
     expect(tasks.get(b.id)!.status).toBe("inbox");
     expect(hub.cards("only").some((c) => c.key === `apptask:${b.id}`)).toBe(true);
@@ -373,7 +364,7 @@ describe("inkvault-task", () => {
     const add = ["add", "--source", "mail", "--key", "18c2f", "--title", "請求書の件", "--kind", "reply", "--propose", "kanban", "--agent", "acct", "--event-at", "2026-10-24T09:00:00+09:00"];
     const first = await run(add, "10/31 払い");
     expect(first.code).toBe(0);
-    expect(first.out).toContain("登録した: TASK-1（BackLog）請求書の件");
+    expect(first.out).toContain("登録した: TASK-1（Inbox）請求書の件");
     expect((await run(add, "10/31 払い")).out).toContain("変わらず: TASK-1");
     expect(changed).toBe(1);
     tasks.decide(1, "done", "", "app", Date.now(), "", "unneeded");
@@ -402,7 +393,7 @@ describe("inkvault-task", () => {
       const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
       return { out, err, code };
     };
-    // 計画の子は BackLog にしない（カードにならない）
+    // 計画の子は Inbox にしない（カードにならない）
     const a = await run(["add", "--source", "dev", "--key", "plan:1", "--title", "段1", "--status", "doing", "本文"]);
     expect(a.out).toContain("登録した: TASK-1（AI-Driven）段1");
     expect(tasks.inbox()).toEqual([]);
@@ -518,7 +509,7 @@ describe("タスクの画面（段階2）", () => {
     const { createApp } = await import("../src/server/app");
     const store = new Store(":memory:");
     const tasks = new TaskStore(store.db);
-    const hub = new Hub({ ...config, devNoAuth: true }, new FixtureSource(FIXTURE), store, null, null);
+    const hub = new Hub({ ...config, devNoAuth: true }, store, null);
     hub.setTasks(tasks);
     const app = createApp({ ...config, devNoAuth: true }, hub, store, ".", { tasks });
     const call = (method: string, path: string, body?: unknown) =>
@@ -548,7 +539,7 @@ describe("状態は4つ（2026-10-29）", () => {
     const b = new TaskStore(db);
     expect(b.get(t.id)?.status).toBe("done");
     expect(b.events(t.id)[0].text).toBe("返事待ちから完了へ（状態を4つにしたため）");
-    // 新しい動きがあれば、これまでの返事待ちと同じく BackLog に戻る
+    // 新しい動きがあれば、これまでの返事待ちと同じく Inbox に戻る
     expect(b.upsert({ source: "mail", key: "w1", title: "返事待ちだったもの", eventAt: Date.now() + 1000 }, "x").action).toBe("reopened");
   });
 });

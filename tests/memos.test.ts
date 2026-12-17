@@ -4,7 +4,6 @@ import { join } from "node:path";
 import { createApp } from "../src/server/app";
 import { config } from "../src/server/config";
 import { Hub } from "../src/server/hub";
-import { FixtureSource } from "../src/server/kanban";
 import { MemoStore, memoTitle, normalizeImageUrl, normalizeTags } from "../src/server/memos";
 import { Store } from "../src/server/store";
 import type { Memo, MemoEvent, MemoList } from "../src/shared/types";
@@ -144,7 +143,7 @@ describe("memos", () => {
 describe("memos API", () => {
   const setup = () => {
     const store = new Store(":memory:");
-    const hub = new Hub({ ...config, devNoAuth: true }, new FixtureSource(join(import.meta.dir, "../fixtures/board.json")), store, null, null);
+    const hub = new Hub({ ...config, devNoAuth: true }, store, null);
     const app = createApp({ ...config, devNoAuth: true }, hub, store, ".", { memos: new MemoStore(store.db) });
     const call = (method: string, path: string, body?: unknown) =>
       app.request(path, { method, headers: { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });

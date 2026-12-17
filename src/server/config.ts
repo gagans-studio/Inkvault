@@ -56,14 +56,7 @@ export const config = {
   tailscaleSelfIps: ["*"] as string[],
   /** 開発用: 認証を切る（127.0.0.1 からのアクセスだけ） */
   devNoAuth: env("INKVAULT_DEV_NO_AUTH") === "1",
-  /** カンバンの取得元: "broker"（本番）か "fixture"（開発） */
-  kanbanSource: env("INKVAULT_KANBAN_SOURCE", "broker") as "broker" | "fixture",
-  brokerCmd: env("INKVAULT_BROKER_CMD", "sudo -n -u hermes /usr/local/bin/inkvault-broker").split(" "),
-  fixturePath: env("INKVAULT_FIXTURE", join(import.meta.dir, "../../fixtures/board.json")),
   pollMs: Number(env("INKVAULT_POLL_MS", "5000")),
-  /** セッション一覧（/api/sessions/:agent）を、エージェントごとに使い回す時間（ms）。0 で使い回さない（同時の問い合わせを束ねるだけ） */
-  sessionListTtlMs: Math.max(0, Number(env("INKVAULT_SESSION_LIST_TTL_MS", "2000")) || 0),
-  bridgeSock: env("INKVAULT_BRIDGE_SOCK", join(homedir(), ".inkvault-bridge", "app.sock")),
   /** 外の送り手（自動デプロイ・inkvault-rootd）が知らせの受け口（/notify-relay）に付けるトークン */
   relayToken: env("INKVAULT_NOTIFY_TOKEN"),
   /** 既読にならないときの再通知の間隔（分）と回数 */
@@ -74,14 +67,10 @@ export const config = {
   profiles: profiles(),
   /** チーム。TeamStore が保存した内容に入れ替える */
   teams: [...DEFAULT_TEAMS] as Team[],
-  /** Hermes の API サーバー（プロファイルごとの URL とキー）。JSON。例は deploy/env.example */
-  hermesApi: env("INKVAULT_HERMES_API"),
   /** GitHub の読み取り専用トークンと対象の org（マージ済み PR の「Closes TASK-N」でタスクを閉じる） */
   githubToken: env("INKVAULT_GITHUB_TOKEN"),
   githubOwner: env("INKVAULT_GITHUB_OWNER"),
   githubApi: env("INKVAULT_GITHUB_API", "https://api.github.com"),
-  /** システム画面の月額の内訳。JSON: [{"name":"Claude Pro","usd":20},{"name":"Nous","usd":100}] */
-  plans: env("INKVAULT_PLANS"),
   /** タスクの番号の頭（TASK-123 の TASK） */
   taskRefPrefix: env("INKVAULT_TASK_PREFIX", "TASK"),
   /** root 作業の承認（inkvault-rootd）の承認用ソケット */

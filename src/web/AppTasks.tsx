@@ -83,7 +83,7 @@ export function TasksScreen({ snap, id }: { snap: Snapshot | null; id: number | 
   const showApprovals = params.get("approvals") === "1";
   const tag = params.get("tag");
   const byDue = params.get("sort") === "due";
-  // 滞留だけ（開いているもののうち、状態ごとのしきい値の日数より前から動いていないもの）。Undone・BackLog・Todo・AI-Driven と組み合わせる
+  // 滞留だけ（開いているもののうち、状態ごとのしきい値の日数より前から動いていないもの）。Undone・Inbox・Todo・AI-Driven と組み合わせる
   const onlyStale = params.get("stale") === "1" && scope !== "done";
   const [q, setQ] = useState("");
   const [list, setList] = useState<AppTaskList | null>(null);
@@ -142,7 +142,7 @@ export function TasksScreen({ snap, id }: { snap: Snapshot | null; id: number | 
     }
   };
 
-  // 期限順なら期限で区切る。そうでなければ Undone は状態ごとに区切る（BackLog → Todo → AI-Driven）
+  // 期限順なら期限で区切る。そうでなければ Undone は状態ごとに区切る（Inbox → Todo → AI-Driven）
   const staleRule = list?.stale?.rule ?? DEFAULT_STALE_RULE;
   // 滞留のときは、端末の写し（オフライン・送っていない変更）から来たものもここで同じ基準に揃える
   const all = onlyStale ? (list?.tasks ?? []).filter((t) => staleDays(t, staleRule) !== null).sort((a, b) => a.updatedAt - b.updatedAt) : (list?.tasks ?? []);

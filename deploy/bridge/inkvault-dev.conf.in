@@ -1,2 +1,0 @@
-# inkvault-bridge の app.sock を置くディレクトリ。bridge のユーザーが作り、inkvault グループだけが入れる。
-d /run/inkvault-dev 0750 @BRIDGE_USER@ inkvault -

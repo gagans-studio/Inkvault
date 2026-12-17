@@ -4,15 +4,12 @@ import { streamSSE } from "hono/streaming";
 import { fromTailscale } from "../auth";
 import { parseRelay, relayNotice, tokenOk } from "../notify-relay";
 import type { RouteContext } from "./context";
-import { AppSettings } from "../profiles";
-import { TokenTotal } from "../token-total";
-import { CLAUDE_AGENT, type ReplyEvent } from "../../shared/types";
+import { AppSettings } from "../settings";
 import pkg from "../../../package.json";
 import { getTimeZone } from "../../shared/time";
 
 export function liveRoutes(ctx: RouteContext) {
   const { app, cfg, hub, rootd, feed } = ctx;
-  const nameOf = (id: string) => cfg.profiles.find((p) => p.id === id)?.name ?? id;
   // 初回の案内。呼び名を決めてある環境（前から使っている環境）は終わったものとして扱う
   const settings = () => new AppSettings(ctx.store.db);
   const usedBefore = cfg.ownerName !== "オーナー";
@@ -33,7 +30,7 @@ export function liveRoutes(ctx: RouteContext) {
         joined = Math.min(Date.now(), oldest("tasks") ?? Infinity, oldest("memos") ?? Infinity);
         s.set("joined_at", String(joined));
       }
-      return { ownerTitle: s.get("owner_title") ?? "", ownerColor: s.get("owner_color") ?? undefined, ownerAvatar: s.get("owner_avatar") || undefined, joinedAt: joined, tokensTotal: new TokenTotal(s).get() };
+      return { ownerTitle: s.get("owner_title") ?? "", ownerColor: s.get("owner_color") ?? undefined, ownerAvatar: s.get("owner_avatar") || undefined, joinedAt: joined };
     } catch {
       return {};
     }
@@ -42,8 +39,6 @@ export function liveRoutes(ctx: RouteContext) {
   app.get("/api/setup", (c) =>
     c.json({
       done: setupDone(),
-      agents: (ctx.sessions?.agents() ?? []).map((a) => ({ ...a, name: nameOf(a.id) })),
-      teams: cfg.teams,
       github: !!cfg.githubToken,
       rootd: !!rootd,
       publicUrl: cfg.publicUrl,
@@ -60,7 +55,6 @@ export function liveRoutes(ctx: RouteContext) {
       version: pkg.version,
       owner: cfg.ownerName,
       ownerIsDefault: cfg.ownerName === "オーナー",
-      claudeAgent: ctx.sessions?.agents().some((a) => a.runtime === "claude-code") ? nameOf(CLAUDE_AGENT) : null,
       github: !!cfg.githubToken,
       setupDone: setupDone(),
       ...ownerCard(),
@@ -85,16 +79,9 @@ export function liveRoutes(ctx: RouteContext) {
       let alive = true;
       const send = (s: unknown) => stream.writeSSE({ event: "snapshot", data: JSON.stringify(s) });
       const off = hub.subscribe((s) => void send(s));
-      // エージェントの返事: 開いていないセッションの返事を、画面の上に浮かぶバブルで知らせる（つながっていなかった間の分は流さない）
-      const offReply = feed?.subscribe((e) => {
-        if (e.type !== "notice" || e.kind !== "reply" || !e.agent || !e.session) return;
-        const body: ReplyEvent = { agent: e.agent, session: e.session, text: e.message, at: e.at };
-        void stream.writeSSE({ event: "reply", data: JSON.stringify(body) });
-      });
       stream.onAbort(() => {
         alive = false;
         off();
-        offReply?.();
       });
       await send(hub.snapshot());
       while (alive) {

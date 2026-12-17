@@ -3,7 +3,6 @@ import { join } from "node:path";
 import { createApp } from "../src/server/app";
 import { config } from "../src/server/config";
 import { Hub } from "../src/server/hub";
-import { FixtureSource } from "../src/server/kanban";
 import { MemoStore } from "../src/server/memos";
 import { ProjectStore } from "../src/server/projects";
 import { Store } from "../src/server/store";
@@ -87,7 +86,7 @@ describe("プロジェクト（PJ）", () => {
 
   test("API: 一覧・中身・作る・書き換える", async () => {
     const { store, memos, tasks, projects } = setup();
-    const hub = new Hub({ ...config, devNoAuth: true }, new FixtureSource(join(import.meta.dir, "../fixtures/board.json")), store, null, null);
+    const hub = new Hub({ ...config, devNoAuth: true }, store, null);
     const app = createApp({ ...config, devNoAuth: true }, hub, store, ".", { memos, tasks, projects });
     const call = (method: string, path: string, body?: unknown) => app.request(path, { method, headers: { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
     const p = await (await call("POST", "/api/projects", { name: "PJ1", emoji: "🔧" })).json();

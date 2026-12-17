@@ -3,7 +3,6 @@ import { join } from "node:path";
 import { createApp } from "../src/server/app";
 import { config } from "../src/server/config";
 import { Hub } from "../src/server/hub";
-import { FixtureSource } from "../src/server/kanban";
 import { Store } from "../src/server/store";
 import { TaskStore } from "../src/server/tasks";
 
@@ -49,7 +48,7 @@ describe("タスクの番号・レポート・バッジ", () => {
     s.create({ title: "古い期限なし" }, "app", now - 30 * day);
     s.create({ title: "期限あり", due: "2026-11-20" }, "app", now);
     s.create({ title: "AI に任せた", status: "doing" }, "app", now);
-    s.create({ title: "BackLog", status: "inbox" }, "app", now);
+    s.create({ title: "Inbox", status: "inbox" }, "app", now);
     const d = s.create({ title: "済んだ" }, "app", now);
     s.update(d.id, { status: "done" }, "app", now);
     const mine = s.summary(now).mine;
@@ -57,23 +56,16 @@ describe("タスクの番号・レポート・バッジ", () => {
     expect(mine.map((t) => t.idleDays)).toEqual([0, 30, 1]);
   });
 
-  test("API: 番号のバッジはタスクから・カードからタスクにする", async () => {
+  test("API: 番号のバッジはタスクから", async () => {
     const store = new Store(":memory:");
     const tasks = new TaskStore(store.db);
-    const hub = new Hub({ ...config, devNoAuth: true }, new FixtureSource(FIXTURE), store, null, null);
+    const hub = new Hub({ ...config, devNoAuth: true }, store, null);
     hub.setTasks(tasks);
-    await hub.refresh();
     const app = createApp({ ...config, devNoAuth: true }, hub, store, ".", { tasks });
     const done = tasks.create({ title: "済んだ" }, "app");
     tasks.update(done.id, { status: "done" }, "app");
     const b = await (await app.request(`/api/apptasks-badges?ids=${done.ref},TASK-404`)).json();
     expect(b.issues[done.ref!]).toMatchObject({ id: done.ref, state: "Done", stateType: "completed" });
     expect(b.issues["TASK-404"]).toBeNull();
-    // カードはどれも BackLog のタスク。「タスクにする」は、そのタスクを「やる」にする
-    const card = hub.cards()[0];
-    expect(card.recordRef ?? `#${card.appTaskId}`).toMatch(/^(TASK-\d+|#\d+)$/);
-    const r = await (await app.request("/api/apptasks/from-card", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key: card.key, note: "来週やる" }) })).json();
-    expect(r).toMatchObject({ ok: true, task: { id: card.recordTaskId ?? card.appTaskId, status: "todo" } });
-    expect(tasks.events(r.task.id).map((e) => e.text)).toContain("自分でやる: 来週やる");
   });
 });

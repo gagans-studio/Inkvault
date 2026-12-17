@@ -11,7 +11,6 @@ import { Icon, ago, profileOf } from "./ui";
 import { STATUS_LABEL, SOURCE_LABEL, STATUS_DOT, OPEN, UNDONE_LABEL, taskDot, dueLabel, DUE_CLS, TaskRow } from "./TaskRow";
 import { AddField } from "./AddField";
 import { createTask, fetchTask, patchTask } from "./task-db";
-import { KANBAN_STATUS } from "./Task";
 import { CopyRef } from "./touch";
 import { Skeleton } from "./loading";
 import { ownerName } from "./identity";
@@ -218,7 +217,7 @@ function LinksSection({ id, task, links, snap, onChanged }: { id: number; task: 
   );
 }
 
-const KIND_LABEL: Record<AppTaskEvent["kind"], string> = { create: "登録", update: "更新", reopen: "BackLog へ", decide: "判断", kanban: "任せ中へ", done: "完了", comment: "コメント", ignored: "無視" };
+const KIND_LABEL: Record<AppTaskEvent["kind"], string> = { create: "登録", update: "更新", reopen: "Inbox へ", decide: "判断", kanban: "任せ中へ", done: "完了", comment: "コメント", ignored: "無視" };
 
 function StatusButton({ status, on, outlined, onPick }: { status: AppTaskStatus; on: boolean; outlined?: boolean; onPick: () => void }) {
   return (
@@ -350,7 +349,6 @@ export function TaskDetail({ id, snap, onChanged, onBack }: { id: number; snap: 
   // 前のツールから移したものは出どころを出さない
   const src = task ? (task.source === "imported" ? "" : (SOURCE_LABEL[task.source] ?? task.source)) : "";
   const closed = task?.status === "done";
-  const kanbanCard = task?.kanbanId ? snap?.board?.tasks.find((b) => b.id === task.kanbanId) : undefined;
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-ground">
@@ -372,7 +370,7 @@ export function TaskDetail({ id, snap, onChanged, onBack }: { id: number; snap: 
             <>
               {card && (
                 <a href={`#/card/${encodeURIComponent(card)}`} className="mb-3 flex items-center gap-2 rounded-xl border border-orange/40 bg-orange-soft px-3 py-2.5 text-[13px] font-semibold text-orange-ink no-underline">
-                  BackLog にあります。カードで選ぶ <span className="ml-auto">›</span>
+                  Inbox にあります。カードで選ぶ <span className="ml-auto">›</span>
                 </a>
               )}
               <textarea
@@ -436,19 +434,6 @@ export function TaskDetail({ id, snap, onChanged, onBack }: { id: number; snap: 
                       {src}
                       {task.url && <IconButton name="external" label="元を開く" href={task.url} external size={15} className="!ml-1 !size-6 align-middle text-blue" />}
                     </span>
-                  </div>
-                )}
-                {task.kanbanId && (
-                  <div className="flex items-center gap-3">
-                    <span className="flex w-28 flex-none items-center gap-2 text-mute">カンバン</span>
-                    <a href={`#/task/${encodeURIComponent(task.kanbanId)}`} className="min-w-0 truncate text-blue">{task.kanbanId}{task.agent && snap ? `（${profileOf(snap.agents, task.agent).name}）` : ""}</a>
-                    {kanbanCard && <span className={`flex-none rounded-pill px-2 py-0.5 text-[10.5px] ${KANBAN_STATUS[kanbanCard.status]?.cls ?? "bg-chip text-mute"}`}>{KANBAN_STATUS[kanbanCard.status]?.label ?? kanbanCard.status}</span>}
-                  </div>
-                )}
-                {task.status === "doing" && !task.kanbanId && (
-                  <div className="flex items-center gap-3">
-                    <span className="flex w-28 flex-none items-center gap-2 text-mute">カンバン</span>
-                    <span className="text-mute">なし（エージェントが直接進めている）</span>
                   </div>
                 )}
               </div>

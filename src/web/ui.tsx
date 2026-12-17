@@ -182,15 +182,15 @@ export const COL = "mx-auto w-full max-w-[520px] md:max-w-none md:px-2 lg:px-4 2
 /** 広い画面（lg 以上）では、下のメニューを左の縦並びにする。その幅だけ中身を右にずらす */
 export const RAIL = "lg:pl-[88px]";
 
-// 下のメニューは3つ（チャット・プロジェクト・統計）と「メニュー」。ほかの画面は左から出るメニューから開く
+// 下のメニューは3つ（Inbox・プロジェクト・統計）と「メニュー」。ほかの画面は左から出るメニューから開く
 const TABS = [
-  { href: "#/", label: "チャット", icon: "chat" },
+  { href: "#/", label: "Inbox", icon: "chat" },
   { href: "#/pj", to: "#/todos", label: "プロジェクト", icon: "pj" }, // 開くのはタスク（印・選択中の判定は #/pj のまま）
   { href: "#/habits", label: "統計", icon: "habit" },
 ] as const;
 
 /** 下のメニューの数字。画面をまたいで1つを共有し、20秒おき（と画面に戻ったとき）に取り直す */
-let badges: NavBadges = { home: 0, watching: 0, system: 0 };
+let badges: NavBadges = { home: 0, system: 0 };
 const badgeListeners = new Set<() => void>();
 let badgeTimer: ReturnType<typeof setInterval> | null = null;
 const loadBadges = () =>
@@ -248,11 +248,11 @@ const useDrawerOpen = () =>
 const MENU: { href: string; to?: string; label: string; icon: string; badge?: keyof NavBadges; match?: string[]; sub?: { href: string; label: string; match?: string; badge?: keyof NavBadges }[] }[] = [
   {
     href: "#/",
-    label: "チャット",
+    label: "Inbox",
     icon: "chat",
     badge: "home",
-    match: ["#/session", "#/watching", "#/task/", "#/search"],
-    sub: [{ href: "#/session", label: "セッション", match: "#/session/" }, { href: "#/watching", label: "カンバン", match: "#/task/", badge: "watching" }, { href: "#/search", label: "検索", match: "#/search" }],
+    match: ["#/search"],
+    sub: [{ href: "#/search", label: "検索", match: "#/search" }],
   },
   { href: "#/pj", to: "#/todos", label: "プロジェクト", icon: "pj", match: ["#/memo", "#/todo", "#/calendar"], sub: [{ href: "#/todos", label: "タスク" }, { href: "#/memos", label: "メモ" }, { href: "#/calendar", label: "タスクカレンダー" }] },
   { href: "#/habits", label: "統計", icon: "habit" },

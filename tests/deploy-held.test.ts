@@ -5,11 +5,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createApp } from "../src/server/app";
 import { tailscaleEnv } from "../src/server/auth";
-import { BridgeClient } from "../src/server/bridge";
 import { config } from "../src/server/config";
 import { applyHeldCommand, findHeldDeploy, type Git, type HeldDeploy } from "../src/server/deploy-held";
 import { Hub } from "../src/server/hub";
-import { FixtureSource } from "../src/server/kanban";
 import { RootClient } from "../src/server/root";
 import { Store } from "../src/server/store";
 
@@ -78,7 +76,7 @@ function setup(held: HeldDeploy | null, reply: Record<string, unknown> = { ok: t
     });
   }).listen(sock);
   const store = new Store(":memory:");
-  const hub = new Hub(cfg, new FixtureSource(join(import.meta.dir, "../fixtures/board.json")), store, new BridgeClient("/nonexistent"), null);
+  const hub = new Hub(cfg, store, null);
   const raw = createApp(cfg, hub, store, ".", { rootd: new RootClient(sock, 2000), deployHeld: async () => held });
   const req = (path: string, init?: RequestInit) => raw.request(path, init, tailscaleEnv());
   const post = (headers: Record<string, string>, body: unknown) =>

@@ -4,7 +4,6 @@ import { join } from "node:path";
 import { createApp } from "../src/server/app";
 import { config } from "../src/server/config";
 import { Hub } from "../src/server/hub";
-import { FixtureSource } from "../src/server/kanban";
 import { MemoStore } from "../src/server/memos";
 import { ProjectStore } from "../src/server/projects";
 import { Store } from "../src/server/store";
@@ -97,7 +96,7 @@ describe("プロジェクトとタグの設定", () => {
 
   test("API: 設定の一覧・タグの変更と外す・まとめる・消す・タスクのタグ", async () => {
     const { store, memos, tasks, projects } = setup();
-    const hub = new Hub({ ...config, devNoAuth: true }, new FixtureSource(join(import.meta.dir, "../fixtures/board.json")), store, null, null);
+    const hub = new Hub({ ...config, devNoAuth: true }, store, null);
     const app = createApp({ ...config, devNoAuth: true }, hub, store, ".", { memos, tasks, projects });
     const call = (method: string, path: string, body?: unknown) => app.request(path, { method, headers: { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
     const t = await (await call("POST", "/api/apptasks", { title: "x", tags: ["a"] })).json();

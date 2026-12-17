@@ -17,8 +17,8 @@ function seed(s: TaskStore) {
     todoOlder: mk("Todo 50日", "todo", 50),
     todoFresh: mk("Todo 13日", "todo", 13),
     todoDue: mk("Todo 期日あり 20日", "todo", 20, { due: "2026-12-01" }),
-    inboxOld: mk("BackLog 8日", "inbox", 8),
-    inboxFresh: mk("BackLog 6日", "inbox", 6),
+    inboxOld: mk("Inbox 8日", "inbox", 8),
+    inboxFresh: mk("Inbox 6日", "inbox", 6),
     doingOld: mk("AI-Driven 2日", "doing", 2),
     doingFresh: mk("AI-Driven 半日", "doing", 0.5),
     doneOld: mk("Done 100日", "done", 100),
@@ -76,7 +76,7 @@ describe("一覧の滞留", () => {
     const s = fresh();
     seed(s);
     expect(s.view({ project: "仕事", staleRule: DEFAULT_STALE_RULE }, NOW).stale?.counts).toEqual({ inbox: 0, todo: 1, doing: 0 });
-    expect(s.view({ q: "BackLog", staleRule: DEFAULT_STALE_RULE }, NOW).stale?.counts).toEqual({ inbox: 1, todo: 0, doing: 0 });
+    expect(s.view({ q: "Inbox", staleRule: DEFAULT_STALE_RULE }, NOW).stale?.counts).toEqual({ inbox: 1, todo: 0, doing: 0 });
   });
 
   test("動けば滞留から外れる（updated_at が進む）", () => {
