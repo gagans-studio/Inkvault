@@ -4,7 +4,7 @@
 //   GET・POST /oauth/authorize … 許可の画面（アプリのログインの内側。CSRF の守りも通常どおり）
 //   POST /oauth/token … 許可コード＋PKCE をトークンに替える（認証なし）
 import type { Context } from "hono";
-import { baseUrl, OAuthError } from "../oauth";
+import { baseUrl, OAuthError, tokenBase } from "../oauth";
 import type { RouteContext } from "./context";
 
 const FAIL_LIMIT = 30;
@@ -77,9 +77,11 @@ export function oauthRoutes(ctx: RouteContext) {
       `<h1>「${esc(q.client.name)}」を許可しますか？</h1>
 <p>このアプリが、Inkvault のメモとタスクを読み書きできるようになります。</p>
 <div class="box"><small>戻り先</small><br><code>${esc(q.redirectUri)}</code></div>
+<label for="writer"><small>書き手の名前（書いた記録に残ります。エージェントごとに変えてください）</small></label>
+<input id="writer" name="writer" form="f" value="${esc(tokenBase(q.client.name))}" maxlength="32" pattern="[A-Za-z0-9._\\-]+" autocapitalize="none" autocorrect="off" required style="display:block;width:100%;box-sizing:border-box;margin:.3rem 0 1rem;padding:.6rem;border-radius:8px;border:1px solid #444;background:#1a1a1d;color:#f3f1ec;font:inherit">
 <p><small>心当たりのない接続は「やめる」を押してください。許可すると、このアプリ専用のトークンが発行され、設定 → エージェントの一覧から、いつでも失効できます。</small></p>
-<form method="post" action="/oauth/authorize">${hidden("client_id", q.client.id)}${hidden("redirect_uri", q.redirectUri)}${hidden("state", q.state)}${hidden("code_challenge", q.challenge)}${hidden("code_challenge_method", "S256")}${hidden("response_type", "code")}
-<button class="ok" name="decision" value="allow">許可する</button><button class="no" name="decision" value="deny">やめる</button></form>`,
+<form id="f" method="post" action="/oauth/authorize">${hidden("client_id", q.client.id)}${hidden("redirect_uri", q.redirectUri)}${hidden("state", q.state)}${hidden("code_challenge", q.challenge)}${hidden("code_challenge_method", "S256")}${hidden("response_type", "code")}
+<button class="ok" name="decision" value="allow">許可する</button><button class="no" name="decision" value="deny" formnovalidate>やめる</button></form>`,
       `'self' ${origin}`,
     );
   };
@@ -98,7 +100,7 @@ export function oauthRoutes(ctx: RouteContext) {
     try {
       const q = oauth.validate(form);
       const to = new URL(q.redirectUri);
-      if (form.decision === "allow") to.searchParams.set("code", oauth.issueCode(q.client.id, q.redirectUri, q.challenge));
+      if (form.decision === "allow") to.searchParams.set("code", oauth.issueCode(q.client.id, q.redirectUri, q.challenge, form.writer));
       else {
         to.searchParams.set("error", "access_denied");
         to.searchParams.set("error_description", "オーナーが許可しませんでした");
