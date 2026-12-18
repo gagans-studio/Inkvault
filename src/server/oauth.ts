@@ -70,6 +70,8 @@ interface Pending {
   clientId: string;
   redirectUri: string;
   challenge: string;
+  /** トークンの名前（書き手として記録される。許可の画面でオーナーが決める） */
+  writer: string;
   exp: number;
 }
 
@@ -131,10 +133,11 @@ export class OAuthStore {
     return { client, redirectUri, state, challenge };
   }
 
-  issueCode(clientId: string, redirectUri: string, challenge: string, now = Date.now()): string {
+  issueCode(clientId: string, redirectUri: string, challenge: string, writer?: string, now = Date.now()): string {
     for (const [k, v] of this.codes) if (v.exp < now) this.codes.delete(k);
     const code = randomBytes(32).toString("hex");
-    this.codes.set(sha(code), { clientId, redirectUri, challenge, exp: now + CODE_TTL_MS });
+    const client = this.client(clientId);
+    this.codes.set(sha(code), { clientId, redirectUri, challenge, writer: tokenBase(writer?.trim() || client?.name || ""), exp: now + CODE_TTL_MS });
     return code;
   }
 
@@ -151,7 +154,7 @@ export class OAuthStore {
     if (!client) throw new OAuthError("invalid_grant", "クライアントが無くなっています");
     const prev = this.db.query("SELECT token_id FROM oauth_clients WHERE client_id = ?").get(client.id) as { token_id: number | null } | null;
     if (prev?.token_id != null) this.tokens.revoke(prev.token_id, now);
-    const base = tokenBase(client.name);
+    const base = p.writer;
     let issued: ReturnType<AgentTokenStore["create"]> | null = null;
     for (let i = 1; i <= 9 && !issued; i++) {
       try {

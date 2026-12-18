@@ -29,8 +29,8 @@ function setup(devNoAuth = true) {
   };
   const authQuery = (clientId: string, challenge: string, extra: Record<string, string> = {}) => new URLSearchParams({ response_type: "code", client_id: clientId, redirect_uri: REDIRECT, code_challenge: challenge, code_challenge_method: "S256", state: "st-1", ...extra });
   /** 許可の画面で「許可する」まで進み、戻り先に付いた code を返す */
-  const allow = async (clientId: string, challenge: string, decision = "allow") => {
-    const r = await form("/oauth/authorize", { response_type: "code", client_id: clientId, redirect_uri: REDIRECT, code_challenge: challenge, code_challenge_method: "S256", state: "st-1", decision });
+  const allow = async (clientId: string, challenge: string, decision = "allow", writer?: string) => {
+    const r = await form("/oauth/authorize", { response_type: "code", client_id: clientId, redirect_uri: REDIRECT, code_challenge: challenge, code_challenge_method: "S256", state: "st-1", decision, ...(writer === undefined ? {} : { writer }) });
     expect(r.status).toBe(303);
     return new URL(r.headers.get("Location")!);
   };
@@ -60,9 +60,9 @@ describe("OAuthStore（時間）", () => {
     const challenge = b64url(createHash("sha256").update(verifier).digest());
     const c = o.register("t", [REDIRECT]);
     const q = { client_id: c.id, redirect_uri: REDIRECT, code_verifier: verifier };
-    const fresh = o.issueCode(c.id, REDIRECT, challenge, 1000);
+    const fresh = o.issueCode(c.id, REDIRECT, challenge, undefined, 1000);
     expect(o.exchange({ code: fresh, ...q }, 1000 + CODE_TTL_MS - 1).token_type).toBe("Bearer");
-    const old = o.issueCode(c.id, REDIRECT, challenge, 1000);
+    const old = o.issueCode(c.id, REDIRECT, challenge, undefined, 1000);
     expect(() => o.exchange({ code: old, ...q }, 1000 + CODE_TTL_MS + 1)).toThrow("期限切れ");
   });
 });
@@ -112,6 +112,31 @@ describe("OAuth の流れ", () => {
     expect(list.tokens.map((x) => x.name)).toEqual(["Hermes-Agent"]);
     expect((await app.request(`/api/tokens/${list.tokens[0].id}`, { method: "DELETE" })).status).toBe(200);
     expect((await app.request("/mcp", { method: "POST", body: "{}", headers: { Authorization: `Bearer ${access_token}` } })).status).toBe(401);
+  });
+
+  test("書き手の名前は許可の画面で決める（既定はクライアント名）。使えない文字は直され、空ならクライアント名になる。同じクライアントで許可し直すと名前を変えられる", async () => {
+    const { app, register, pkce, authQuery, allow, token } = setup();
+    const id = await register("Hermes Agent");
+    const { verifier, challenge } = pkce();
+    const html = await (await app.request(`/oauth/authorize?${authQuery(id, challenge)}`)).text();
+    expect(html).toContain('name="writer"');
+    expect(html).toContain('value="Hermes-Agent"');
+    const names = async () => ((await (await app.request("/api/tokens")).json()) as { tokens: { name: string }[] }).tokens.map((t) => t.name);
+    const grant = async (writer?: string) => {
+      const code = (await allow(id, challenge, "allow", writer)).searchParams.get("code")!;
+      expect((await token({ code, client_id: id, redirect_uri: REDIRECT, code_verifier: verifier })).status).toBe(200);
+    };
+    await grant("reki");
+    expect(await names()).toEqual(["reki"]);
+    await grant("  mica/ <b> ");
+    expect(await names()).toEqual(["mica-b"]); // 前の reki は失効（同じクライアントは 1 本だけ）
+    await grant("");
+    expect(await names()).toEqual(["Hermes-Agent"]);
+    // 別のクライアントが同じ名前を選ぶと、番号が付く（書き手が混ざらない）
+    const id2 = await register("Hermes Agent");
+    const code = (await allow(id2, challenge, "allow", "Hermes-Agent")).searchParams.get("code")!;
+    await token({ code, client_id: id2, redirect_uri: REDIRECT, code_verifier: verifier });
+    expect((await names()).sort()).toEqual(["Hermes-Agent", "Hermes-Agent-2"]);
   });
 
   test("コードは 1 回きり。verifier が違う・別のクライアント・別の戻り先は断る", async () => {
