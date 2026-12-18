@@ -79,11 +79,11 @@ describe("MCP の窓口", () => {
     expect((await call("task_list", [1])).error?.message).toContain("オブジェクト");
   });
 
-  test("トークンが無い・違うと 401、設定が空なら 404、失敗が続くと 429。GET は 405", async () => {
+  test("トークンが無い・違うと 401（案内つき）、設定が空でも 401、失敗が続くと 429。GET は 405", async () => {
     const { rpc, app } = setup();
     expect((await rpc({ jsonrpc: "2.0", id: 1, method: "ping" }, {})).status).toBe(401);
     expect((await rpc({ jsonrpc: "2.0", id: 1, method: "ping" }, { Authorization: "Bearer x" })).status).toBe(401);
-    expect((await setup("").rpc({ jsonrpc: "2.0", id: 1, method: "ping" })).status).toBe(404);
+    expect((await setup("").rpc({ jsonrpc: "2.0", id: 1, method: "ping" })).status).toBe(401); // 鍵がまだ無くても、OAuth の案内をたどれるように 401
     expect((await app.request("/mcp")).status).toBe(405);
     for (let i = 0; i < 20; i++) await rpc({ jsonrpc: "2.0", id: 1, method: "ping" }, { Authorization: "Bearer x" });
     expect((await rpc({ jsonrpc: "2.0", id: 1, method: "ping" })).status).toBe(429);

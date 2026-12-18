@@ -3,6 +3,7 @@ import type { Hono } from "hono";
 import type { HabitStore } from "../habits";
 import type { WebPush } from "../webpush";
 import type { AgentTokenStore } from "../agent-tokens";
+import type { OAuthStore } from "../oauth";
 import type { agentGuard } from "./agent";
 import type { Config } from "../config";
 import type { Hub } from "../hub";
@@ -42,5 +43,7 @@ export interface RouteContext extends AppServices {
   agentGuard: ReturnType<typeof agentGuard>;
   /** 設定画面で発行・失効するエージェントのトークン */
   agentTokens: AgentTokenStore;
+  /** MCP の OAuth（クライアントの登録・許可コード） */
+  oauth: OAuthStore;
   store: Store;
 }

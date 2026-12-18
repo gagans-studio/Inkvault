@@ -3,6 +3,7 @@
 // 本人確認と書き手の記録は /api/agent/ と同じ（Authorization: Bearer、X-Inkvault-As）。中身も ctx.agentRun を共用する。
 import type { Context } from "hono";
 import { authorOf } from "./agent";
+import { baseUrl } from "../oauth";
 import type { RouteContext } from "./context";
 
 const PROTOCOL = "2025-03-26";
@@ -121,9 +122,13 @@ export function mcpRoutes(ctx: RouteContext) {
   };
 
   const post = async (c: Context) => {
-    if (!run || !guard.enabled) return c.json({ error: "MCP の窓口は使えない" }, 404);
-    const who = guard.check(c.req.header("Authorization"));
-    if ("error" in who) return c.json({ jsonrpc: "2.0", id: null, error: { code: -32001, message: who.error } }, who.status);
+    if (!run) return c.json({ error: "MCP の窓口は使えない" }, 404);
+    // 鍵がまだ無くても 401 で答える（OAuth で繋ぐ相手が、案内（resource_metadata）をたどれるように）
+    const discover = { "WWW-Authenticate": `Bearer resource_metadata="${baseUrl(ctx.cfg.publicUrl, (n) => c.req.header(n), c.req.url)}/.well-known/oauth-protected-resource/mcp"` };
+    const header = c.req.header("Authorization");
+    if (!header) return c.json({ jsonrpc: "2.0", id: null, error: { code: -32001, message: "トークンが要る" } }, 401, discover);
+    const who = guard.check(header);
+    if ("error" in who) return c.json({ jsonrpc: "2.0", id: null, error: { code: -32001, message: who.error } }, who.status, who.status === 401 ? discover : {});
     const author = authorOf(who.name, c.req.header("X-Inkvault-As") || undefined);
     if (!author) return c.json(err(null, -32600, "X-Inkvault-As の形が違う"), 400);
     const text = await c.req.text();

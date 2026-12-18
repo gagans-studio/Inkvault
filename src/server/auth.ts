@@ -30,8 +30,12 @@ function tailscaleLogin(c: Context, cfg: AuthConfig): string | null {
   return login && cfg.allowedLogins.includes(login) ? login : null;
 }
 
-/** 認証なしで通すパス: 死活確認と、外の送り手の知らせの受け口・エージェントの HTTP の窓口・MCP（どちらも受け口の中でトークンを照らす） */
-export const isPublicPath = (path: string) => path === "/api/health" || path === "/notify-relay" || path.startsWith("/api/agent/") || path === "/mcp";
+/**
+ * 認証なしで通すパス: 死活確認と、外の送り手の知らせの受け口・エージェントの HTTP の窓口・MCP（どちらも受け口の中でトークンを照らす）、
+ * MCP の OAuth のうち相手のアプリが直接呼ぶもの（案内・登録・トークン。許可の画面 /oauth/authorize はログインの内側）
+ */
+export const isPublicPath = (path: string) =>
+  path === "/api/health" || path === "/notify-relay" || path.startsWith("/api/agent/") || path === "/mcp" || path.startsWith("/.well-known/oauth-") || path === "/oauth/register" || path === "/oauth/token";
 
 /** Tailscale の入口（unix ソケット）から来たか（受け口を 127.0.0.1 だけに絞るため） */
 export const fromTailscale = (env: unknown) => viaTailscale(env);
