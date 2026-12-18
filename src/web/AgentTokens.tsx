@@ -100,6 +100,9 @@ export function AgentTokens() {
           </button>
         </form>
         {error && <div className="mt-2 text-[12px] text-orange-ink">{error}</div>}
+        <div className="mt-2.5 border-t border-line pt-2 text-[11px] text-mute">
+          URL だけで繋ぐこともできます（OAuth）。エージェント側で URL に <code className="break-all">{location.origin}/mcp</code> を指定すると、この画面と同じ許可の画面が開き、許可するとトークンが自動で発行されて、下の一覧に並びます（例: <code>hermes mcp add inkvault --url {location.origin}/mcp --auth oauth</code>）。
+        </div>
       </div>
 
       {issued && (

@@ -170,6 +170,20 @@ MCP に対応したエージェント（Claude・Hermes など）には、同じ
 - 道具の失敗（存在しないメモなど）は `isError` で返す。エージェントが読んで直せる
 - サーバーからの通知の流れ（GET）と、セッションの状態は持たない
 
+#### URL だけで繋ぐ（OAuth）
+
+トークンを手で貼らなくても、エージェントが MCP の URL（`https://<machine>.<tailnet>.ts.net:8443/mcp`）だけで繋げる（Cloudflare などの MCP と同じ）。
+
+1. `/mcp` はトークン無しだと `401` と `WWW-Authenticate: Bearer resource_metadata=…` を返す。相手は `/.well-known/oauth-protected-resource`・`oauth-authorization-server` を読んで窓口を知る
+2. `POST /oauth/register` でクライアントを自動登録（戻り先は https か、手元の `http://127.0.0.1`・`localhost` だけ）
+3. `GET /oauth/authorize` の**許可の画面**で、オーナーが「許可する」（この画面だけは通常のログイン＝Tailscale の本人確認の内側。PKCE `S256` 必須）
+4. `POST /oauth/token` で、許可コード（5 分・1 回きり・メモリだけ）＋ `code_verifier` をトークンに替える
+
+- 発行されるのは、設定画面で発行するのと同じ**エージェントのトークン**（`ivk_…`）。名前はクライアント名。設定 → エージェントの一覧に並び、そこで失効できる。期限は付けず、更新用のトークンも無い
+- 同じクライアントがもう一度許可すると、前のトークンは失効して 1 本に置き換わる（トークンが増え続けない）
+- `/oauth/authorize` の画面は `Referrer-Policy: same-origin`。アプリ全体の `no-referrer` のままだと、ブラウザがフォームの POST に `Origin: null` を付け、CSRF の守り（`sameOriginWrites`）が断ってしまう
+- 住所は `INKVAULT_PUBLIC_URL`（無ければ入口が付けた元のホスト名）。Hermes など VPS の中で動くエージェントが許可の画面を開くときは、手元のブラウザの戻り先（`http://127.0.0.1:<port>/callback`）に繋がらないので、移動先の URL をエージェントに貼る
+
 ## 6. root 作業の承認
 
 エージェント（cc）が VPS の root 作業をしたいときは、必ずオーナーのパスワード承認を通る。
