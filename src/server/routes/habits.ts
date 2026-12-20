@@ -1,4 +1,4 @@
-// ルーティーン
+// 習慣
 import type { Context } from "hono";
 import { HabitError } from "../habits";
 import { STATS_RANGES, StatsStore } from "../stats";
@@ -17,7 +17,7 @@ export function habitsRoutes({ app, habits, store }: RouteContext) {
   const body = (c: Context) => c.req.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>);
 
   app.get("/api/habits", (c) => c.json(habits.overview()));
-  // 統計（ルーティーンの画面の上）。range は week・month・30d
+  // 統計（習慣の画面の上）。range は week・month・30d
   app.get("/api/stats", (c) => {
     const q = c.req.query("range") as StatsRange | undefined;
     return c.json(stats.report(q && STATS_RANGES.includes(q) ? q : "week"));

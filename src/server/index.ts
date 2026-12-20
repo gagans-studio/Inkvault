@@ -12,6 +12,7 @@ import { MemoStore } from "./memos";
 import { TaskStore } from "./tasks";
 import { ProjectStore } from "./projects";
 import { WebPush } from "./webpush";
+import { CronReportStore } from "./cron-reports";
 import { HabitStore } from "./habits";
 import { TaskSync } from "./task-sync";
 import { agentUids, MemoSpool } from "./memo-spool";
@@ -52,7 +53,8 @@ const projects = new ProjectStore(store.db, memos, tasks);
 const habits = new HabitStore(store.db);
 hub.setTasks(tasks);
 const memoAgents = config.memoSpool ? agentUids(config.memoAgents, readFileSync("/etc/passwd", "utf8")) : new Map<number, string>();
-const spool = new MemoSpool(memos, config.memoSpool || "/nonexistent", memoAgents, tasks, () => hub.changed(), habits);
+const cronReports = new CronReportStore(store.db);
+const spool = new MemoSpool(memos, config.memoSpool || "/nonexistent", memoAgents, tasks, () => hub.changed(), habits, cronReports);
 if (config.memoSpool) {
   spool.start();
   console.log(`メモの受け渡し: ${config.memoSpool}（${[...memoAgents.values()].join(", ") || "使えるユーザーなし"}）`);
@@ -63,7 +65,7 @@ const taskSync = new TaskSync(tasks, config.githubToken ? new GitHub(config.gith
   closeByPr: config.taskCloseByPr,
 });
 taskSync.start(() => hub.changed());
-const app = createApp(config, hub, store, webRoot, { shares, rootd, agentRun: (op, args, author) => spool.run(op, args, author), memos, tasks, habits, webPush, taskSync, projects, feed, deployHeld: () => findHeldDeploy() });
+const app = createApp(config, hub, store, webRoot, { shares, rootd, agentRun: (op, args, author) => spool.run(op, args, author), memos, tasks, habits, cronReports, webPush, taskSync, projects, feed, deployHeld: () => findHeldDeploy() });
 
 export default {
   hostname: config.host,

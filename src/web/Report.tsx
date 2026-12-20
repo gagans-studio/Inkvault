@@ -10,7 +10,7 @@ import { isNewLook } from "./theme";
 /** 1枚を見せる時間。上のバーがこの時間で 100% になったら次へ。中身が多いタスクの枚は長め */
 const slideMs = (s: ReportSlide) => (isHands(s) ? 12000 : 5000);
 /** 中身を押して使う枚。左右の押す場所は置かない（下の ‹ › でも動ける）。自動で進むのは、触っていない間だけ */
-const isHands = (s: ReportSlide | undefined) => s?.kind === "tasks" || s?.kind === "mine" || s?.kind === "memos" || s?.kind === "habits";
+const isHands = (s: ReportSlide | undefined) => s?.kind === "tasks" || s?.kind === "mine" || s?.kind === "memos" || s?.kind === "habits" || s?.kind === "watch";
 const BG = ["#FCEE0A", "#FF8A3D", "#8FB8FF", "#F3F1EC"];
 /** 新版: 白×青の淡い地（文字は濃紺のまま読める） */
 const BG_NEW = ["#DCE7FF", "#FFFFFF", "#C7D8FF", "#EEF3FB"];
@@ -49,13 +49,13 @@ const md = (d: string | null) => (d ? `${Number(d.slice(5, 7))}/${Number(d.slice
 /** タスクの1行（押すとタスクを開く） */
 function TaskRow({ t, k, done, sub }: { t: TaskSummaryItem; k: number; done?: boolean; sub?: string }) {
   return (
-    <a href={t.url} {...(t.url.startsWith("#") ? {} : { target: "_blank", rel: "noopener noreferrer" })} className="gh-rise flex items-center gap-2.5 py-1.5 text-on no-underline" style={delay(k)}>
+    <a href={t.url} {...(t.url.startsWith("#") ? {} : { target: "_blank", rel: "noopener noreferrer" })} className="gh-rise flex min-w-0 items-center gap-2.5 py-1.5 text-on no-underline" style={delay(k)}>
       <span className={`flex size-7 flex-none items-center justify-center rounded-lg ${done ? "bg-[#17171a] text-white" : "bg-on/10"}`}>
         <Icon name={done ? "taskDone" : "calendar"} size={15} />
       </span>
       <span className="min-w-0 flex-1">
         <span className="block truncate text-[14px] font-bold">{t.title}</span>
-        <span className="block text-[11.5px] opacity-70">{sub ?? `${t.id} · ${t.state}`}</span>
+        <span className="block truncate text-[11.5px] opacity-70">{sub ?? `${t.id} · ${t.state}`}</span>
       </span>
       {t.due && <span className={`flex-none rounded-pill px-2 py-0.5 text-[11px] font-bold tabular-nums ${t.overdue ? "bg-[#17171a] text-[#FFB27A]" : "bg-on/10"}`}>{t.overdue ? "期限切れ " : ""}{md(t.due)}</span>}
     </a>
@@ -64,7 +64,7 @@ function TaskRow({ t, k, done, sub }: { t: TaskSummaryItem; k: number; done?: bo
 
 function Group({ title, items, k0, empty }: { title: string; items: TaskSummaryItem[]; k0: number; empty: string }) {
   return (
-    <div className="flex flex-col">
+    <div className="flex min-w-0 flex-col">
       <div className="gh-rise flex items-baseline gap-2 text-[13px] font-bold opacity-80" style={delay(k0)}>
         {title}<span className="text-[22px] tabular-nums">{items.length}</span>
       </div>
@@ -86,7 +86,7 @@ function Slide({ s, snap }: { s: ReportSlide; snap: Snapshot | null }) {
           {s.error && <div className="rounded-xl bg-on/10 p-3 text-[13px]">タスクを読めなかった: {s.error}</div>}
           {!s.error && (
             <>
-              <div className="grid gap-4 md:grid-cols-2 md:gap-x-8 lg:grid-cols-3">
+              <div className="grid gap-4 md:grid-cols-2 md:gap-x-8 lg:grid-cols-3 [&>*]:min-w-0">
                 <Group title="今日まで" items={s.today} k0={1} empty="今日が期限のものは無い" />
                 <Group title="今週" items={s.week} k0={4} empty="今週が期限のものは無い" />
                 {s.doing.length > 0 && <Group title="進行中（期限なし）" items={s.doing} k0={7} empty="" />}
@@ -103,7 +103,7 @@ function Slide({ s, snap }: { s: ReportSlide; snap: Snapshot | null }) {
             自分のタスク<span className="tabular-nums">{s.items.length}</span>
           </div>
           {s.items.length === 0 && <div className="gh-rise text-base" style={delay(1)}>いまは何もありません</div>}
-          <div className="flex flex-col md:grid md:grid-cols-2 md:gap-x-8 lg:grid-cols-3">
+          <div className="flex flex-col md:grid md:grid-cols-2 md:gap-x-8 lg:grid-cols-3 [&>*]:min-w-0">
             {s.items.map((t, k) => <TaskRow key={t.id} t={t} k={Math.min(k, 8) + 1} sub={[t.id, t.project, t.idleDays ? `${t.idleDays}日動きなし` : null].filter(Boolean).join(" · ")} />)}
           </div>
         </div>
@@ -113,11 +113,11 @@ function Slide({ s, snap }: { s: ReportSlide; snap: Snapshot | null }) {
         <div className="mt-3 flex flex-col gap-3">
           <Badge name="memo" />
           <div className="gh-rise mt-2 text-[26px] font-bold leading-tight md:text-[34px]" style={delay(0)}>最近のメモ</div>
-          <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
+          <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3 [&>*]:min-w-0">
           {s.items.map((m, k) => (
-            <a key={m.id} href={`#/memo/${m.id}`} className="gh-rise flex flex-col gap-0.5 rounded-2xl bg-on/10 px-3.5 py-2.5 text-on no-underline" style={delay(k + 1)}>
-              <span className="truncate text-[14.5px] font-bold">{m.title}</span>
-              <span className="truncate text-[12px] opacity-70">{[m.project, ago(m.at)].filter(Boolean).join(" · ")}{m.excerpt ? ` · ${m.excerpt}` : ""}</span>
+            <a key={m.id} href={`#/memo/${m.id}`} className="gh-rise flex min-w-0 flex-col gap-0.5 rounded-2xl bg-on/10 px-3.5 py-2.5 text-on no-underline" style={delay(k + 1)}>
+              <span className="line-clamp-2 break-words text-[14.5px] font-bold">{m.title}</span>
+              <span className="line-clamp-2 break-words text-[12px] opacity-70">{[m.project, ago(m.at)].filter(Boolean).join(" · ")}{m.excerpt ? ` · ${m.excerpt}` : ""}</span>
             </a>
           ))}
           </div>
@@ -128,8 +128,8 @@ function Slide({ s, snap }: { s: ReportSlide; snap: Snapshot | null }) {
       return (
         <div className="mt-3 flex flex-col gap-3">
           <Badge name="habit" />
-          <div className="gh-rise mt-2 text-[26px] font-bold leading-tight md:text-[34px]" style={delay(0)}>今日のルーティーン</div>
-          <div className="flex flex-col gap-3 md:grid md:grid-cols-2 md:gap-x-6">
+          <div className="gh-rise mt-2 text-[26px] font-bold leading-tight md:text-[34px]" style={delay(0)}>今日の習慣</div>
+          <div className="flex flex-col gap-3 md:grid md:grid-cols-2 md:gap-x-6 [&>*]:min-w-0">
           {habits.map((h, k) => (
             <div key={h.id} className="gh-rise" style={delay(k + 1)}>
               <HabitRow h={h} light onChange={(next) => setHabits((x) => x.map((y) => (y.id === next.id ? next : y)))} />
@@ -139,18 +139,37 @@ function Slide({ s, snap }: { s: ReportSlide; snap: Snapshot | null }) {
           <a href="#/habits" className="gh-rise text-center text-[13px] font-bold text-on" style={delay(habits.length + 1)}>草グラフを見る ›</a>
         </div>
       );
+    case "watch":
+      return (
+        <div className="mt-3 flex flex-col gap-3">
+          <Badge name="insights" />
+          <div className="gh-rise mt-2 flex items-baseline gap-2.5 text-[26px] font-bold leading-tight md:text-[34px]" style={delay(0)}>
+            未読の定期報告<span className="tabular-nums">{s.unread}</span>
+          </div>
+          {s.alerts > 0 && <div className="gh-rise text-[13px] font-bold" style={delay(1)}>うち要確認・失敗 {s.alerts} 件</div>}
+          <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3 [&>*]:min-w-0">
+            {s.items.map((r, k) => (
+              <a key={r.id} href={`#/watch/${r.id}`} className="gh-rise flex min-w-0 flex-col gap-0.5 rounded-2xl bg-on/10 px-3.5 py-2.5 text-on no-underline" style={delay(k + 2)}>
+                <span className="truncate text-[12px] opacity-70">{r.job}{r.status === "fail" ? " · 失敗" : r.status === "warn" ? " · 要確認" : ""} · {ago(r.runAt)}</span>
+                <span className="line-clamp-2 break-words text-[14.5px] font-bold">{r.title}</span>
+              </a>
+            ))}
+          </div>
+          <a href="#/watch" className="gh-rise text-center text-[13px] font-bold text-on" style={delay(s.items.length + 2)}>定期報告をすべて見る ›</a>
+        </div>
+      );
     case "waiting":
       return (
         <div className="mt-3 flex flex-col gap-3.5">
           <Badge name="hourglass" />
           <div className="gh-rise mb-1.5 mt-2 text-[26px] font-bold leading-tight md:text-[34px]" style={delay(0)}>{ownerName()}の<br />Inbox</div>
           {s.items.length === 0 && <div className="gh-rise text-base" style={delay(1)}>いまは何もありません</div>}
-          <div className="flex flex-col gap-3.5 md:grid md:grid-cols-2 lg:grid-cols-3">
+          <div className="flex flex-col gap-3.5 md:grid md:grid-cols-2 lg:grid-cols-3 [&>*]:min-w-0">
           {s.items.map((i, k) => (
-            <a key={i.key} href={`#/card/${encodeURIComponent(i.key)}`} className="gh-rise flex items-center gap-3 rounded-2xl bg-[#17171a] p-4 text-white shadow-[0_6px_18px_rgba(0,0,0,0.18)]" style={delay(k + 1)}>
-              <span className="flex flex-1 flex-col gap-1.5">
-                <span className="text-xs text-[#FFB27A]">{i.agent} · {i.label}</span>
-                <span className="text-base font-bold">{i.title}</span>
+            <a key={i.key} href={`#/card/${encodeURIComponent(i.key)}`} className="gh-rise flex min-w-0 items-center gap-3 rounded-2xl bg-[#17171a] p-4 text-white shadow-[0_6px_18px_rgba(0,0,0,0.18)]" style={delay(k + 1)}>
+              <span className="flex min-w-0 flex-1 flex-col gap-1.5">
+                <span className="truncate text-xs text-[#FFB27A]">{i.agent} · {i.label}</span>
+                <span className="line-clamp-3 break-words text-base font-bold">{i.title}</span>
               </span>
               <Icon name="send" size={18} />
             </a>
@@ -162,7 +181,7 @@ function Slide({ s, snap }: { s: ReportSlide; snap: Snapshot | null }) {
 }
 
 function slideTitle(s: ReportSlide): string {
-  return { memos: "最近のメモ", habits: "今日のルーティーン", waiting: "Inbox", tasks: "今日と今週のタスク", mine: "自分のタスク" }[s.kind];
+  return { memos: "最近のメモ", habits: "今日の習慣", waiting: "Inbox", watch: "未読の定期報告", tasks: "今日と今週のタスク", mine: "自分のタスク" }[s.kind];
 }
 
 export function Report({ snap }: { snap: Snapshot | null }) {
@@ -170,6 +189,23 @@ export function Report({ snap }: { snap: Snapshot | null }) {
   const [error, setError] = useState<string | null>(null);
   const [i, setI] = useState(0);
   const [paused, setPaused] = useState(false);
+  // 自動送りは既定でオフ（読み切る前に次へ進まない）。入れると端末に覚える
+  const [auto, setAuto] = useState(() => {
+    try {
+      return localStorage.getItem("gh-report-auto") === "1";
+    } catch {
+      return false;
+    }
+  });
+  const toggleAuto = () =>
+    setAuto((v) => {
+      try {
+        localStorage.setItem("gh-report-auto", v ? "0" : "1");
+      } catch {
+        /* 覚えられないだけ */
+      }
+      return !v;
+    });
   // 中身を押して使う枚: 触るたびにバーを最初からにし、入力欄を開いている間は止める
   const [touches, setTouches] = useState(0);
   const [editing, setEditing] = useState(false);
@@ -236,7 +272,8 @@ export function Report({ snap }: { snap: Snapshot | null }) {
         {Array.from({ length: n }, (_, k) => (
           <div key={k} className="h-[3px] flex-1 overflow-hidden rounded bg-on/20">
             {k < i && <div className="h-full w-full bg-on" />}
-            {k === i && report && (
+            {k === i && report && !auto && <div className="h-full w-full bg-on" />}
+            {k === i && report && auto && (
               // 見ている枚のバーは左から伸び、100% になったら次へ（押さえている間・注釈を書いている間は止まる）
               <div
                 key={`fill${i}-${touches}`}
@@ -252,7 +289,8 @@ export function Report({ snap }: { snap: Snapshot | null }) {
         <div className="flex size-8 items-center justify-center rounded-full bg-[#17171a] text-white"><Icon name="insights" size={17} /></div>
         <div className="text-[13px] font-bold">レポート</div>
         {report && <div className="text-xs opacity-70">{new Date(report.at).toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}</div>}
-        <a href="#/" aria-label="閉じる" className="ml-auto flex size-11 items-center justify-center"><Icon name="close" /></a>
+        <button onClick={toggleAuto} aria-pressed={auto} className={`ml-auto rounded-pill border px-3 py-1 text-[12px] font-bold ${auto ? "border-transparent bg-[#17171a] text-white" : "border-on/30"}`}>自動送り {auto ? "オン" : "オフ"}</button>
+        <a href="#/" aria-label="閉じる" className="flex size-11 items-center justify-center"><Icon name="close" /></a>
       </div>
 
       <div className="flex min-h-0 flex-1">
@@ -279,7 +317,7 @@ export function Report({ snap }: { snap: Snapshot | null }) {
         onKeyDownCapture={touched}
         onFocusCapture={(e) => setEditing(/^(INPUT|TEXTAREA|SELECT)$/.test((e.target as HTMLElement).tagName) || (e.target as HTMLElement).isContentEditable)}
         onBlurCapture={() => setEditing(false)}
-        data-noswipe="1" className={`gh-nocallout relative min-w-0 flex-1 select-none px-6 pt-2 md:px-8 ${isHands(report?.slides[i]) && !hold.held ? "overflow-y-auto" : "overflow-hidden"}`}>
+        data-noswipe="1" className={`gh-nocallout relative min-w-0 flex-1 select-none px-6 pt-2 md:px-8 [overflow-wrap:anywhere] overflow-x-hidden ${isHands(report?.slides[i]) && !hold.held ? "overflow-y-auto" : "overflow-y-hidden"}`}>
         {error && <div className="rounded-xl bg-on/10 p-3 text-sm">{error}</div>}
         {!report && !error && <Skeleton />}
         {report && (

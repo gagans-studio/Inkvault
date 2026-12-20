@@ -74,7 +74,14 @@ export const TOOLS: Tool[] = [
     inputSchema: obj({ id: num("メモの id"), title: str("題"), body: str("本文"), project: str("プロジェクト"), tags: { type: "array", items: { type: "string" } }, baseUpdatedAt: num("読んだときの updatedAt") }, ["id"]),
   },
   { name: "memo_append", op: "append", description: "メモの本文の最後に足す", inputSchema: obj({ id: num("メモの id"), text: str("足す文") }, ["id", "text"]) },
-  { name: "habit_list", op: "habit.list", description: "ルーティーンの一覧（読むだけ。チェックはオーナーが画面で付ける）", inputSchema: obj({}) },
+  {
+    name: "report_add",
+    op: "report.add",
+    description: "定期報告（cron などの見回りの結果）を投稿する。オーナーが画面で1枚ずつ読んで既読にする。job は同じ名前なら1つの流れになる。status は ok（異常なし）・warn（要確認）・fail（失敗）・silent（報告なし。動いた記録だけで未読に数えない）",
+    inputSchema: obj({ job: str("ジョブの名前（例: 朝の運用レポート）"), title: str("1行の題（省くと本文の最初の行）"), body: str("本文（Markdown）"), status: { type: "string", enum: ["ok", "warn", "fail", "silent"] }, runAt: str("動いた時刻（ISO 8601。省くと今）") }, ["job"]),
+  },
+  { name: "report_list", op: "report.list", description: "定期報告の一覧（新しい順。unread=true で未読だけ）", inputSchema: obj({ job: str("ジョブの名前"), unread: { type: "boolean" }, limit: num("件数（既定 20）") }) },
+  { name: "habit_list", op: "habit.list", description: "習慣の一覧（読むだけ。チェックはオーナーが画面で付ける）", inputSchema: obj({}) },
 ];
 
 type Rpc = { jsonrpc?: string; id?: string | number | null; method?: string; params?: Record<string, unknown> };

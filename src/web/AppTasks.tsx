@@ -257,7 +257,7 @@ export function TasksScreen({ snap, id }: { snap: Snapshot | null; id: number | 
             <div className="hidden flex-1 items-center justify-center text-sm text-mute lg:flex">タスクを選ぶと、ここに中身が出ます</div>
           )}
         </div>
-        <div className={id ? "hidden lg:block" : ""}><Nav current="#/pj" /></div>
+        <div className={id ? "hidden lg:block" : ""}><Nav current="#/todos" /></div>
       </div>
     </div>
   );

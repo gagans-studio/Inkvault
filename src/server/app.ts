@@ -15,6 +15,7 @@ import { rootRoutes } from "./routes/root";
 import { memosRoutes } from "./routes/memos";
 import { projectsRoutes } from "./routes/projects";
 import { habitsRoutes } from "./routes/habits";
+import { watchRoutes } from "./routes/watch";
 import { pushRoutes } from "./routes/push";
 import { agentGuard, agentRoutes } from "./routes/agent";
 import { mcpRoutes } from "./routes/mcp";
@@ -53,6 +54,7 @@ export function createApp(cfg: Config, hub: Hub, store: Store, webRoot: string, 
   memosRoutes(ctx);
   projectsRoutes(ctx);
   habitsRoutes(ctx);
+  watchRoutes(ctx);
   pushRoutes(ctx);
   agentRoutes(ctx);
   mcpRoutes(ctx);

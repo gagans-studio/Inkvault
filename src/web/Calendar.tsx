@@ -316,7 +316,7 @@ export function Calendar({ snap }: { snap?: Snapshot | null }) {
   const props = { anchor, today, sel, byDay, who, onSel: setSel, onRange, onTitle: setTitleDay, api };
 
   return (
-    <Page title="タスクカレンダー" current="#/pj" right={<IconButton name="list" label="タスク一覧" href="#/todos" />}>
+    <Page title="タスクカレンダー" current="#/todos" right={<IconButton name="list" label="タスク一覧" href="#/todos" />}>
       <div className="mx-auto grid w-full max-w-[1280px] grid-cols-1 gap-x-6 gap-y-4 px-4 pb-10 pt-2 md:px-6 lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start">
         {error && <div className="rounded-lg bg-orange-soft px-3 py-2 text-xs text-orange-ink lg:col-span-2" role="alert">{error}</div>}
 

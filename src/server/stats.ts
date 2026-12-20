@@ -1,4 +1,4 @@
-// 統計: 期間（今週・今月・30日）のタスクの達成・期限の守り具合・積み上がり、ルーティーン、メモ、よく使ったタグ。
+// 統計: 期間（今週・今月・30日）のタスクの達成・期限の守り具合・積み上がり、習慣、メモ、よく使ったタグ。
 // 新しく記録するものはなく、tasks・habit_checks・memos・タグを日ごとに数えるだけ。
 // 「不要」で閉じたタスク（done_reason = unneeded）は、作った数にも完了にも数えない（見回りが拾って捨てたものが混ざらないように）
 import type { Database } from "bun:sqlite";
@@ -62,7 +62,7 @@ export class StatsStore {
     }
     const overdue = tasks.filter((t) => t.status !== "done" && t.due && t.due < today).length;
 
-    // ルーティーン（やめたものの記録も数える。割合は今あるルーティーンの数で割る）
+    // 習慣（やめたものの記録も数える。割合は今ある習慣の数で割る）
     for (const r of this.db.query("SELECT day, COUNT(*) AS n FROM habit_checks WHERE day >= ? AND day <= ? GROUP BY day").all(from, to) as { day: string; n: number }[]) {
       const i = at.get(r.day);
       if (i !== undefined) days[i].habits = r.n;

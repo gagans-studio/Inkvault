@@ -17,7 +17,7 @@ describe("統計", () => {
     expect(rangeOf("30d", "2026-11-27")).toEqual({ from: "2026-10-29", to: "2026-11-27" });
   });
 
-  test("日ごとに、作った・期限内・遅れ・期限なしの完了・ルーティーン・メモを数える。不要は数えない", () => {
+  test("日ごとに、作った・期限内・遅れ・期限なしの完了・習慣・メモを数える。不要は数えない", () => {
     const db = new Database(":memory:");
     const tasks = new TaskStore(db);
     const memos = new MemoStore(db);

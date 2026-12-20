@@ -7,6 +7,7 @@ import { fetchTask } from "./task-db";
 import { openTaskMenu } from "./taskmenu";
 import { CopyRef, useLongPress } from "./touch";
 import { Avatar, profileOf } from "./ui";
+import { Author } from "./author";
 import { localDay, tzOffsetMs } from "../shared/time";
 import { staleDays, type StaleRule, type StaleStatus } from "../shared/stale";
 
@@ -95,6 +96,7 @@ export function TaskRow({ t, selected, href, onToggle, snap, expand, onChanged, 
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className={`text-[13.5px] leading-snug ${t.status === "done" ? "text-mute line-through" : "font-medium"}`}>{t.title}</span>
         <span className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-mute">
+          <Author a={t.createdBy} size={16} />
           {t.ref && <CopyRef text={t.ref} className="font-mono text-[10.5px]" />}
           {t.status === "inbox" && <span className="font-semibold text-orange-ink">Inbox</span>}
           {t.doneReason === "unneeded" && <span>不要</span>}

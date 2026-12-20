@@ -12,6 +12,7 @@ import { Glyph } from "./sheet";
 import { MemoLink } from "./pjmenus";
 import { localMemoList, memoList, SyncBadge, useMemoSyncStatus } from "./memo-db";
 import { CopyRef } from "./touch";
+import { Author } from "./author";
 
 /** #/memos?project=..&tag=..&archived=1 の絞り込み */
 export function hashQuery(): URLSearchParams {
@@ -48,7 +49,7 @@ function MemoNode({ m, kids, onChanged, depth = 0 }: { m: MemoSummary; kids: Map
           <span className="flex items-baseline gap-3">
             <span className="min-w-0 flex-1 truncate text-[13.5px] font-semibold">{m.secret && <><SecretBadges size={13} /> </>}{m.title}</span>
             {memoRef(m.id) && <CopyRef text={memoRef(m.id)!} className="flex-none font-mono text-[10.5px] text-mute" />}
-            <span className="flex-none text-[11px] tabular-nums text-mute">{ago(m.updatedAt)}</span>
+            <span className="flex flex-none items-center gap-1.5 text-[11px] tabular-nums text-mute">{m.author && <Author a={m.author} size={16} />}{ago(m.updatedAt)}</span>
           </span>
           {m.excerpt && m.excerpt !== m.title && <span className="line-clamp-2 text-[12px] leading-relaxed text-mute">{m.excerpt}</span>}
           {(m.project || m.tags.length > 0) && (
@@ -283,7 +284,7 @@ export function MemoListPage() {
             </div>
           </main>
         </div>
-        <Nav current="#/pj" />
+        <Nav current="#/memos" />
       </div>
     </div>
   );

@@ -57,7 +57,7 @@ export function Welcome() {
 
       {step === 0 && (
         <div className="flex flex-col gap-3">
-          <p className="m-0 text-[14px] leading-relaxed text-ink-2">{t("タスク・メモ・ルーティーンを、AI エージェントといっしょに使います。最初に少しだけ確かめます。あとからすべて設定で変えられます。")}</p>
+          <p className="m-0 text-[14px] leading-relaxed text-ink-2">{t("タスク・メモ・習慣を、AI エージェントといっしょに使います。最初に少しだけ確かめます。あとからすべて設定で変えられます。")}</p>
           <label className="flex flex-col gap-1.5 text-[13px] text-mute">
             {t("あなたの呼び名")}
             <input autoFocus value={name} maxLength={40} onChange={(e) => setName(e.target.value)} className="h-12 rounded-xl border border-line-2 bg-panel px-3.5 text-[16px] text-ink outline-none focus:border-ink" />
