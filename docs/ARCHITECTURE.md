@@ -160,7 +160,7 @@ curl -sS -X POST "$INKVAULT_URL/api/agent/task.upsert" -H "Authorization: Bearer
 
 ### MCP
 
-MCP に対応したエージェント（Claude・Hermes など）には、同じ窓口を **MCP サーバー**（`POST /mcp`、Streamable HTTP の状態を持たない版）として出している。メモ・タスク・ルーティーンの読み書きが「ツール」（`task_add`・`task_list`・`memo_create` など 12 個）になる。トークンと書き手の記録は HTTP の窓口と同じ（失敗の数も共有）。
+MCP に対応したエージェント（Claude・Hermes など）には、同じ窓口を **MCP サーバー**（`POST /mcp`、Streamable HTTP の状態を持たない版）として出している。メモ・タスク・習慣・定期報告の読み書きが「ツール」（`task_add`・`task_list`・`memo_create` など 14 個）になる。トークンと書き手の記録は HTTP の窓口と同じ（失敗の数も共有）。
 
 ```json
 { "mcpServers": { "inkvault": { "type": "http", "url": "https://<machine>.<tailnet>.ts.net:8443/mcp", "headers": { "Authorization": "Bearer <トークン>", "X-Inkvault-As": "acct" } } } }

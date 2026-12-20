@@ -1,4 +1,5 @@
 // タスクの詳細（本文・つながり・記録）
+import { Author } from "./author";
 import { Glyph, IconButton } from "./sheet";
 import { ing } from "./dots";
 import type { EditorView } from "@codemirror/view";
@@ -7,13 +8,12 @@ import type { AppTask, AppTaskEvent, AppTaskLinks, AppTaskList, AppTaskStatus, M
 import { AliasIcon, FolderIcon, json } from "./memo-light";
 import { AliasField, BodyEditor, MdInsertButton, ProjectField, TagField } from "./memo-fields";
 import { insertMarkdown } from "./live-preview";
-import { Icon, ago, profileOf } from "./ui";
+import { Icon, ago } from "./ui";
 import { STATUS_LABEL, SOURCE_LABEL, STATUS_DOT, OPEN, UNDONE_LABEL, taskDot, dueLabel, DUE_CLS, TaskRow } from "./TaskRow";
 import { AddField } from "./AddField";
 import { createTask, fetchTask, patchTask } from "./task-db";
 import { CopyRef } from "./touch";
 import { Skeleton } from "./loading";
-import { ownerName } from "./identity";
 
 type LinkKind = "parent" | "blocks" | "blocked_by" | "related";
 
@@ -337,14 +337,6 @@ export function TaskDetail({ id, snap, onChanged, onBack }: { id: number; snap: 
     }
   };
 
-  const who = (a: string) => {
-    if (a === "app") return ownerName();
-    if (a.startsWith("imported:")) return a.slice("imported:".length);
-    if (a === "github") return "GitHub";
-    if (a === "kanban") return "カンバン";
-    const id2 = a.startsWith("hermes/") ? a.slice("hermes/".length) : a;
-    return snap ? profileOf(snap.agents, id2).name : id2;
-  };
   const d = task ? dueLabel(task.due) : null;
   // 前のツールから移したものは出どころを出さない
   const src = task ? (task.source === "imported" ? "" : (SOURCE_LABEL[task.source] ?? task.source)) : "";
@@ -356,7 +348,7 @@ export function TaskDetail({ id, snap, onChanged, onBack }: { id: number; snap: 
         <button onClick={onBack} aria-label="一覧へ" className="flex size-11 flex-none items-center justify-center text-ink-2 lg:hidden">
           <svg width={20} height={20} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>
         </button>
-        <span className="min-w-0 flex-1 truncate px-2 text-[12.5px] text-mute"><span className="font-mono">{task?.ref ? <CopyRef text={task.ref} /> : `#${id}`}</span>{src ? ` · ${src}` : ""}{task ? ` · 登録 ${ago(task.createdAt)}（${who(task.createdBy)}）` : ""}</span>
+        <span className="min-w-0 flex-1 truncate px-2 text-[12.5px] text-mute"><span className="font-mono">{task?.ref ? <CopyRef text={task.ref} /> : `#${id}`}</span>{src ? ` · ${src}` : ""}{task && <> · 登録 {ago(task.createdAt)} <Author a={task.createdBy} size={16} name className="max-w-[10rem]" /></>}</span>
         <span className={`flex-none px-2 text-[11.5px] ${saving === "error" ? "text-orange-ink" : "text-mute"}`} role="status" aria-live="polite">
           {saving === "saving" ? ing("保存中…") : saving === "saved" ? "保存済み" : saving === "dirty" ? "編集中" : ""}
         </span>
@@ -498,7 +490,7 @@ export function TaskDetail({ id, snap, onChanged, onBack }: { id: number; snap: 
                     <li key={e.id} className="flex gap-2 text-[12.5px]">
                       <span className="w-20 flex-none tabular-nums text-mute">{new Date(e.at).toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}</span>
                       <span className="min-w-0 flex-1 text-ink-2">
-                        <span className="font-semibold text-ink">{who(e.author)}</span> {KIND_LABEL[e.kind]}
+                        <Author a={e.author} size={16} name className="font-semibold text-ink" /> {KIND_LABEL[e.kind]}
                         {e.text && <span className="whitespace-pre-wrap text-ink-2"> — {e.text}</span>}
                       </span>
                     </li>

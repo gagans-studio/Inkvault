@@ -32,6 +32,7 @@ const MemoPage = lazy(() => import("./MemoPage").then((m) => ({ default: m.MemoP
 const PjShell = lazy(() => import("./Projects").then((m) => ({ default: m.PjShell })));
 const PjSettings = lazy(() => import("./Projects").then((m) => ({ default: m.PjSettings })));
 const Calendar = lazy(() => import("./Calendar").then((m) => ({ default: m.Calendar })));
+const Watch = lazy(() => import("./Watch").then((m) => ({ default: m.Watch })));
 const Habits = lazy(() => import("./Habits").then((m) => ({ default: m.Habits })));
 const ProjectPage = lazy(() => import("./Projects").then((m) => ({ default: m.ProjectPage })));
 const loading = <AmoebaLoader />;
@@ -109,6 +110,8 @@ function Routes() {
 function Page({ hash, snap, online }: { hash: string; snap: Snapshot | null; online: boolean }) {
   if (hash.startsWith("#/card/")) return <CardView snap={snap} cardKey={decodeURIComponent(hash.slice("#/card/".length))} />;
   if (hash === "#/report") return <Report snap={snap} />;
+  const watch = hash.match(/^#\/watch(?:\/(\d+))?$/);
+  if (watch) return <Suspense fallback={loading}><Watch id={watch[1] ? Number(watch[1]) : null} /></Suspense>;
   const share = hash.match(/^#\/share\/([0-9a-f]{24}|error)/);
   if (share) return <Share id={share[1]} />;
   if (hash.startsWith("#/search")) return <Search snap={snap} />;

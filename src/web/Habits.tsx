@@ -1,5 +1,5 @@
-// 統計（下のメニューの「統計」。前のルーティーンの画面）: 上に期間の数字と1枚のグラフ、下にルーティーン・この半年の草・よく使ったタグ。
-// ルーティーンのチェックはここと、レポートからできる。
+// 統計（下のメニューの「統計」。前の習慣の画面）: 上に期間の数字と1枚のグラフ、下に習慣・この半年の草・よく使ったタグ。
+// 習慣のチェックはここと、レポートからできる。
 import { type PointerEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import type { Habit, HabitOverview, StatsRange, StatsReport } from "../shared/types";
 import { StatsChart, cumulative } from "./stats-chart";
@@ -8,7 +8,7 @@ import { json } from "./memo-light";
 import { postOrQueue } from "./offline-queue";
 import { Page } from "./ui";
 
-/** チェックを付ける・外す。結果のルーティーンが返る */
+/** チェックを付ける・外す。結果の習慣が返る */
 export async function checkHabit(h: Habit, done: boolean): Promise<Habit> {
   const now = new Date();
   const day = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
@@ -29,7 +29,7 @@ const readOverview = (): HabitOverview | null => {
 
 const LEVEL = ["bg-chip", "bg-ring-lime/30", "bg-ring-lime/55", "bg-ring-lime/80", "bg-ring-lime"];
 
-/** その日のチェックの数を、ルーティーンの数に対する割合で5段階に */
+/** その日のチェックの数を、習慣の数に対する割合で5段階に */
 function levelOf(count: number, habits: number) {
   if (count <= 0) return 0;
   return Math.min(4, Math.max(1, Math.ceil((count / Math.max(1, habits)) * 4)));
@@ -86,7 +86,7 @@ function Card({ title, right, label, children, className = "" }: { title: string
   );
 }
 
-/** 統計のルーティーンの1行: 四角のチェック・名前・直近7日のマス・連続日数 */
+/** 統計の習慣の1行: 四角のチェック・名前・直近7日のマス・連続日数 */
 function StatHabitRow({ h, onChange }: { h: Habit; onChange: (next: Habit) => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
@@ -331,7 +331,7 @@ export function Habits() {
 
   const done = ov?.habits.filter((h) => h.doneToday).length ?? 0;
   return (
-    <Page title="統計" current="#/habits" right={<RangeTabs range={range} onChange={setRange} />}>
+    <Page title="習慣" current="#/habits" right={<RangeTabs range={range} onChange={setRange} />}>
       <div className="mx-auto flex max-w-[1120px] flex-col gap-3 px-4 pb-8 pt-2">
         {error && <div className="rounded-lg bg-orange-soft px-3 py-2 text-xs text-orange-ink" role="alert">{error}</div>}
         {!ov && !error && <Skeleton />}
@@ -339,7 +339,7 @@ export function Habits() {
         {ov && (
           <div className="grid min-w-0 grid-cols-1 gap-3 lg:grid-cols-2">
             <Card
-              title="ルーティーン"
+              title="習慣"
               right={
                 <>
                   <span className="font-mono tabular-nums">今日 {done}/{ov.habits.length}</span>
@@ -368,12 +368,12 @@ export function Habits() {
               </div>
               <label className="flex min-h-11 items-center gap-2 border-t border-line px-3.5 text-mute">
                 <span aria-hidden="true" className="text-[15px]">＋</span>
-                <span className="sr-only">ルーティーンを足す</span>
+                <span className="sr-only">習慣を足す</span>
                 <input
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && void add()}
-                  placeholder="ルーティーンを足す（Enter）"
+                  placeholder="習慣を足す（Enter）"
                   className="min-w-0 flex-1 bg-transparent text-[13px] text-ink outline-none placeholder:text-mute"
                 />
               </label>
@@ -441,7 +441,7 @@ function Overview({ r, habits }: { r: StatsReport; habits: Habit[] }) {
         <Kpi label="達成" value={<>{last.done}<small>/{last.scope}</small></>} bar={[[rate ?? 0, "bg-ink"]]} sub={`${rate ?? 0}%・作成 ${sum("created")}`} className="border-r border-b md:border-b-0" />
         <Kpi label="期限内" mark="bg-ring-lime" value={onTimeRate === null ? "—" : <>{onTimeRate}<small>%</small></>} bar={onTimeRate === null ? [] : [[onTimeRate, "bg-ring-lime"], [100 - onTimeRate, "bg-orange"]]} sub={`遅れ ${late}・期限切れ ${r.overdue}`} className="border-b md:border-b-0 md:border-r" />
         <Kpi label="残り" mark="dash" value={<>{remaining}<small className="ml-1.5">{delta > 0 ? `+${delta}` : delta < 0 ? `${delta}` : "±0"}</small></>} sub={`期間の始め ${r.openAtStart}`} className="border-r border-b md:border-b-0" />
-        <Kpi label="ルーティーン" mark="bg-ring-lime/60" value={habitRate === null ? "—" : <>{habitRate}<small>%</small></>} bar={habitRate === null ? [] : [[habitRate, "bg-ring-lime/60"]]} sub={longest ? `最長 ${longest}日連続` : "まだ連続なし"} className="border-b md:border-b-0 md:border-r" />
+        <Kpi label="習慣" mark="bg-ring-lime/60" value={habitRate === null ? "—" : <>{habitRate}<small>%</small></>} bar={habitRate === null ? [] : [[habitRate, "bg-ring-lime/60"]]} sub={longest ? `最長 ${longest}日連続` : "まだ連続なし"} className="border-b md:border-b-0 md:border-r" />
         <Kpi label="メモ" mark="bg-line-2" value={sum("memos")} sub={r.tags[0] ? `多いタグ #${r.tags[0].name}` : "—"} className="col-span-2 md:col-span-1" />
       </div>
       <div className="flex flex-wrap gap-x-3.5 gap-y-1 px-3.5 pt-2.5 text-[11px] text-mute">

@@ -3,6 +3,7 @@ import type { SnoozeKind, Snapshot } from "../shared/types";
 import { reportSnapshotSplit, reportStartup } from "./perf";
 import { flushQueue, postOrQueue, readQueue } from "./offline-queue";
 import { type Progress, upload } from "./upload";
+import { setAuthorAgents } from "./author";
 
 /**
  * 判断したカードは、サーバーの次の知らせを待たずにすぐ畳む（知らせが遅れたり、アプリが裏にいて
@@ -71,6 +72,7 @@ export function useSnapshot(): { snap: Snapshot | null; online: boolean } {
   const [raw, setRaw] = useState<Snapshot | null>(readLastSnapshot);
   const setSnap = (s: Snapshot) => {
     setRaw(s);
+    setAuthorAgents(s.agents);
     saveLastSnapshot(s);
   };
   const [online, setOnline] = useState(false);

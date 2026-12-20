@@ -1,5 +1,5 @@
 // 統計のグラフ: 1枚に、完了の累計（実線）・全体の累計（破線）・目安（点線）、その日の完了の柱（期限内・遅れ・期限なし）、
-// 日付の下にルーティーンの達成とメモの数。日付を押す（なぞる）と、その日の内訳が出る。
+// 日付の下に習慣の達成とメモの数。日付を押す（なぞる）と、その日の内訳が出る。
 import { useEffect, useRef, useState } from "react";
 import type { StatsReport } from "../shared/types";
 
@@ -166,7 +166,7 @@ export function StatsChart({ r }: { r: StatsReport }) {
               <text x={x(ti)} y={T - 5} textAnchor="middle" fontSize={9.5} fill={C.panel}>今日</text>
             </>
           )}
-          {/* 日付・ルーティーン・メモの段 */}
+          {/* 日付・習慣・メモの段 */}
           {r.days.map((d, i) => {
             const fut = i > ti;
             const w = Math.max(2, Math.min(cw * 0.66, 64));
@@ -197,7 +197,7 @@ export function StatsChart({ r }: { r: StatsReport }) {
           <TipRow mark={<i className="size-2 rounded-sm bg-ring-lime" />} label="期限内" v={s.onTime} />
           <TipRow mark={<i className="size-2 rounded-sm bg-orange" />} label="遅れ" v={s.late} />
           <TipRow mark={<i className="size-2 rounded-sm bg-line-2" />} label="期限なし" v={s.noDue} />
-          <TipRow mark={<i className="size-2 rounded-sm bg-ring-lime/60" />} label="ルーティーン" v={`${s.habits}/${r.habitCount}`} />
+          <TipRow mark={<i className="size-2 rounded-sm bg-ring-lime/60" />} label="習慣" v={`${s.habits}/${r.habitCount}`} />
           <TipRow mark={<i className="size-2 rounded-sm bg-line-2" />} label="メモ" v={s.memos} />
         </div>
       )}

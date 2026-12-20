@@ -182,18 +182,19 @@ export const COL = "mx-auto w-full max-w-[520px] md:max-w-none md:px-2 lg:px-4 2
 /** 広い画面（lg 以上）では、下のメニューを左の縦並びにする。その幅だけ中身を右にずらす */
 export const RAIL = "lg:pl-[88px]";
 
-// 下のメニューは3つ（Inbox・プロジェクト・統計）と「メニュー」。ほかの画面は左から出るメニューから開く
+// 下のメニューは4つ（Inbox・タスク・メモ・習慣）と「メニュー」。ほかの画面は左から出るメニューから開く
 const TABS = [
   { href: "#/", label: "Inbox", icon: "chat" },
-  { href: "#/pj", to: "#/todos", label: "プロジェクト", icon: "pj" }, // 開くのはタスク（印・選択中の判定は #/pj のまま）
-  { href: "#/habits", label: "統計", icon: "habit" },
+  { href: "#/todos", label: "タスク", icon: "todo" },
+  { href: "#/memos", label: "メモ", icon: "memo" },
+  { href: "#/habits", label: "習慣", icon: "habit" },
 ] as const;
 
 /** 下のメニューの数字。画面をまたいで1つを共有し、20秒おき（と画面に戻ったとき）に取り直す */
-let badges: NavBadges = { home: 0, system: 0 };
+let badges: NavBadges = { home: 0, system: 0, watch: 0 };
 const badgeListeners = new Set<() => void>();
 let badgeTimer: ReturnType<typeof setInterval> | null = null;
-const loadBadges = () =>
+export const loadBadges = () =>
   fetch("/api/badges")
     .then((r) => (r.ok ? r.json() : null))
     .then((b: NavBadges | null) => {
@@ -216,7 +217,7 @@ function useBadges(): NavBadges {
     () => badges,
   );
 }
-const badgeOf = (b: NavBadges, href: string) => (href === "#/" ? b.home : 0);
+const badgeOf = (b: NavBadges, href: string) => (href === "#/" ? b.home : href === "#/watch" ? b.watch : 0);
 
 function Badge({ n }: { n: number }) {
   if (n <= 0) return null;
@@ -254,9 +255,11 @@ const MENU: { href: string; to?: string; label: string; icon: string; badge?: ke
     match: ["#/search"],
     sub: [{ href: "#/search", label: "検索", match: "#/search" }],
   },
-  { href: "#/pj", to: "#/todos", label: "プロジェクト", icon: "pj", match: ["#/memo", "#/todo", "#/calendar"], sub: [{ href: "#/todos", label: "タスク" }, { href: "#/memos", label: "メモ" }, { href: "#/calendar", label: "タスクカレンダー" }] },
-  { href: "#/habits", label: "統計", icon: "habit" },
-  { href: "#/report", label: "レポート", icon: "insights", match: ["#/watch"], sub: [{ href: "#/report", label: "今日のレポート" }, { href: "#/watch", label: "定期報告" }] },
+  { href: "#/todos", label: "タスク", icon: "todo", match: ["#/todo/", "#/calendar"], sub: [{ href: "#/todos", label: "一覧" }, { href: "#/calendar", label: "タスクカレンダー" }] },
+  { href: "#/memos", label: "メモ", icon: "memo", match: ["#/memo/"] },
+  { href: "#/habits", label: "習慣", icon: "habit" },
+  { href: "#/pj", label: "プロジェクト", icon: "pj" },
+  { href: "#/watch", label: "定期報告", icon: "watch", badge: "watch", match: ["#/report"], sub: [{ href: "#/watch", label: "未読・一覧", badge: "watch" }, { href: "#/report", label: "今日のレポート" }] },
   {
     href: "#/settings",
     label: "設定",
@@ -427,11 +430,11 @@ export function Nav({ current }: { current: string }) {
   return (
     <nav className="flex flex-none justify-around border-t border-line/60 bg-ground pb-[max(env(safe-area-inset-bottom),14px)] pt-3 text-[11px] text-mute lg:fixed lg:inset-y-0 lg:left-0 lg:z-10 lg:w-[88px] lg:flex-col lg:justify-start lg:gap-7 lg:border-r lg:border-t-0 lg:bg-ground lg:pt-[max(env(safe-area-inset-top),28px)]">
       {TABS.map((t) => {
-        const n = badgeOf(b, t.href) + (t.href === "#/" ? b.system : 0); // スマホではメニューのボタンが無いので、設定の数もチャットに足す
+        const n = badgeOf(b, t.href) + (t.href === "#/" ? b.system + b.watch : 0); // スマホではメニューのボタンが無いので、設定と定期報告の数も Inbox に足す
         return (
           <a
             key={t.href}
-            href={"to" in t ? t.to : t.href}
+            href={t.href}
             className={`flex min-w-16 flex-col items-center gap-1 ${current === t.href ? "text-ink" : ""}`}
             aria-current={current === t.href ? "page" : undefined}
             aria-label={n ? `${tr(t.label)}（${n}）` : undefined}

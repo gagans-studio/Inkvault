@@ -18,11 +18,10 @@ import { Skeleton } from "./loading";
 import { memoList, memoSync } from "./memo-db";
 import { CopyRef, toast } from "./touch";
 import { lookupIssue } from "./badges";
-import { claudeName, ownerName } from "./identity";
-import { CLAUDE_AGENT } from "../shared/types";
 import * as vault from "./memo-vault";
 import { SetupSheet, Sheet, UnlockPanel, secretWarning, useUnlocked } from "./SecretMemo";
 import { t } from "./i18n";
+import { Author } from "./author";
 
 /** 広い画面（lg 以上）でメモの左に出す一覧。同じプロジェクトのメモに切り替えられる（「すべて」にも） */
 function MemoSidePane({ current, project }: { current: number | null; project: string | null }) {
@@ -625,7 +624,6 @@ export function MemoPage({ id: initialId }: { id: number | "new" }) {
   };
 
   const KIND: Record<MemoEvent["kind"], string> = { create: "作成", edit: "編集", archive: "アーカイブ", restore: "戻した" };
-  const who = (a: string) => (a === "app" ? ownerName() : a === CLAUDE_AGENT ? claudeName() : a.startsWith("hermes/") ? a.slice("hermes/".length) : a);
   const crumbs = draft?.project?.trim();
   const ref = id === null ? null : memoRef(id);
 
@@ -768,7 +766,7 @@ export function MemoPage({ id: initialId }: { id: number | "new" }) {
               {memo && (
                 <div className="pt-2 text-[11.5px] text-mute">
                   {secret && <><SecretBadges locked={locked} /> · </>}
-                  {ref && <><CopyRef text={ref} className="font-mono" /> · </>}作成 {memoDate(memo.createdAt)} · 更新 {memoDate(memo.updatedAt)}
+                  {ref && <><CopyRef text={ref} className="font-mono" /> · </>}作成 {memoDate(memo.createdAt)} <Author a={memo.author} size={16} name className="max-w-[10rem]" /> · 更新 {memoDate(memo.updatedAt)}
                 </div>
               )}
 
@@ -922,7 +920,7 @@ export function MemoPage({ id: initialId }: { id: number | "new" }) {
                   <details>
                     <summary className="flex cursor-pointer items-center gap-2 text-[13px] text-ink-2">
                       <span className="font-semibold text-ink">{KIND[e.kind]}</span>
-                      <span>{who(e.author)}</span>
+                      <Author a={e.author} size={18} name />
                       <span className="ml-auto text-[11.5px] tabular-nums text-mute">{new Date(e.at).toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}</span>
                     </summary>
                     <div className="pt-2 text-[11.5px] text-mute">{[e.project, ...e.tags.map((t) => `#${t}`)].filter(Boolean).join(" ")}</div>

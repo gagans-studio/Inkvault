@@ -26,6 +26,7 @@ grep -q '^INKVAULT_MEMO_AGENTS=' "$ENVF" || echo "INKVAULT_MEMO_AGENTS=cc=dev,he
 # CLI は自動デプロイが入れる /opt の写しを指す
 ln -sfn /opt/inkvault/deploy/memo-spool/inkvault-memo /usr/local/bin/inkvault-memo
 ln -sfn /opt/inkvault/deploy/memo-spool/inkvault-task /usr/local/bin/inkvault-task
+ln -sfn /opt/inkvault/deploy/memo-spool/inkvault-report /usr/local/bin/inkvault-report
 
 systemctl daemon-reload
 systemctl restart inkvault

@@ -513,11 +513,11 @@ export class MemoStore {
     const limit = Math.min(Math.max(opts.limit ?? 200, 1), 500);
     const rows = this.db
       .query(
-        `SELECT m.id, m.title, m.body, p.name AS project, m.parent_id, m.updated_at, m.archived_at, m.pinned_at, m.header_image, m.secret, m.aliases FROM memos m
+        `SELECT m.id, m.title, m.body, p.name AS project, m.parent_id, m.updated_at, m.archived_at, m.pinned_at, m.header_image, m.secret, m.aliases, m.author FROM memos m
          LEFT JOIN memo_projects p ON p.id = m.project_id
          WHERE ${where.join(" AND ")} ORDER BY m.id = ${exact} DESC, m.pinned_at IS NOT NULL DESC, m.updated_at DESC LIMIT ${limit}`,
       )
-      .all(...args) as { id: number; title: string; body: string; project: string | null; parent_id: number | null; updated_at: number; archived_at: number | null; pinned_at: number | null; header_image: string | null; secret: number; aliases: string | null }[];
+      .all(...args) as { id: number; title: string; body: string; project: string | null; parent_id: number | null; updated_at: number; archived_at: number | null; pinned_at: number | null; header_image: string | null; secret: number; aliases: string | null; author: string }[];
     const tagRows = rows.length
       ? (this.db.query(`SELECT memo_id, tag FROM memo_tags WHERE memo_id IN (${rows.map(() => "?").join(",")}) ORDER BY rowid`).all(...rows.map((r) => r.id)) as {
           memo_id: number;
@@ -536,6 +536,7 @@ export class MemoStore {
       archived: r.archived_at !== null,
       pinned: r.pinned_at !== null,
       headerImage: r.header_image,
+      author: r.author,
       ...(r.secret ? { secret: true } : {}),
     }));
     const projects = this.db

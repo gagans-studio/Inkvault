@@ -10,6 +10,17 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: "4.1",
+    name: "整える",
+    date: null,
+    items: [
+      "誰が記帳したかを、プロフィール画像つきで出す（タスクの一覧・詳細・履歴、メモの一覧・詳細）",
+      "定期報告: cron などの見回りの結果を、1枚ずつ読んで既読にする。未読はバッジに数え、レポートの先頭にも出る。投稿は inkvault-report（MCP は report_add）",
+      "メニューを分けた: タスク・メモ・習慣を別のメニューに。下のタブは Inbox・タスク・メモ・習慣。「ルーティーン」は「習慣」に改名",
+      "レポート: 長い文字で横にはみ出さないように。自動送りは既定でオフ（右上で入れられる）",
+    ],
+  },
+  {
     version: "4.0",
     name: "更なる高みへ",
     date: "2026-12-07",

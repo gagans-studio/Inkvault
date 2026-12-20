@@ -13,7 +13,7 @@ export const EN: Record<string, string> = {
   "手動で登録": "Registered manually",
   チャット: "Chat",
   プロジェクト: "Projects",
-  ルーティーン: "Routines",
+  習慣: "Habits",
   統計: "Stats",
   メニュー: "Menu",
   検索: "Search",

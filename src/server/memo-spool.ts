@@ -7,6 +7,7 @@
 // できるのは 読む・探す・作る・書き換える・追記する まで。アーカイブ（消す）は画面から、オーナーだけ。
 import { chmodSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { CronReportError, type CronReportStore } from "./cron-reports";
 import type { HabitStore } from "./habits";
 import { MemoError, type MemoStore } from "./memos";
 import { TASK_STATUSES, TaskError, type TaskStatus, type TaskStore } from "./tasks";
@@ -47,6 +48,7 @@ export class MemoSpool {
     /** タスクが変わったら（カードを出し直す） */
     private onTasks: () => void = () => {},
     private habits: HabitStore | null = null,
+    private cronReports: CronReportStore | null = null,
   ) {
     this.inDir = join(dir, "in");
     this.outDir = join(dir, "out");
@@ -111,7 +113,7 @@ export class MemoSpool {
       const as = typeof req.as === "string" && AS_RE.test(req.as) ? req.as : null;
       reply = { ok: true, result: this.run(String(req.op ?? ""), req.args ?? {}, as ? `${agent}/${as}` : agent) };
     } catch (e) {
-      reply = { ok: false, error: e instanceof Error ? e.message : String(e), status: e instanceof MemoError || e instanceof TaskError ? e.status : 500 };
+      reply = { ok: false, error: e instanceof Error ? e.message : String(e), status: e instanceof MemoError || e instanceof TaskError || e instanceof CronReportError ? e.status : 500 };
     }
     drop();
     const tmp = join(this.outDir, `${id}.tmp`);
@@ -120,11 +122,35 @@ export class MemoSpool {
     renameSync(tmp, join(this.outDir, `${id}.json`));
   }
 
+  private runReport(op: string, a: Record<string, unknown>, author: string): unknown {
+    const reports = this.cronReports;
+    if (!reports) throw new CronReportError("定期報告は使えない", 404);
+    switch (op) {
+      case "add": {
+        const runAt = typeof a.runAt === "number" ? a.runAt : typeof a.runAt === "string" ? Date.parse(a.runAt) : undefined;
+        return reports.add({ job: a.job, title: a.title, body: a.body, status: a.status, runAt }, author);
+      }
+      case "list":
+        return reports.list({ job: typeof a.job === "string" ? a.job : undefined, unread: a.unread === true, limit: Number(a.limit) || 20 });
+      case "get": {
+        const n = Number(a.id);
+        if (!Number.isSafeInteger(n) || n <= 0) throw new CronReportError("id が要る");
+        return reports.get(n);
+      }
+      case "jobs":
+        return reports.jobs();
+      default:
+        throw new CronReportError(`知らない操作: report.${op}`);
+    }
+  }
+
   run(op: string, a: Record<string, unknown>, author: string): unknown {
     if (op.startsWith("task.")) return this.runTask(op.slice("task.".length), a, author);
-    // ルーティーンは読むだけ（チェックはオーナーが画面で付ける）
+    // 定期報告: 投稿と読み取りだけ（既読にするのはオーナーが画面で）
+    if (op.startsWith("report.")) return this.runReport(op.slice("report.".length), a, author);
+    // 習慣は読むだけ（チェックはオーナーが画面で付ける）
     if (op === "habit.list") {
-      if (!this.habits) throw new MemoError("ルーティーンは使えない", 404);
+      if (!this.habits) throw new MemoError("習慣は使えない", 404);
       return this.habits.overview();
     }
     const str = (k: string) => (typeof a[k] === "string" ? (a[k] as string) : undefined);
