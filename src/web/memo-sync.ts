@@ -3,6 +3,7 @@
 import type { Memo, MemoList, MemoSummary } from "../shared/types";
 import { memoIdOf } from "../shared/memo-ref";
 import { aliasText } from "../shared/aliases";
+import type { FacetFilter } from "../shared/memo-filter";
 import { count, matchesFilter, summaryOf } from "./memo-idb";
 
 export interface MemoFields {
@@ -262,7 +263,7 @@ export class MemoSync {
   }
 }
 
-export interface LocalListOptions {
+export interface LocalListOptions extends FacetFilter {
   q?: string;
   /** "" はプロジェクトなし。null・省略はすべて */
   project?: string | null;
