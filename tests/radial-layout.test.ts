@@ -2,19 +2,19 @@ import { describe, expect, test } from "bun:test";
 import { hit, layout } from "../src/web/topbar";
 
 describe("扇形メニューの並び", () => {
-  test("内側の輪＝Tasks・Memos・Vault、外側の輪＝そのほか全部。輪は重ならず、全部が画面の中に収まる（右寄りのボタン）", () => {
+  test("内側の輪＝Tasks・Memos・Vault、外側の輪＝そのほか全部（Inbox は扇に入れない）。輪は重ならず、全部が画面の中に収まる（右寄りのボタン）", () => {
     (globalThis as { innerWidth: number }).innerWidth = 412;
     const cx = 380;
     const cy = 26;
     const p = layout(cx, cy);
     expect(p.slice(0, 3).map((x) => x.m.label)).toEqual(["Tasks", "Memos", "Vault"]);
-    expect(p.slice(3).map((x) => x.m.label)).toEqual(["Inbox", "Habits", "Stats", "Projects", "Report", "Settings"]);
+    expect(p.slice(3).map((x) => x.m.label)).toEqual(["Habits", "Stats", "Projects", "Report", "Settings"]);
     // 内側の輪の外縁＝外側の輪の内縁（間が空かない）。角度は四分円を均等に分ける
     expect(new Set(p.slice(0, 3).map((x) => x.r1))).toEqual(new Set(p[3].r0 === p[0].r1 ? [p[3].r0] : []));
     expect(p[0].a0).toBe(90);
     expect(p[2].a1).toBe(180);
     expect(p[3].a0).toBe(90);
-    expect(p[8].a1).toBe(180);
+    expect(p[7].a1).toBe(180);
     for (let i = 1; i < 3; i++) expect(p[i].a0).toBe(p[i - 1].a1);
     // 扇の中心（アイコンを置く点）も画面の中
     for (const x of p) {
