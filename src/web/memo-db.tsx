@@ -53,7 +53,7 @@ export async function memoList(p: URLSearchParams): Promise<MemoList> {
 }
 
 export function localMemoList(p: URLSearchParams): Promise<MemoList> {
-  const o: LocalListOptions = { q: p.get("q") ?? "", project: p.get("project"), tag: p.get("tag"), archived: p.get("archived") === "1", parent: Number(p.get("parent")) || null };
+  const o: LocalListOptions = { q: p.get("q") ?? "", project: p.get("project"), tag: p.get("tag"), projects: p.getAll("projects"), tags: p.getAll("tags").filter(Boolean), tagMode: p.get("tagMode") === "or" ? "or" : "and", archived: p.get("archived") === "1", parent: Number(p.get("parent")) || null };
   return memoSync.list(o);
 }
 
