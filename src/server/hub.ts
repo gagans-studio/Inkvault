@@ -1,6 +1,6 @@
 // 状態の持ち主: Inbox のカードの組み立て、判断の実行、通知、画面への配信。
 import type { AgentProfiles } from "./agent-profiles";
-import { mcpAgents, writerNames } from "./mcp-agents";
+import { mcpAgents, tokenNames } from "./mcp-agents";
 import type { Card, SnoozeKind, SearchHit, Snapshot } from "../shared/types";
 import { choiceIndex } from "../shared/choices";
 import type { Config } from "./config";
@@ -45,12 +45,12 @@ export class Hub {
     return { cards: this.cards(), snoozed: this.cards("only"), agents: this.agents() };
   }
 
-  /** エージェントの一覧。MCP でつないで書き込んでいるもの（トークンの名前・タスクの作成者・メモの書き手）と、プロフィールを付けたもの。
+  /** エージェントの一覧。MCP でつながっているもの（取り消していないトークンの名前）だけ。
    * 表示名・役割・色・顔は、エージェント自身が MCP（profile_set）で付けたものを重ねる */
   agents() {
     const now = Date.now();
-    if (!this.mcpCache || now - this.mcpCache.at > 5_000) this.mcpCache = { at: now, names: writerNames(this.store.db) };
-    const list = mcpAgents([], [...this.mcpCache.names, ...(this.profiles?.ids() ?? [])]);
+    if (!this.mcpCache || now - this.mcpCache.at > 5_000) this.mcpCache = { at: now, names: tokenNames(this.store.db) };
+    const list = mcpAgents([], this.mcpCache.names);
     return this.profiles ? this.profiles.overlay(list) : list;
   }
 

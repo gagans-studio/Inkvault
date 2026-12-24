@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { AgentTokenStore } from "../src/server/agent-tokens";
 import { AgentProfiles } from "../src/server/agent-profiles";
 import { Hub } from "../src/server/hub";
 import { MemoStore } from "../src/server/memos";
@@ -82,16 +83,24 @@ describe("エージェントが自分のプロフィールを付ける（MCP の
     expect((spool.run("profile.get", {}, "reki") as { name: string }).name).toBe("レキ");
   });
 
-  test("一覧（Hub）: 書き込みの履歴が無くても、プロフィールを付けたエージェントは出る。名前・役割・色・顔が重なる", () => {
+  test("一覧（Hub）: トークンのあるエージェントだけが出る。プロフィールの名前・役割・色・顔が重なる。取り消すと消える", () => {
     const { st, profiles } = setup();
+    const tokens = new AgentTokenStore(st.db);
     const hub = new Hub({} as never, st, null);
     hub.setProfiles(profiles);
+    tokens.create("default");
+    const y = tokens.create("yomosugara");
     profiles.run("set", { name: "よもすがら", color: "#7BC47F", avatar: PNG }, "yomosugara");
     profiles.run("set", { role: "秘書" }, "default");
-    const a = hub.snapshot().agents;
+    profiles.run("set", { name: "トークンの無い人" }, "ghost"); // トークンが無ければ一覧には出ない
+    let a = hub.agents();
     expect(a.map((p) => p.id)).toEqual(["default", "yomosugara"]);
     expect(a[0]).toMatchObject({ name: "default", role: "秘書" });
     expect(a[1]).toMatchObject({ name: "よもすがら", initial: "よ", color: "#7BC47F", role: "MCP" });
     expect(a[1].avatar).toMatch(/^\/api\/avatars\/agent-yomosugara-/);
+    tokens.revoke(y.id);
+    (hub as unknown as { mcpCache: null }).mcpCache = null; // 5 秒の覚えを捨てる
+    a = hub.agents();
+    expect(a.map((p) => p.id)).toEqual(["default"]);
   });
 });

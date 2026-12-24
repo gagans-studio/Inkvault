@@ -699,10 +699,15 @@ html[data-kbd] .pl-switch {
   from { opacity: 0; }
   to { opacity: 1; }
 }
+@keyframes gh-fan-in {
+  from { opacity: 0; transform: scale(0.4); }
+  to { opacity: 1; transform: none; }
+}
+.gh-fan-in { animation: gh-fan-in 280ms var(--ease-out) backwards; }
 .gh-radial-item { animation: gh-radial-item-in 280ms var(--ease-out) backwards; }
 .gh-radial-back { animation: gh-radial-back-in 200ms var(--ease-out) both; }
 @media (prefers-reduced-motion: reduce) {
-  .gh-radial-item, .gh-radial-back { animation: none; }
+  .gh-radial-item, .gh-radial-back, .gh-fan-in { animation: none; }
 }
 /* 長押し中は文字を選択させない */
 .gh-noselect, .gh-noselect * { -webkit-user-select: none !important; user-select: none !important; -webkit-touch-callout: none !important; }

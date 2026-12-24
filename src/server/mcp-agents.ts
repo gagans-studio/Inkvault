@@ -1,5 +1,5 @@
 // MCP でつながっているエージェントも、エージェントの一覧に出す。
-// エージェントの一覧は、実際に書き込みをしている名前（取り消していないトークン・タスクの作成者・メモの書き手）から作る。
+// エージェントの一覧は、MCP でつながっている名前（取り消していないトークン）だけから作る。
 // 表示名・役割・色・顔は、エージェント自身が MCP の profile_set で付ける（agent-profiles.ts）。
 import type { Database } from "bun:sqlite";
 import { type AgentProfile, CLAUDE_AGENT, findProfile } from "../shared/types";
@@ -23,24 +23,17 @@ export function writerId(name: string): string | null {
   return last;
 }
 
-/** いま書き込みをしている名前（トークン・タスクの作成者・メモの書き手）。表を作る前でも壊れない */
-export function writerNames(db: Database): string[] {
-  const out = new Set<string>();
-  for (const sql of [
-    "SELECT DISTINCT name AS n FROM agent_tokens WHERE revoked_at IS NULL",
-    "SELECT DISTINCT created_by AS n FROM tasks",
-    "SELECT DISTINCT author AS n FROM memos",
-  ]) {
-    try {
-      for (const r of db.query(sql).all() as { n: string }[]) out.add(r.n);
-    } catch {
-      /* まだ表が無い */
-    }
+/** MCP でつながっている名前＝取り消していないトークンの名前（OAuth でつないだものも、トークンとして残る）。表を作る前でも壊れない。
+ * 過去にタスクやメモを書いた名前（旧い連携・取り込み・アプリ）は含めない */
+export function tokenNames(db: Database): string[] {
+  try {
+    return (db.query("SELECT DISTINCT name AS n FROM agent_tokens WHERE revoked_at IS NULL").all() as { n: string }[]).map((r) => r.n);
+  } catch {
+    return [];
   }
-  return [...out];
 }
 
-/** 一覧（known）に無い書き手を、エージェントとして足したもの（known は変えない） */
+/** 一覧（known）に無い名前を、エージェントとして足したもの（known は変えない） */
 export function mcpAgents(known: AgentProfile[], names: string[]): AgentProfile[] {
   const out: AgentProfile[] = [];
   for (const n of names.sort()) {
