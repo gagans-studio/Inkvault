@@ -5,7 +5,7 @@ import { ing } from "./dots";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { AppTask, AppTaskList, AppTaskStatus, Snapshot } from "../shared/types";
 import { FolderIcon, json } from "./memo-light";
-import { PjTabs } from "./pjtabs";
+import { PageHead } from "./pagehead";
 import { AddField } from "./AddField";
 import { createTask, fetchTaskList, patchTask, taskSync, TaskSyncBadge } from "./task-db";
 import { Icon, Nav, RAIL } from "./ui";
@@ -159,7 +159,7 @@ export function TasksScreen({ snap, id }: { snap: Snapshot | null; id: number | 
 
   const listPane = (
     <div className={`flex min-h-0 min-w-0 flex-col ${id ? "hidden lg:flex" : "flex"} lg:w-[440px] lg:flex-none lg:border-r lg:border-line 2xl:w-[520px]`}>
-      <PjTabs current="tasks" onPlus={() => addRef.current?.focus()} plusLabel="タスクを追加" />
+      <PageHead title="タスク" onPlus={() => addRef.current?.focus()} plusLabel="タスクを追加" />
       <div className="flex justify-end px-4 empty:hidden"><TaskSyncBadge /></div>
       {project !== null && <div className="truncate px-5 pb-1 text-[12.5px] font-semibold text-ink-2">{project === "" ? "未仕訳" : project}</div>}
       <div className="flex flex-col gap-2 px-4 pb-2">
