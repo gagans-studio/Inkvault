@@ -1,5 +1,5 @@
 // 設定画面から、エージェントのトークンを発行・失効する（アプリのログイン＝Tailscale の本人確認で守られる通常の API）。
-// /api/agent/ の外に置く: エージェントのトークンでは、自分の鍵を増やしたり消したりできない。
+// MCP の外に置く: エージェントのトークンでは、自分の鍵を増やしたり消したりできない。
 import { AgentTokenError } from "../agent-tokens";
 import type { RouteContext } from "./context";
 

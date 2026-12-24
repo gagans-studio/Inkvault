@@ -1,5 +1,4 @@
 // 持ち主のカード（呼び名・肩書き・色・顔）と、その画像
-import { hermesAvatarFile } from "../agent-avatars";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { AppSettings } from "../settings";
@@ -71,13 +70,6 @@ export function aboutRoutes({ app, cfg, hub, store }: RouteContext) {
     const data = cardImages.get(c.req.param("id"));
     if (!data) return c.text("not found", 404);
     return c.body(data as Uint8Array<ArrayBuffer>, 200, { "Content-Type": "image/png", "Content-Disposition": "attachment; filename*=UTF-8''inkvault-card.png" });
-  });
-
-  // エージェントの顔（Hermes で設定したもの）。URL の v= が更新時刻なので、変わるたびに取り直される
-  app.get("/api/agent-avatar/:id", async (c) => {
-    const f = hermesAvatarFile(cfg.hermesHome, c.req.param("id"));
-    if (!f || !hub.agents().some((p) => p.id === c.req.param("id"))) return c.text("not found", 404);
-    return new Response(Bun.file(f.path), { headers: { "Content-Type": f.type, "X-Content-Type-Options": "nosniff", "Cache-Control": "public, max-age=31536000, immutable" } });
   });
 
   app.get("/api/avatars/:file", async (c) => {

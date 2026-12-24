@@ -55,7 +55,6 @@ Android アプリは [Releases](../../../releases) から入れて、最初の�
 |---|---|
 | `INKVAULT_ALLOWED_LOGINS` | 開けるログイン（カンマ区切り）。変えるときは VPS の設定を直す |
 | `INKVAULT_HERMES_API` | Hermes の API を自分で指定するとき。無ければ自動で見つける |
-| `INKVAULT_PROFILES` | エージェントの一覧を固定するとき（[例](../deploy/profiles.example.json)）。無ければ自動 |
 | `INKVAULT_OWNER_NAME`・`INKVAULT_DEVELOPER`・`INKVAULT_REPO_URL` | 呼び名の既定、設定に出す開発者とリポジトリ |
 | `INKVAULT_TASK_PREFIX` | タスク番号の頭（既定 `TASK`） |
 | `INKVAULT_STALE_DAYS` | タスクの「滞留」とみなす日数（最後に動いてから）。既定 `doing=1,todo=14,inbox=7`。書かない状態は既定のまま、`0` でその状態は見ない |
@@ -86,7 +85,7 @@ Android アプリは [Releases](../../../releases) から入れて、最初の�
 |---|---|
 | エージェントのスキル | `deploy/hermes-skills/` を Hermes の skills に置く。更新は `rootreq action skill.sync` |
 | 見回りの登録（メールなど） | `inbox-card` スキルが手順。何を見回るかは、自分のエージェントに決めさせる。無くても手でタスクを足せる |
-| エージェントからメモ・タスクを使う | `sudo bash deploy/memo-spool/setup.sh` |
+| エージェントからメモ・タスクを使う | 設定 → エージェント でトークンを発行して、MCP でつなぐ（[ARCHITECTURE](ARCHITECTURE.md) の「エージェントとの受け渡し」） |
 | 自動デプロイ | 下の「自動デプロイ」 |
 
 ### 自動デプロイ

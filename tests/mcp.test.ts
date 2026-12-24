@@ -3,7 +3,8 @@ import { createHash } from "node:crypto";
 import { createApp } from "../src/server/app";
 import { config as base } from "../src/server/config";
 import { Hub } from "../src/server/hub";
-import { MemoSpool } from "../src/server/memo-spool";
+import { AgentTokenStore } from "../src/server/agent-tokens";
+import { AgentOps } from "../src/server/agent-ops";
 import { MemoStore } from "../src/server/memos";
 import { TOOLS } from "../src/server/routes/mcp";
 import { Store } from "../src/server/store";
@@ -11,13 +12,17 @@ import { TaskStore } from "../src/server/tasks";
 
 const sha = (s: string) => createHash("sha256").update(s).digest("hex");
 
-function setup(tokens = `aki=${sha("tok-aki")}`) {
-  const config = { ...base, devNoAuth: false, agentTokens: tokens };
+function setup(withToken = true) {
+  const config = { ...base, devNoAuth: false };
   const store = new Store(":memory:");
+  // 画面で発行したトークンの代わりに、中身が分かっているトークンを入れる
+  const tokens = new AgentTokenStore(store.db);
+  if (withToken) store.db.query("INSERT INTO agent_tokens (name, hash, created_at) VALUES (?, ?, ?)").run("aki", sha("tok-aki"), Date.now());
+  void tokens;
   const memos = new MemoStore(store.db);
   const tasks = new TaskStore(store.db, "TASK");
-  const spool = new MemoSpool(memos, "/nonexistent", new Map(), tasks);
-  const app = createApp(config, new Hub(config, store, null), store, ".", { memos, tasks, agentRun: (op, a, w) => spool.run(op, a, w) });
+  const ops = new AgentOps(memos, tasks);
+  const app = createApp(config, new Hub(config, store, null), store, ".", { memos, tasks, agentRun: (op, a, w) => ops.run(op, a, w) });
   const rpc = (body: unknown, headers: Record<string, string> = { Authorization: "Bearer tok-aki" }) =>
     app.request("/mcp", { method: "POST", body: JSON.stringify(body), headers: { "Content-Type": "application/json", ...headers } });
   const call = async (name: string, args: unknown, headers?: Record<string, string>) => {
@@ -83,7 +88,7 @@ describe("MCP の窓口", () => {
     const { rpc, app } = setup();
     expect((await rpc({ jsonrpc: "2.0", id: 1, method: "ping" }, {})).status).toBe(401);
     expect((await rpc({ jsonrpc: "2.0", id: 1, method: "ping" }, { Authorization: "Bearer x" })).status).toBe(401);
-    expect((await setup("").rpc({ jsonrpc: "2.0", id: 1, method: "ping" })).status).toBe(401); // 鍵がまだ無くても、OAuth の案内をたどれるように 401
+    expect((await setup(false).rpc({ jsonrpc: "2.0", id: 1, method: "ping" })).status).toBe(401); // 鍵がまだ無くても、OAuth の案内をたどれるように 401
     expect((await app.request("/mcp")).status).toBe(405);
     for (let i = 0; i < 20; i++) await rpc({ jsonrpc: "2.0", id: 1, method: "ping" }, { Authorization: "Bearer x" });
     expect((await rpc({ jsonrpc: "2.0", id: 1, method: "ping" })).status).toBe(429);
@@ -97,9 +102,4 @@ describe("MCP の窓口", () => {
     expect((await post("[]")).status).toBe(400);
   });
 
-  test("HTTP の窓口と失敗の数を共有する", async () => {
-    const { rpc, app } = setup();
-    for (let i = 0; i < 20; i++) await app.request("/api/agent/task.list", { method: "POST", body: "{}", headers: { Authorization: "Bearer x" } });
-    expect((await rpc({ jsonrpc: "2.0", id: 1, method: "ping" })).status).toBe(429);
-  });
 });

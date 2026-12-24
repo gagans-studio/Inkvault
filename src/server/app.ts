@@ -15,7 +15,7 @@ import { memosRoutes } from "./routes/memos";
 import { projectsRoutes } from "./routes/projects";
 import { habitsRoutes } from "./routes/habits";
 import { pushRoutes } from "./routes/push";
-import { agentGuard, agentRoutes } from "./routes/agent";
+import { agentGuard } from "./routes/agent";
 import { mcpRoutes } from "./routes/mcp";
 import { oauthRoutes } from "./routes/oauth";
 import { tokensRoutes } from "./routes/tokens";
@@ -41,7 +41,7 @@ export function createApp(cfg: Config, hub: Hub, store: Store, webRoot: string, 
 
   const agentTokens = new AgentTokenStore(store.db);
   const oauth = new OAuthStore(store.db, agentTokens);
-  const ctx: RouteContext = { ...services, app, cfg, hub, store, agentTokens, oauth, agentGuard: agentGuard(cfg.agentTokens, agentTokens) };
+  const ctx: RouteContext = { ...services, app, cfg, hub, store, agentTokens, oauth, agentGuard: agentGuard(agentTokens) };
   liveRoutes(ctx);
   aboutRoutes(ctx);
   cardsRoutes(ctx);
@@ -52,7 +52,6 @@ export function createApp(cfg: Config, hub: Hub, store: Store, webRoot: string, 
   projectsRoutes(ctx);
   habitsRoutes(ctx);
   pushRoutes(ctx);
-  agentRoutes(ctx);
   mcpRoutes(ctx);
   tokensRoutes(ctx);
   oauthRoutes(ctx);

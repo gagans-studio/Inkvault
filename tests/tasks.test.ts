@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { config } from "../src/server/config";
 import { Hub } from "../src/server/hub";
-import { MemoSpool } from "../src/server/memo-spool";
 import { MemoStore } from "../src/server/memos";
 import { Store } from "../src/server/store";
 import { TaskStore } from "../src/server/tasks";
@@ -246,126 +245,6 @@ describe("タスクからカード", () => {
     expect(tasks.get(b.id)!.status).toBe("inbox");
     expect(hub.cards("only").some((c) => c.key === `apptask:${b.id}`)).toBe(true);
     expect(tasks.events(b.id)[0]).toMatchObject({ kind: "comment", text: "週明けに" });
-  });
-});
-
-describe("inkvault-task", () => {
-  const dirs: string[] = [];
-  afterEach(() => {
-    for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
-  });
-
-  test("登録・同じ元・探す・一覧（CLI）", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "task-spool-"));
-    dirs.push(dir);
-    const store = new Store(":memory:");
-    const tasks = new TaskStore(store.db);
-    let changed = 0;
-    const spool = new MemoSpool(new MemoStore(store.db), dir, new Map([[process.getuid!(), "hermes"]]), tasks, () => changed++);
-    spool.start(20);
-    const CLI = join(import.meta.dir, "../deploy/memo-spool/inkvault-task");
-    const run = async (args: string[], stdin?: string) => {
-      const p = Bun.spawn(["python3", "-I", CLI, "--as", "default", ...args], { env: { ...process.env, INKVAULT_MEMO_SPOOL: dir, INKVAULT_MEMO_TIMEOUT: "5" }, stdin: stdin ? new TextEncoder().encode(stdin) : "ignore", stdout: "pipe", stderr: "pipe" });
-      const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
-      return { out, err, code };
-    };
-    const add = ["add", "--source", "mail", "--key", "18c2f", "--title", "請求書の件", "--kind", "reply", "--propose", "kanban", "--agent", "acct", "--event-at", "2026-10-24T09:00:00+09:00"];
-    const first = await run(add, "10/31 払い");
-    expect(first.code).toBe(0);
-    expect(first.out).toContain("登録した: TASK-1（Inbox）請求書の件");
-    expect((await run(add, "10/31 払い")).out).toContain("変わらず: TASK-1");
-    expect(changed).toBe(1);
-    tasks.decide(1, "done", "", "app", Date.now(), "", "unneeded");
-    expect((await run(add, "10/31 払い")).out).toContain("登録しなかった: TASK-1（Done・不要）請求書の件 — 完了（判断のあとに元の新しい動きが無い）");
-    const found = await run(["find", "--source", "mail", "--key", "18c2f"]);
-    expect(found.out).toContain("不要");
-    expect(found.out).toContain("hermes/default");
-    expect((await run(["list"])).out).toContain("当てはまるタスクは無い");
-    expect((await run(["list", "--status", "dismissed"])).out).toContain("請求書の件");
-    const bad = await run(["add", "--source", "mail", "--key", "x", "--title", "t", "--due", "あした"]);
-    expect(bad.code).not.toBe(0);
-    expect(bad.err).toContain("due");
-    spool.stop();
-  });
-
-  test("状態を指定して登録する・誰が登録したものでも状態を動かせる（CLI）", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "task-spool-"));
-    dirs.push(dir);
-    const store = new Store(":memory:");
-    const tasks = new TaskStore(store.db);
-    const spool = new MemoSpool(new MemoStore(store.db), dir, new Map([[process.getuid!(), "dev"]]), tasks, () => {});
-    spool.start(20);
-    const CLI = join(import.meta.dir, "../deploy/memo-spool/inkvault-task");
-    const run = async (args: string[]) => {
-      const p = Bun.spawn(["python3", "-I", CLI, ...args], { env: { ...process.env, INKVAULT_MEMO_SPOOL: dir, INKVAULT_MEMO_TIMEOUT: "5" }, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
-      const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
-      return { out, err, code };
-    };
-    // 計画の子は Inbox にしない（カードにならない）
-    const a = await run(["add", "--source", "dev", "--key", "plan:1", "--title", "段1", "--status", "doing", "本文"]);
-    expect(a.out).toContain("登録した: TASK-1（AI-Driven）段1");
-    expect(tasks.inbox()).toEqual([]);
-    expect(tasks.events(1)[0].text).toBe("dev: plan:1（AI-Drivenで登録）");
-    // もうあるタスクの状態は、--status では変わらない
-    tasks.decide(1, "todo", "", "app");
-    expect((await run(["add", "--source", "dev", "--key", "plan:1", "--title", "段1", "--status", "doing", "本文"])).out).toContain("変わらず: TASK-1（Todo）");
-    // status で動かせる
-    expect((await run(["status", "TASK-1", "done", "終わった"])).out).toContain("TASK-1    Done");
-    expect(tasks.events(1)[0].text).toBe("Done: 終わった");
-    // ほかの人が登録したものも動かせる。誰が動かしたかは記録に残る
-    const other = tasks.upsert({ source: "mail", key: "m", title: "メール" }, "hermes/default").task;
-    const r = await run(["status", other.ref!, "done", "実態に合わせた"]);
-    expect(r.code).toBe(0);
-    expect(tasks.get(other.id)?.status).toBe("done");
-    expect(tasks.events(other.id)[0]).toMatchObject({ author: "dev", text: "Done: 実態に合わせた" });
-    spool.stop();
-  });
-
-  test("親子・つながり（CLI）。番号でも数字でも指せる", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "task-spool-"));
-    dirs.push(dir);
-    const store = new Store(":memory:");
-    const tasks = new TaskStore(store.db);
-    let changed = 0;
-    const spool = new MemoSpool(new MemoStore(store.db), dir, new Map([[process.getuid!(), "dev"]]), tasks, () => changed++);
-    spool.start(20);
-    const CLI = join(import.meta.dir, "../deploy/memo-spool/inkvault-task");
-    const run = async (args: string[]) => {
-      const p = Bun.spawn(["python3", "-I", CLI, ...args], { env: { ...process.env, INKVAULT_MEMO_SPOOL: dir, INKVAULT_MEMO_TIMEOUT: "5" }, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
-      const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
-      return { out, err, code };
-    };
-    const add = (key: string, title: string, ...extra: string[]) => run(["add", "--source", "dev", "--key", key, "--title", title, ...extra, "本文"]);
-    await add("plan", "親");
-    await add("s1", "段1");
-    // 登録と一緒に親を付ける。同じ中身でも親が変われば「更新した」
-    expect((await add("s2", "段2", "--parent", "TASK-1")).out).toContain("登録した: TASK-3");
-    expect(tasks.get(3)!.parentId).toBe(1);
-    expect((await add("s2", "段2", "--parent", "TASK-1")).out).toContain("変わらず: TASK-3");
-    expect((await add("s2", "段2", "--parent", "TASK-2")).out).toContain("更新した: TASK-3");
-    expect((await run(["parent", "TASK-3", "TASK-1"])).out).toContain("TASK-3");
-    expect((await run(["parent", "#2", "1"])).code).toBe(0);
-    expect(tasks.links(1).children.map((t) => t.ref)).toEqual(["TASK-2", "TASK-3"]);
-    // 自分の子孫は親にできない
-    const loop = await run(["parent", "TASK-1", "TASK-3"]);
-    expect(loop.code).not.toBe(0);
-    expect(loop.err).toContain("子孫");
-    expect((await run(["parent", "TASK-3"])).code).not.toBe(0);
-    expect((await run(["parent", "TASK-3", "--none"])).out).toContain("親なし");
-    expect(tasks.get(3)!.parentId).toBeNull();
-    // つながり
-    expect((await run(["link", "TASK-2", "TASK-3", "--kind", "blocks"])).out).toContain("止めている:\n  TASK-3");
-    expect(tasks.links(3).blockedBy.map((t) => t.ref)).toEqual(["TASK-2"]);
-    const ls = await run(["links", "TASK-2"]);
-    expect(ls.out).toContain("親:\n  TASK-1");
-    expect(ls.out).toContain("止めている:\n  TASK-3");
-    await run(["link", "TASK-2", "TASK-3", "--kind", "blocks", "--off"]);
-    expect(tasks.links(3).blockedBy).toEqual([]);
-    expect((await run(["links", "TASK-3"])).out).toContain("親・子・つながりは無い");
-    expect((await run(["parent", "TASK-99", "TASK-1"])).err).toContain("このタスクは無い: TASK-99");
-    expect(tasks.events(3).some((e) => e.author === "dev" && e.text.includes("親を TASK-1 にした"))).toBe(true);
-    expect(changed).toBeGreaterThan(3);
-    spool.stop();
   });
 });
 

@@ -1,4 +1,3 @@
-import { syncAgentAvatars } from "./agent-avatars";
 import { join, relative } from "node:path";
 import { createApp } from "./app";
 import { tailscaleEnv } from "./auth";
@@ -13,8 +12,8 @@ import { TaskStore } from "./tasks";
 import { ProjectStore } from "./projects";
 import { WebPush } from "./webpush";
 import { HabitStore } from "./habits";
+import { AgentOps } from "./agent-ops";
 import { AgentProfiles } from "./agent-profiles";
-import { agentUids, MemoSpool } from "./memo-spool";
 import { chmodSync, readFileSync, rmSync } from "node:fs";
 import { Store } from "./store";
 
@@ -43,8 +42,6 @@ const webRoot = relative(process.cwd(), join(import.meta.dir, "../../dist/web"))
 config.ownerName = new AppSettings(store.db).get("owner") ?? config.ownerName;
 const shares = new ShareStore(join(config.dataDir, "shares"));
 setInterval(() => shares.sweep(), 3600_000);
-// Hermes で顔を替えたら、開いている画面にも反映する（30 秒ごとに見る）
-setInterval(() => syncAgentAvatars(config.profiles, config.hermesHome) && hub.changed(), 30_000);
 const memos = new MemoStore(store.db);
 const vault = new MemoStore(store.db, "vault");
 // 前の版の E2EE のメモ（memos の secret = 1）を vault へ移す
@@ -56,21 +53,17 @@ const tasks = new TaskStore(store.db, config.taskRefPrefix);
 const projects = new ProjectStore(store.db, memos, tasks);
 const habits = new HabitStore(store.db);
 hub.setTasks(tasks);
-const memoAgents = config.memoSpool ? agentUids(config.memoAgents, readFileSync("/etc/passwd", "utf8")) : new Map<number, string>();
 const agentProfiles = new AgentProfiles(store.db, join(config.dataDir, "avatars"), () => hub.changed());
 hub.setProfiles(agentProfiles);
-const spool = new MemoSpool(memos, config.memoSpool || "/nonexistent", memoAgents, tasks, () => hub.changed(), habits, agentProfiles);
-if (config.memoSpool) {
-  spool.start();
-  console.log(`メモの受け渡し: ${config.memoSpool}（${[...memoAgents.values()].join(", ") || "使えるユーザーなし"}）`);
-}
+config.nameOf = (id) => hub.agents().find((p) => p.id.toLowerCase() === id.toLowerCase())?.name ?? id;
+const ops = new AgentOps(memos, tasks, () => hub.changed(), habits, agentProfiles);
 // 番号の無いタスク（番号を付ける仕組みの前に作られたもの）に番号を付ける
 const assignRefs = () => {
   if (tasks.assignRefs() > 0) hub.changed();
 };
 setTimeout(assignRefs, 15_000);
 setInterval(assignRefs, 10 * 60_000);
-const app = createApp(config, hub, store, webRoot, { shares, agentRun: (op, args, author) => spool.run(op, args, author), memos, vault, tasks, habits, webPush, projects, feed });
+const app = createApp(config, hub, store, webRoot, { shares, agentRun: (op, args, author) => ops.run(op, args, author), memos, vault, tasks, habits, webPush, projects, feed });
 
 export default {
   hostname: config.host,

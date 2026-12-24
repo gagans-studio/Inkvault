@@ -5,7 +5,7 @@ import { PerfLog } from "../perf";
 import type { RouteContext } from "./context";
 
 export function reportsRoutes({ app, cfg, hub, store, tasks, memos, habits }: RouteContext) {
-  const nameOf = (id: string) => cfg.profiles.find((p) => p.id === id)?.name ?? (id === "me" ? cfg.ownerName : id);
+  const nameOf = (id: string) => id === "me" ? cfg.ownerName : cfg.nameOf(id);
   // レポート: タスク・自分のタスク・メモ・習慣・Inbox。データから組み立てる
   app.get("/api/report", (c) => {
     const slides: ReportSlide[] = [];
@@ -41,7 +41,7 @@ export function reportsRoutes({ app, cfg, hub, store, tasks, memos, habits }: Ro
   app.get("/api/widget", (c) => {
     const cards = hub.cards();
     const top = cards[0];
-    const name = (id: string) => cfg.profiles.find((p) => p.id === id)?.name ?? (id === "me" ? cfg.ownerName : id);
+    const name = (id: string) => id === "me" ? cfg.ownerName : cfg.nameOf(id);
     return c.json({
       count: cards.length,
       top: top ? { key: top.key, title: top.title, label: top.statusLabel, agent: name(top.agent), createdAt: top.createdAt, path: `#/card/${encodeURIComponent(top.key)}` } : null,

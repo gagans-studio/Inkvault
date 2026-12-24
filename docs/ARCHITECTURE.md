@@ -30,7 +30,6 @@ flowchart TB
   subgraph VPS["VPS（サーバー）"]
     APP["Inkvault アプリ<br/>Bun + Hono / ユーザー inkvault"]
     ROOTD["inkvault-rootd<br/>（root・パスワード承認）"]
-    SPOOL["受け渡しフォルダ<br/>inkvault-task / inkvault-memo"]
     AGENTS["エージェント<br/>（VPS 上の別ユーザー）"]
     DEPLOY["自動デプロイ（root）"]
   end
@@ -55,7 +54,7 @@ flowchart TB
 ポイント:
 
 - **アプリは台帳であり、自分では何も実行しない**。root の作業は inkvault-rootd（root）に頼む。アプリ自身は最小の権限で動く
-- **エージェントからアプリへの書き込み**（タスクの登録・メモ）は、受け渡しフォルダに依頼ファイルを置く形（`inkvault-task` / `inkvault-memo`）。鍵は使わず、ファイルの持ち主（OS のユーザー）で「誰が書いたか」を決める
+- **エージェント（AI）からアプリへの読み書き**（タスク・メモ・自分のプロフィール）は、MCP だけ。画面で発行したトークンの名前で「誰が書いたか」を決める
 - 画面はブラウザでも APK でも同じもの（APK は VPS の画面を表示している）
 
 ## 2. 入口（どこから入るか）
@@ -86,7 +85,7 @@ flowchart LR
 | 誰（OS のユーザー） | 何をする | できないこと |
 |---|---|---|
 | **inkvault**（アプリ） | 画面・API、判断の記録、inkvault-rootd への依頼 | コード（/opt）を書き換える、root の作業を直接する |
-| **エージェント**（VPS の別ユーザー） | `inkvault-task` / `inkvault-memo` で書く（持ち主の OS ユーザーが書き手になる）、開発・PR | アプリの DB・設定を読む、自分の rootreq を承認する |
+| **エージェント** | MCP で書く（トークンの名前が書き手になる）、開発・PR | アプリの DB・設定を読む、自分の rootreq を承認する |
 | **root**（inkvault-rootd・自動デプロイ） | 承認された root 作業、/opt への反映 | パスワード無しで依頼を実行する |
 | **オーナー** | 判断・承認（パスワード）、マージ、外部サービスの設定 | — |
 
@@ -101,7 +100,7 @@ flowchart LR
 ```mermaid
 stateDiagram-v2
   [*] --> Inbox: エージェントの提案・メモ・見回り
-  [*] --> やる: 画面で足す / inkvault-task --status todo
+  [*] --> やる: 画面で足す / task_add（status: todo）
   Inbox --> やる: やる（選択肢を押す）
   Inbox --> 完了: 完了 / 不要
   Inbox --> Inbox: あとで（3時間・明日の朝・来週に戻る）
@@ -122,7 +121,7 @@ stateDiagram-v2
 
 | 元 | どう入るか |
 |---|---|
-| エージェントの見回り・提案 | `inkvault-task add`（同じ元は1件にまとまる。判断は残る）。**Inbox は問いの形＋3行で書く** |
+| エージェントの見回り・提案 | MCP の `task_add`（同じ元は1件にまとまる。判断は残る）。**Inbox は問いの形＋3行で書く** |
 | 共有メニュー・メモ | Inbox のタスクになる |
 | 画面で足す | 「やる」で入る |
 
@@ -130,33 +129,22 @@ stateDiagram-v2
 
 ## 5. エージェントとの受け渡し
 
-エージェントがアプリに書く道は2つ。どちらも `inkvault-task` / `inkvault-memo` が使い、**書き手の名前が記録に残る**。同じ（source, key）は1件にまとまる。
+エージェント（AI）がアプリに読み書きする道は **MCP だけ**。**書き手の名前が記録に残る**。同じ（source, key）は1件にまとまる。
 
-| 道 | 使う場面 | 書き手の決まり方 |
-|---|---|---|
-| 受け渡しフォルダ | 同じ VPS の別ユーザー | ファイルの持ち主の OS ユーザー（`INKVAULT_MEMO_AGENTS`） |
-| HTTP（`POST /api/agent/<op>`） | 別のマシン・別のサービス | `Authorization: Bearer` のトークン（`INKVAULT_AGENT_TOKENS`） |
-
-HTTP・MCP で書く鍵（トークン）は、**設定 → エージェント**で発行・失効する（環境変数の書き換えや再起動は要らない）。
+MCP で書く鍵（トークン）は、**設定 → エージェント**で発行・失効する（環境変数の書き換えや再起動は要らない）。
 
 1. 「名前」（書き手として記録される。例: `claude-code`）を入れて「発行する」
-2. 出てきたトークンを、**その場で**エージェントの設定にコピーする（本体はこの一度しか見られない。アプリには SHA-256 だけが残る）。Claude Code・MCP の JSON・`inkvault-task` の環境変数・curl の書き方が、トークン入りで並ぶ
+2. 出てきたトークンを、**その場で**エージェントの設定にコピーする（本体はこの一度しか見られない。アプリには SHA-256 だけが残る）。Claude Code・MCP の JSON・curl の書き方が、トークン入りで並ぶ
 3. やめるときは一覧の「失効」。すぐ通らなくなる。一覧には、最後に使った時刻が出る
 
-```bash
-# エージェント側（別のマシンの例）
-export INKVAULT_URL=https://<machine>.<tailnet>.ts.net:8443 INKVAULT_TOKEN=<発行したトークン>
-inkvault-task add --source mail --key k1 --title "返信してよいか？"
-# curl でも同じ（op はメモの create・list、task.upsert など。本文は JSON）
-curl -sS -X POST "$INKVAULT_URL/api/agent/task.upsert" -H "Authorization: Bearer $INKVAULT_TOKEN" -d '{"source":"mail","key":"k1","title":"返信してよいか？"}'
-```
-
-環境変数 `INKVAULT_AGENT_TOKENS=名前=SHA-256,…`（`printf %s "$TOKEN" | sha256sum`）でも、同じ鍵を置ける。画面の発行と併用でき、環境変数の分は画面では失効できない。
-
 - 書き手の名前はトークンで決まり、偽れない。同じトークンの中で名乗りを分けたいときだけ `X-Inkvault-As: acct`（記録は `aki/acct`）
-- トークンの設定が空なら窓口は 404。失敗が 1 分に 20 回を超えると、全体を一時的に止める（429。総当たりを遅らせる代わりに、嫌がらせで止められる）
-- 窓口が受けるのは `/api/agent/` だけ。ほかの API は Tailscale の本人確認のまま。秘密のメモの本文は読めない
+- 失敗が 1 分に 20 回を超えると、全体を一時的に止める（429。総当たりを遅らせる代わりに、嫌がらせで止められる）
+- 窓口が受けるのは `/mcp` だけ。ほかの API は Tailscale の本人確認のまま。秘密のメモの本文は読めない
 - トークン管理の API（`/api/tokens`）は通常のログイン（Tailscale の本人確認）で守られ、エージェントのトークンでは開けない
+
+### エージェントの一覧と顔
+
+エージェントの一覧は、実際に書き込んでいる名前（取り消していないトークン・タスクの作成者・メモの書き手）から作る。表示名・役割・色・顔は、エージェント自身が MCP の `profile_set` で付ける（自分の分だけ。顔は PNG・JPEG・WebP を base64 で、2MB まで）。付けなければ、名前の頭文字の丸になる。
 
 ### MCP
 
@@ -269,7 +257,6 @@ flowchart TB
 | `.github/workflows/apk.yml` | APK のビルドと Release |
 | `docs/INSTALL.md` | 入れ方と運用 |
 | `deploy/autodeploy/` | 自動デプロイ |
-| `deploy/memo-spool/` | `inkvault-task` / `inkvault-memo`（エージェントからアプリへの受け渡し） |
 | `deploy/hermes-skills/` | エージェント向けのスキル（`inbox-card` など。名前は Plasmod の名残） |
 | `deploy/tailscale/` | Tailscale の入口の設置 |
 | `tests/` | テスト（`bun test`） |
