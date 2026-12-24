@@ -13,6 +13,7 @@ const PATHS: Record<string, ReactNode> = {
     </>
   ),
   check: <path d="M5 12.5l4.5 4.5L19 7" />,
+  select: <path d="M3 7l2 2 4-4M3 17l2 2 4-4M13 6h8M13 12h8M13 18h8" />,
   plus: <path d="M12 5v14M5 12h14" />,
   archive: (
     <>

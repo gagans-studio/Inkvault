@@ -5,6 +5,7 @@ import type { Memo, MemoEvent, MemoList, MemoSummary } from "../shared/types";
 import { SearchIndex } from "./search";
 import { memoIdOf } from "../shared/memo-ref";
 import { TAG_SEP } from "../shared/tag-path";
+import { MAX_FACET_VALUES, type TagMode } from "../shared/memo-filter";
 import { isEnvelope, parseKeyring } from "../shared/memo-crypto";
 import { normalizeAliases, parseAliases } from "../shared/aliases";
 
@@ -481,23 +482,29 @@ export class MemoStore {
    * 一覧。q は空白区切りの語を AND で、題・本文・タグ・プロジェクトから探す（MEMO-9 はそのメモにも当たり、一番上に出る）。
    * project="" は「プロジェクトなし」。projects・tags は絞り込み用に、アーカイブ以外の件数を返す
    */
-  list(opts: { q?: string; project?: string | null; tag?: string | null; archived?: boolean; limit?: number; parent?: number | null } = {}): MemoList {
+  list(opts: { q?: string; project?: string | null; tag?: string | null; projects?: string[]; tags?: string[]; tagMode?: TagMode; archived?: boolean; limit?: number; parent?: number | null } = {}): MemoList {
     // 親を指定した一覧（子のメモ）は、アーカイブ済みも含める
     const where = opts.parent ? ["1=1"] : [opts.archived ? "m.archived_at IS NOT NULL" : "m.archived_at IS NULL"];
     const args: (string | number)[] = [];
-    if (opts.project === "") where.push("m.project_id IS NULL");
-    else if (opts.project) {
-      where.push("p.name = ?");
-      args.push(opts.project);
+    // プロジェクト: どれか（"" は未仕訳）。project（1つ）は projects の古い呼び方
+    const wantProjects = (opts.projects ?? (typeof opts.project === "string" ? [opts.project] : [])).slice(0, MAX_FACET_VALUES);
+    if (wantProjects.length) {
+      const named = wantProjects.filter((p) => p !== "");
+      const ors = [...(wantProjects.includes("") ? ["m.project_id IS NULL"] : []), ...(named.length ? [`p.name IN (${named.map(() => "?").join(",")})`] : [])];
+      where.push(`(${ors.join(" OR ")})`);
+      args.push(...named);
     }
     if (opts.parent) {
       where.push("m.parent_id = ?");
       args.push(opts.parent);
     }
-    if (opts.tag) {
+    // タグ: and（全部持つ）／or（どれかを持つ）。tag（1つ）は tags の古い呼び方
+    const tagList = (opts.tags ?? (opts.tag ? [opts.tag] : [])).slice(0, MAX_FACET_VALUES);
+    if (tagList.length) {
       // email を選ぶと、email/… のネストしたタグも入る（LIKE を使わず、前方一致を substr で見る）
-      where.push("EXISTS (SELECT 1 FROM memo_tags t WHERE t.memo_id = m.id AND (t.tag = ? OR substr(t.tag, 1, ?) = ?))");
-      args.push(opts.tag, opts.tag.length + TAG_SEP.length, opts.tag + TAG_SEP);
+      const one = "EXISTS (SELECT 1 FROM memo_tags t WHERE t.memo_id = m.id AND (t.tag = ? OR substr(t.tag, 1, ?) = ?))";
+      where.push(`(${tagList.map(() => one).join(opts.tagMode === "or" ? " OR " : " AND ")})`);
+      for (const t of tagList) args.push(t, t.length + TAG_SEP.length, t + TAG_SEP);
     }
     let exact = 0;
     for (const w of clean(opts.q ?? "").split(" ").filter(Boolean).slice(0, 8)) {
