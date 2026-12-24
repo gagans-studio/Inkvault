@@ -1,5 +1,7 @@
 // タスクのオフライン。未完了のタスクだけを端末に写し、オフラインで作る・変えると、つながったときに送る。
 // 完了は端末に置かない。変更の衝突は、題などの項目はこちらを優先し、本文は両方残す。
+import { facetMatches, type TagMode } from "../shared/memo-filter";
+import { DEFAULT_TASK_SORT, sortTasks, type TaskSort } from "../shared/task-sort";
 import type { AppTask, AppTaskDoneReason, AppTaskLinks, AppTaskList, AppTaskStatus } from "../shared/types";
 import { aliasText } from "../shared/aliases";
 
@@ -190,22 +192,29 @@ export class TaskSync {
   }
 
   /** 端末の写しから、サーバーと同じ形の一覧を作る */
-  async list(o: { status?: AppTaskStatus[]; q?: string; project?: string | null; tag?: string | null } = {}): Promise<AppTaskList> {
+  async list(o: { status?: AppTaskStatus[]; q?: string; project?: string | null; tag?: string | null; projects?: string[]; tags?: string[]; tagMode?: TagMode; sort?: TaskSort } = {}): Promise<AppTaskList> {
     const all = await this.db.allTasks();
     const word = o.q?.trim().toLowerCase();
     const filtered = all
-      .filter((t) => (o.project === "" ? !t.project : o.project ? t.project === o.project : true))
-      .filter((t) => !o.tag || t.tags.includes(o.tag))
+      // プロジェクト・タグはサーバーと同じ基準（shared/memo-filter.ts）。1つだけの project / tag は古い呼び方
+      .filter((t) => facetMatches(t, { projects: o.projects ?? (typeof o.project === "string" ? [o.project] : []), tags: o.tags ?? (o.tag ? [o.tag] : []), tagMode: o.tagMode }))
       .filter((t) => !word || `${t.title}\n${t.body}\n${t.ref ?? ""}\n${aliasText(t.aliases)}`.toLowerCase().includes(word));
     const counts = Object.fromEntries(ALL_STATUSES.map((s) => [s, filtered.filter((t) => t.status === s).length])) as Record<AppTaskStatus, number>;
     const openCount = (id: number) => all.filter((t) => t.parentId === id && isOpenTask(t)).length;
-    const tasks = filtered
-      .filter((t) => !o.status?.length || o.status.includes(t.status))
-      .sort((a, b) => (a.due ?? "9999").localeCompare(b.due ?? "9999") || b.updatedAt - a.updatedAt)
-      .map((t) => ({ ...t, openChildren: openCount(t.id) }));
+    const tasks = sortTasks(
+      filtered.filter((t) => !o.status?.length || o.status.includes(t.status)),
+      o.sort ?? DEFAULT_TASK_SORT,
+    ).map((t) => ({ ...t, openChildren: openCount(t.id) }));
     const names = new Map<string, number>();
     for (const t of all) if (t.project && isOpenTask(t)) names.set(t.project, (names.get(t.project) ?? 0) + 1);
-    return { tasks, counts, projects: [...names].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name)) };
+    const tagCounts = new Map<string, number>();
+    for (const t of all) if (isOpenTask(t)) for (const g of t.tags) tagCounts.set(g, (tagCounts.get(g) ?? 0) + 1);
+    return {
+      tasks,
+      counts,
+      projects: [...names].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name)),
+      tags: [...tagCounts].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name)),
+    };
   }
 
   /** 端末の写しから作る、タスクの中身の画面用のつながり。親と子だけ分かる */

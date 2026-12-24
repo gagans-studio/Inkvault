@@ -4,6 +4,7 @@ import { TASK_STATUSES, TaskError, type TaskStatus } from "../tasks";
 import { LEGACY_DISMISSED, statusLabel, type TaskDoneReason } from "../task-model";
 import type { RouteContext } from "./context";
 import { memoIdOf } from "../../shared/memo-ref";
+import { isTaskSort, type TaskSort } from "../../shared/task-sort";
 
 export function tasksRoutes({ app, cfg, hub, memos, tasks }: RouteContext) {
   // ---- 番号のバッジ（TASK-123）: 状態とリンク ----
@@ -40,7 +41,7 @@ export function tasksRoutes({ app, cfg, hub, memos, tasks }: RouteContext) {
     if (!tasks) return c.json({ ok: false, error: "タスクは使えない" }, 404);
     const status = (c.req.query("status") ?? "").split(",").map(statusOf).filter((s): s is TaskStatus => !!s);
     const project = c.req.query("project");
-    return c.json(tasks.view({ status: status.length ? status : undefined, q: (c.req.query("q") ?? "").slice(0, 200), project: project === undefined ? null : project, tag: c.req.query("tag") || null, hideDoneApprovals: c.req.query("approvals") !== "1", dueFrom: dayParam(c.req.query("dueFrom")), dueTo: dayParam(c.req.query("dueTo")), stale: c.req.query("stale") === "1", staleRule: cfg.staleRule }));
+    return c.json(tasks.view({ status: status.length ? status : undefined, q: (c.req.query("q") ?? "").slice(0, 200), project: project === undefined ? null : project, tag: c.req.query("tag") || null, projects: c.req.queries("projects"), tags: c.req.queries("tags")?.filter(Boolean), tagMode: c.req.query("tagMode") === "or" ? "or" : "and", sort: isTaskSort(c.req.query("sort")) ? (c.req.query("sort") as TaskSort) : undefined, hideDoneApprovals: c.req.query("approvals") !== "1", dueFrom: dayParam(c.req.query("dueFrom")), dueTo: dayParam(c.req.query("dueTo")), stale: c.req.query("stale") === "1", staleRule: cfg.staleRule }));
   });
   app.get("/api/apptasks/:id", (c) => {
     try {

@@ -1,5 +1,6 @@
 // task-sync.ts の端末側（IndexedDB）とサーバー側（API）。画面はここを通してタスクを読み書きする。
 // つながっていれば今までどおりサーバーへ。通信で失敗したときだけ、端末に残して後で送る。
+import { isTaskSort } from "../shared/task-sort";
 import { ing } from "./dots";
 import { useSyncExternalStore } from "react";
 import type { AppTask, AppTaskEvent, AppTaskLinks, AppTaskList, AppTaskStatus, MemoSummary } from "../shared/types";
@@ -79,11 +80,26 @@ export function startTaskSync() {
 
 const statusesOf = (p: URLSearchParams) => (p.get("status") ?? "").split(",").filter(Boolean) as AppTaskStatus[];
 
+/** アドレスの絞り込みを、端末の写しの一覧の引数にする（サーバーと同じ名前） */
+function localQuery(p: URLSearchParams) {
+  const sort = p.get("sort");
+  return {
+    status: statusesOf(p),
+    q: p.get("q") ?? "",
+    project: p.get("project"),
+    tag: p.get("tag"),
+    projects: p.getAll("projects"),
+    tags: p.getAll("tags").filter(Boolean),
+    tagMode: p.get("tagMode") === "or" ? ("or" as const) : ("and" as const),
+    sort: isTaskSort(sort) ? sort : undefined,
+  };
+}
+
 /** 一覧。届かなければ端末の写しから。届いても、送っていない変更は端末の版を見せる */
 export async function fetchTaskList(p: URLSearchParams): Promise<AppTaskList> {
   try {
     const l = await call<AppTaskList>(`/api/apptasks?${p}`);
-    const local = await taskSync.list({ status: statusesOf(p), q: p.get("q") ?? "", project: p.get("project"), tag: p.get("tag") }).catch(() => null);
+    const local = await taskSync.list(localQuery(p)).catch(() => null);
     const pending = new Set((await idb.allPending().catch(() => [])).map((x) => x.id));
     if (!local || !pending.size) return l;
     const mine = local.tasks.filter((t) => pending.has(t.id));
@@ -91,7 +107,7 @@ export async function fetchTaskList(p: URLSearchParams): Promise<AppTaskList> {
     return { ...l, tasks: [...mine, ...l.tasks.filter((t) => !pending.has(t.id) && (!statuses.length || statuses.includes(t.status)))] };
   } catch (e) {
     if (!isNetworkError(e)) throw e;
-    return taskSync.list({ status: statusesOf(p), q: p.get("q") ?? "", project: p.get("project"), tag: p.get("tag") });
+    return taskSync.list(localQuery(p));
   }
 }
 
