@@ -403,7 +403,7 @@ export function MemoPage({ id: initialId }: { id: number | "new" }) {
     <div className="flex h-full w-full min-w-0 bg-ground">
       <div className="mx-auto flex h-full w-full max-w-[820px] min-w-0 flex-col lg:max-w-none">
         {/* 上: 戻る・場所・保存の状態・メニュー */}
-        <div className="flex items-center gap-1 px-2 pb-1 pt-[max(env(safe-area-inset-top),10px)]">
+        <div className="flex items-center gap-1 px-2 pb-1 pt-2">
           <button onClick={back} aria-label="戻る" className="flex size-11 flex-none items-center justify-center text-ink-2 lg:hidden">
             <svg width={20} height={20} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>
           </button>

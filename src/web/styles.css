@@ -56,6 +56,9 @@
 }
 
 /* 黒基調。data-theme は theme.ts が決める（自動ならスマホの設定に合わせる。システム画面で白・黒に固定もできる） */
+:root {
+  --topbar-h: 48px;
+}
 :root[data-theme="dark"] {
   color-scheme: dark;
   --color-ground: #0d0d0f;

@@ -4,7 +4,7 @@ import { t as tr } from "./i18n";
 
 export function PageHead({ title, onPlus, plusLabel, settings }: { title: string; onPlus: () => void; plusLabel: string; settings?: boolean }) {
   return (
-    <div className="flex items-center gap-1.5 px-4 pb-2 pt-[max(env(safe-area-inset-top),14px)]">
+    <div className="flex items-center gap-1.5 px-4 pb-2 pt-3">
       <h1 className="m-0 min-w-0 flex-1 truncate text-[22px] font-bold">{tr(title)}</h1>
       <button onClick={onPlus} aria-label={plusLabel} title={plusLabel} className="flex size-8 flex-none items-center justify-center rounded-full bg-ink text-paper">
         <svg width={15} height={15} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.4} aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>

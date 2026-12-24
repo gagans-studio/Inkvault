@@ -16,7 +16,7 @@ import { PageHead } from "./pagehead";
 import { SetupSheet, Sheet, UnlockPanel, secretWarning, useUnlocked } from "./SecretMemo";
 import { Glyph, useConfirm } from "./sheet";
 import { CopyRef, toast } from "./touch";
-import { Icon, Nav, RAIL, ago } from "./ui";
+import { Icon, ago } from "./ui";
 import { Author } from "./author";
 
 type Kind = "item" | "template";
@@ -233,7 +233,7 @@ function VaultEditor({ id: initialId, kind, templateId, onSaved }: { id: number 
   return (
     <div className="flex h-full w-full min-w-0 bg-ground">
       <div className="mx-auto flex h-full w-full max-w-[820px] min-w-0 flex-col lg:max-w-none">
-        <div className="flex items-center gap-1 px-2 pb-1 pt-[max(env(safe-area-inset-top),10px)]">
+        <div className="flex items-center gap-1 px-2 pb-1 pt-2">
           <button onClick={back} aria-label="戻る" className="flex size-11 flex-none items-center justify-center text-ink-2 lg:hidden">
             <svg width={20} height={20} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>
           </button>
@@ -417,7 +417,7 @@ export function VaultPage({ open, query }: { open?: number | "new"; query?: URLS
   };
 
   return (
-    <div className={`h-full ${RAIL}`}>
+    <div className={`h-full`}>
       <div className="mx-auto flex h-full w-full max-w-[520px] flex-col md:max-w-none">
         <div className="flex min-h-0 flex-1">
           <main className={`min-w-0 flex-col lg:w-[360px] lg:flex-none lg:border-r lg:border-line 2xl:w-[420px] ${open === undefined ? "flex flex-1" : "hidden lg:flex"}`}>
@@ -514,7 +514,6 @@ export function VaultPage({ open, query }: { open?: number | "new"; query?: URLS
           </section>
         </div>
         <div className={open === undefined ? "contents" : "hidden lg:contents"}>
-          <Nav current="#/vault" />
         </div>
       </div>
       {sheet === "new" && <NewSheet onClose={() => setSheet(null)} />}

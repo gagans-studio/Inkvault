@@ -4,7 +4,7 @@ import { lazy, type ReactNode, Suspense, useEffect, useRef, useState } from "rea
 import { memoRef } from "../shared/memo-ref";
 import type { MemoList, MemoSummary } from "../shared/types";
 import { PageHead } from "./pagehead";
-import { Icon, Nav, RAIL, ago } from "./ui";
+import { Icon, ago } from "./ui";
 import { FolderIcon, json, ProjectGlyph, TagIcon, useProjectEmojis } from "./memo-light";
 import { type TagNode, tagTree } from "./tag-tree";
 import { AmoebaLoader, Skeleton } from "./loading";
@@ -379,7 +379,7 @@ export function MemoListPage({ open }: { open?: number | "new" }) {
   const heading = parts.length ? parts.join(" / ") : "すべてのメモ";
 
   return (
-    <div className={`h-full ${RAIL}`}>
+    <div className={`h-full`}>
       <div className="mx-auto flex h-full w-full max-w-[520px] flex-col md:max-w-none">
         <div className="flex min-h-0 flex-1">
           <main className={`min-w-0 flex-col lg:w-[360px] lg:flex-none lg:border-r lg:border-line 2xl:w-[420px] ${route === undefined ? "flex flex-1" : "hidden lg:flex"}`}>
@@ -500,7 +500,6 @@ export function MemoListPage({ open }: { open?: number | "new" }) {
           </section>
         </div>
         <div className={route === undefined ? "contents" : "hidden lg:contents"}>
-          <Nav current="#/memos" />
         </div>
       </div>
     </div>

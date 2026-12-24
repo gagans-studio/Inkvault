@@ -4,7 +4,7 @@ import { fetchTaskList } from "./task-db";
 import { MemoLink } from "./pjmenus";
 import { openTaskMenu } from "./taskmenu";
 import { useLongPress } from "./touch";
-import { Avatar, COL, Icon, Nav, RAIL, profileOf } from "./ui";
+import { Avatar, COL, Icon, profileOf } from "./ui";
 import { localDay } from "../shared/time";
 
 const RING = { permission: "var(--color-ring-orange)", blocked: "var(--color-ring-orange)", review: "var(--color-ring-lime)", triage: "#8FB8FF", note: "#8FB8FF", confirm: "#B8A1FF", reply: "#B8A1FF", todo: "#B8A1FF" } as const;
@@ -66,104 +66,60 @@ function HomeAside({ snap }: { snap: Snapshot }) {
   );
 }
 
-/** Inbox（エージェントや自動の取り込みから届いた、判断待ちのもの）を題名つきで並べる */
-function InboxList({ snap }: { snap: Snapshot }) {
+/** Inbox の1行: アバター・題・状態・待ち時間。カードはこの1本だけ（上の丸い列は無い） */
+function InboxRow({ c, snap, dim }: { c: Snapshot["cards"][number]; snap: Snapshot; dim?: boolean }) {
+  const p = profileOf(snap.agents, c.agent);
+  const h = dim ? Math.floor((Date.now() - c.createdAt) / 3600_000) : staleHours(c);
+  const age = h === null ? null : h < 1 ? { short: "<1h", long: "1時間未満" } : hoursLabel(h);
   return (
-    <section className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto px-4 pb-4" aria-label="Inbox">
+    <a href={`#/card/${encodeURIComponent(c.key)}`} className={`flex items-start gap-2.5 rounded-xl border border-line bg-panel px-3 py-2.5 text-ink no-underline hover:border-line-2 ${dim ? "opacity-60" : ""}`}>
+      <Avatar p={p} size={32} ring={dim ? "var(--color-line-2)" : RING[c.kind]} />
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="line-clamp-2 text-[13.5px] font-semibold leading-snug">{c.title}</span>
+        <span className="flex items-baseline gap-1.5 text-[11px] text-mute">
+          <span>{dim ? "あとで" : c.statusLabel}</span>
+          <span>· {p.name}</span>
+          {c.source && c.source !== "app" ? <span>· {c.source}</span> : null}
+          {age && <span className={`ml-auto flex-none tabular-nums ${!dim && staleHours(c) !== null ? "font-semibold text-red-ink" : ""}`} aria-label={`${age.long}待ち`}>{age.short}</span>}
+        </span>
+      </span>
+    </a>
+  );
+}
+
+/** Inbox（エージェントや自動の取り込みから届いた、判断待ちのもの）。「あとで」に伏せたものは下に畳む */
+function InboxList({ snap }: { snap: Snapshot }) {
+  const later = snap.snoozed ?? [];
+  return (
+    <section className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto px-4 pb-4 pt-2" aria-label="Inbox">
       <div className="flex items-baseline px-1 text-[12px] font-semibold pl-label">
         Inbox<span className="ml-auto tabular-nums">{snap.cards.length}</span>
       </div>
       {snap.cards.length === 0 && <div className="px-1 text-[12.5px] text-mute">ありません</div>}
-      {snap.cards.map((c) => {
-        const p = profileOf(snap.agents, c.agent);
-        const h = staleHours(c);
-        return (
-          <a key={c.key} href={`#/card/${encodeURIComponent(c.key)}`} className="flex items-start gap-2.5 rounded-xl border border-line bg-panel px-3 py-2.5 text-ink no-underline hover:border-line-2">
-            <Avatar p={p} size={28} ring={RING[c.kind]} />
-            <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-              <span className="line-clamp-2 text-[13px] font-semibold leading-snug">{c.title}</span>
-              <span className={`text-[11px] ${h !== null ? "font-semibold text-red-ink" : "text-mute"}`}>{h !== null ? hoursLabel(h).short : c.statusLabel} · {p.name}{c.source && c.source !== "app" ? ` · ${c.source}` : ""}</span>
-            </span>
-          </a>
-        );
-      })}
+      {snap.cards.map((c) => (
+        <InboxRow key={c.key} c={c} snap={snap} />
+      ))}
+      {later.length > 0 && (
+        <details className="mt-2">
+          <summary className="cursor-pointer px-1 text-[12px] font-semibold pl-label">あとで（{later.length}）</summary>
+          <div className="mt-1.5 flex flex-col gap-1.5">
+            {later.map((c) => (
+              <InboxRow key={c.key} c={c} snap={snap} dim />
+            ))}
+          </div>
+        </details>
+      )}
     </section>
   );
 }
 
-/** カードの下に出す短い題名。先頭の【】や [] を除いて5文字 */
-export function shortTitle(title: string): string {
-  const t = title.replace(/^\s*(?:\[[^\]]*\]|【[^】]*】|（[^）]*）|\([^)]*\))\s*/, "").trim() || title.trim();
-  return [...t].slice(0, 5).join("");
-}
-const SHORT = "max-w-[68px] truncate text-[10.5px] leading-tight text-ink-2";
-
-
-export function Home({ snap, online }: { snap: Snapshot | null; online: boolean }) {
+export function Home({ snap }: { snap: Snapshot | null; online: boolean }) {
   return (
-    <div className={`h-full ${RAIL}`}>
-      <div className={`${COL} flex h-full flex-col`}>
-        <div className="kbd-fold">
-        {/* 一番上の列: 左にレポート・Inbox のカード、右端にアプリのアイコン・検索・接続状況の小さなマス */}
-        <div className="flex items-start gap-3 pb-4 pl-5 pr-4 pt-[max(env(safe-area-inset-top),14px)]">
-          {/* 右端は薄くして、カードが続いていることを見せる（右上の小さなマスで切れて見えないように） */}
-          <div className="flex min-w-0 flex-1 gap-3.5 overflow-x-auto pr-4 [mask-image:linear-gradient(to_right,black_calc(100%-28px),transparent)] [scrollbar-width:none]" role="list" aria-label="Inbox のカード">
-            <a href="#/report" className="flex w-[68px] flex-none flex-col items-center gap-1.5" role="listitem">
-              <span className="flex size-16 items-center justify-center rounded-full border-[3px] border-approve p-[3px]">
-                <span className="flex size-full items-center justify-center rounded-full bg-ink text-paper"><Icon name="insights" size={26} /></span>
-              </span>
-              <span className="text-[11px]">レポート</span>
-            </a>
-            {snap?.cards.map((c) => {
-              const p = profileOf(snap.agents, c.agent);
-              const h = staleHours(c);
-              return (
-                <a key={c.key} href={`#/card/${encodeURIComponent(c.key)}`} className="flex w-[68px] flex-none flex-col items-center gap-1" role="listitem" title={h !== null ? `${c.title}（${c.statusLabel}・${hoursLabel(h).long}待ち）` : c.title}>
-                  <Avatar p={p} size={64} ring={RING[c.kind]} />
-                  <span className={SHORT}>{shortTitle(c.title)}</span>
-                  {/* 長く待っているものは赤で「5h」「3d」「1m」（ヶ月） */}
-                  {h !== null
-                    ? <span className="max-w-[68px] truncate text-[11px] font-semibold tabular-nums text-red-ink" aria-label={`${hoursLabel(h).long}待ち`}>{hoursLabel(h).short}</span>
-                    : <span className="max-w-[68px] truncate text-[11px] text-ink-2">{c.statusLabel}</span>}
-                </a>
-              );
-            })}
-            {snap?.snoozed?.map((c) => {
-              const p = profileOf(snap.agents, c.agent);
-              // 伏せていても、届いてからの時間を出す（1時間未満は「<1h」）
-              const h = Math.floor((Date.now() - c.createdAt) / 3600_000);
-              const age = h < 1 ? { short: "<1h", long: "1時間未満" } : hoursLabel(h);
-              return (
-                <a key={c.key} href={`#/card/${encodeURIComponent(c.key)}`} className="flex w-[68px] flex-none flex-col items-center gap-1 opacity-40" role="listitem" title={`${c.title}（あとでに伏せている・${c.statusLabel}・${age.long}待ち）`}>
-                  <Avatar p={p} size={64} ring="var(--color-line-2)" />
-                  <span className={SHORT}>{shortTitle(c.title)}</span>
-                  <span className="max-w-[68px] truncate text-[11px] tabular-nums text-mute" aria-label={`${age.long}待ち`}>{age.short}</span>
-                </a>
-              );
-            })}
-            {snap && snap.cards.length === 0 && !snap.snoozed?.length && (
-              <div className="flex items-center text-xs text-mute">Inbox はありません</div>
-            )}
-          </div>
-          {/* 右上は小さく: 検索と、稼働（色の丸＋数。何かおかしければ「!」） */}
-          <div className="flex w-8 flex-none flex-col items-center gap-2 pt-1">
-            <a href="#/search" aria-label="検索" className="flex size-8 items-center justify-center rounded-full text-ink-2 hover:bg-chip">
-              <Icon name="search" size={17} />
-            </a>
-            {!online && <span title="接続を待っています" aria-label="接続を待っています" className="flex size-6 items-center justify-center rounded-full bg-orange text-[12px] font-bold text-white">!</span>}
-          </div>
-        </div>
-        </div>
-
-        <div className="flex min-h-0 flex-1 gap-4">
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        {snap && <InboxList snap={snap} />}
-        </div>
+    <div className="h-full">
+      <div className={`${COL} flex h-full min-h-0 gap-4`}>
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">{snap && <InboxList snap={snap} />}</div>
         {/* 広い画面: 右に今日のタスクと最近のメモ */}
         {snap && <HomeAside snap={snap} />}
-        </div>
-
-        <div className="kbd-fold"><Nav current="#/" /></div>
       </div>
     </div>
   );

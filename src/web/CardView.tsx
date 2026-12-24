@@ -47,7 +47,7 @@ function Remaining({ cards, current }: { cards: Card[]; current: string }) {
   const isCurrent = cards.some((c) => c.key === current);
   const shown = cards.slice(0, MAX_DOTS);
   return (
-    <div className="flex items-center gap-2.5 px-4 pt-[max(env(safe-area-inset-top),14px)]" role="status" aria-label={isCurrent ? `残り ${n} 枚（このカードを含む）` : `Inbox ${n} 枚`}>
+    <div className="flex items-center gap-2.5 px-4 pt-3" role="status" aria-label={isCurrent ? `残り ${n} 枚（このカードを含む）` : `Inbox ${n} 枚`}>
       <div className="flex min-w-0 flex-1 items-center gap-1" aria-hidden="true">
         {shown.map((c) => (
           <span
