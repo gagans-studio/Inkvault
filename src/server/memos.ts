@@ -490,9 +490,11 @@ export class MemoStore {
     const wantProjects = (opts.projects ?? (typeof opts.project === "string" ? [opts.project] : [])).slice(0, MAX_FACET_VALUES);
     if (wantProjects.length) {
       const named = wantProjects.filter((p) => p !== "");
-      const ors = [...(wantProjects.includes("") ? ["m.project_id IS NULL"] : []), ...(named.length ? [`p.name IN (${named.map(() => "?").join(",")})`] : [])];
+      // 束の名前（仕事）を選ぶと、その下（仕事/A社）も入る。タグと同じく、LIKE を使わず前方一致を substr で見る
+      const one = "(p.name = ? OR substr(p.name, 1, ?) = ?)";
+      const ors = [...(wantProjects.includes("") ? ["m.project_id IS NULL"] : []), ...named.map(() => one)];
       where.push(`(${ors.join(" OR ")})`);
-      args.push(...named);
+      for (const n of named) args.push(n, n.length + TAG_SEP.length, n + TAG_SEP);
     }
     if (opts.parent) {
       where.push("m.parent_id = ?");

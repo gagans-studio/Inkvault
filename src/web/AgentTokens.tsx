@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ago } from "./ui";
 import { toast } from "./touch";
+import { useConfirm } from "./sheet";
 
 interface Row {
   id: number;
@@ -37,6 +38,7 @@ function copy(text: string) {
 }
 
 export function AgentTokens() {
+  const { ask, node: confirmNode } = useConfirm();
   const [rows, setRows] = useState<Row[] | null>(null);
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
@@ -70,8 +72,7 @@ export function AgentTokens() {
     }
   };
 
-  const revoke = async (row: Row) => {
-    if (!confirm(`「${row.name}」のトークンを失効させます。このトークンを使っているエージェントは、すぐ書けなくなります。`)) return;
+  const doRevoke = async (row: Row) => {
     const r = await fetch(`/api/tokens/${row.id}`, { method: "DELETE" });
     if (!r.ok) setError(`失効できなかった（HTTP ${r.status}）`);
     else {
@@ -80,8 +81,11 @@ export function AgentTokens() {
     }
   };
 
+  const revoke = (row: Row) => ask(`「${row.name}」のトークンを失効させます。このトークンを使っているエージェントは、すぐ書けなくなります。`, () => void doRevoke(row), "失効させる");
+
   return (
     <div className="mx-4 mt-2 flex flex-col gap-3">
+      {confirmNode}
       <div className="rounded-xl border border-line bg-panel px-3.5 py-3 text-[13px]">
         <div className="font-semibold">エージェントの接続</div>
         <div className="mt-0.5 text-[11px] text-mute">

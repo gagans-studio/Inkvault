@@ -184,6 +184,43 @@ export function IconButton({
   );
 }
 
+/** パスワードなどを1行で聞く入力。ask(説明, 受け取る関数) で開き、node を画面のどこかに置く（ブラウザ標準の prompt の代わり） */
+export function usePrompt() {
+  const [req, setReq] = useState<{ text: string; run: (value: string) => void; label?: string; secret?: boolean } | null>(null);
+  const [value, setValue] = useState("");
+  const close = () => {
+    setReq(null);
+    setValue("");
+  };
+  const node = req && (
+    <Sheet label="入力" onClose={close}>
+      <SheetCard>
+        <form
+          className="flex flex-col gap-3 p-3.5"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!value) return;
+            const run = req.run;
+            const v = value;
+            close();
+            run(v);
+          }}
+        >
+          <label className="flex flex-col gap-2 px-0.5 text-[13.5px] leading-relaxed text-ink-2">
+            {req.text}
+            <input autoFocus type={req.secret ? "password" : "text"} value={value} onChange={(e) => setValue(e.target.value)} autoComplete="off" className="h-11 rounded-xl border border-line bg-panel px-3 text-[15px] text-ink outline-none focus:border-ink" />
+          </label>
+          <div className="flex gap-2">
+            <button type="button" onClick={close} className="h-11 flex-1 rounded-2xl bg-chip/70 text-[14px] font-medium text-ink">キャンセル</button>
+            <button type="submit" disabled={!value} className="h-11 flex-1 rounded-2xl bg-approve text-[14px] font-semibold text-on-approve disabled:opacity-50">{req.label ?? "OK"}</button>
+          </div>
+        </form>
+      </SheetCard>
+    </Sheet>
+  );
+  return { ask: (text: string, run: (value: string) => void, opts: { label?: string; secret?: boolean } = {}) => setReq({ text, run, ...opts }), node };
+}
+
 /** 取り返しのつかない操作の前に出す警告。ask(文, 実行する関数) で開き、node を画面のどこかに置く */
 export function useConfirm() {
   const [req, setReq] = useState<{ text: string; run: () => void; label?: string; tone?: ConfirmTone } | null>(null);

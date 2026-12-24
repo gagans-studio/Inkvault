@@ -6,7 +6,8 @@ import type { MemoList, MemoSummary } from "../shared/types";
 import { PageHead } from "./pagehead";
 import { Icon, Nav, RAIL, ago } from "./ui";
 import { E2eeIcon, SecretBadges } from "./memo-badge";
-import { json, ProjectGlyph, TagIcon, useProjectEmojis } from "./memo-light";
+import { FolderIcon, json, ProjectGlyph, TagIcon, useProjectEmojis } from "./memo-light";
+import { type TagNode, tagTree } from "./tag-tree";
 import { AmoebaLoader, Skeleton } from "./loading";
 import { Glyph, useConfirm } from "./sheet";
 import { DEFAULT_SORT, filterCount, filterMemos, isMemoSort, type MemoFilter, type MemoSort, NO_FILTER, SORTS, sortMemos } from "./memo-order";
@@ -125,12 +126,63 @@ function groupByDate(memos: MemoSummary[]): [string, MemoSummary[]][] {
   return out;
 }
 
-/**
- * 絞り込みメニューの中のプロジェクトとタグ。どちらも複数選べる（押すたびに足す・外す）。
- * プロジェクトは「どれか」。タグは「すべて含む（AND）」か「どれか（OR）」を切り替える。プロジェクトとタグを両方選んだときは、両方に当てはまるメモ
- */
-function FilterFacets({ list, projects, tags, mode, toggleProject, toggleTag, setMode }: { list: MemoList; projects: string[]; tags: string[]; mode: TagMode; toggleProject: (p: string) => void; toggleTag: (t: string) => void; setMode: (m: TagMode) => void }) {
+const Chevron = ({ size = 14 }: { size?: number }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
+);
+
+/** 絞り込みメニューの中の「プロジェクト」。「/」で束ねた木。束を選ぶと、その下のプロジェクトも入る（どれか） */
+function ProjectPanel({ list, projects, toggle }: { list: MemoList; projects: string[]; toggle: (p: string) => void }) {
   const emojis = useProjectEmojis();
+  const counts = new Map(list.projects.map((p) => [p.name, p.count]));
+  const names = [...list.projects.map((p) => p.name), ...projects.filter((p) => p && !counts.has(p))];
+  const [closed, setClosed] = useState<ReadonlySet<string>>(() => new Set());
+  const flip = (path: string) =>
+    setClosed((c) => {
+      const n = new Set(c);
+      if (n.has(path)) n.delete(path);
+      else n.add(path);
+      return n;
+    });
+  /** 束（またはその下）の件数。束の名前そのものが付いたメモも含む */
+  const under = (n: TagNode): number => (counts.get(n.path) ?? 0) + n.children.reduce((s, c) => s + under(c), 0);
+  const walk = (n: TagNode, depth: number): ReactNode => {
+    const on = projects.includes(n.path);
+    const folder = n.children.length > 0;
+    const open = !closed.has(n.path);
+    return (
+      <div key={n.path}>
+        <div className="flex items-center" style={{ paddingLeft: depth * 14 }}>
+          <button role="menuitemcheckbox" aria-checked={on} onClick={() => toggle(n.path)} className={`${ROW} min-w-0 flex-1`}>
+            {folder ? <FolderIcon size={14} /> : <ProjectGlyph emoji={emojis[n.path]} />}
+            <span className="min-w-0 flex-1 truncate" title={n.path}>{n.label}</span>
+            <span className="flex-none text-[11px] tabular-nums text-mute">{under(n)}</span>
+            <span className="w-4 flex-none">{on && <Glyph name="check" size={16} />}</span>
+          </button>
+          {folder && (
+            <button type="button" onClick={() => flip(n.path)} aria-expanded={open} aria-label={`束 ${n.path} を${open ? "閉じる" : "開く"}`} className="mr-1 flex size-8 flex-none items-center justify-center rounded-lg text-mute hover:bg-chip">
+              <span className={`transition-transform ${open ? "rotate-90" : ""}`}><Chevron /></span>
+            </button>
+          )}
+        </div>
+        {folder && open && n.children.map((c) => walk(c, depth + 1))}
+      </div>
+    );
+  };
+  return (
+    <div role="group" aria-label="プロジェクト">
+      <div className="px-4 pb-1 pt-1 text-[11px] text-mute">どれか。束を選ぶと、中のプロジェクトも入る</div>
+      {tagTree(names).map((n) => walk(n, 0))}
+      <button role="menuitemcheckbox" aria-checked={projects.includes("")} onClick={() => toggle("")} className={ROW}>
+        <span className="w-[14px] flex-none" />
+        <span className="flex-1">未仕訳</span>
+        <span className="w-4 flex-none">{projects.includes("") && <Glyph name="check" size={16} />}</span>
+      </button>
+    </div>
+  );
+}
+
+/** 絞り込みメニューの中の「タグ」。「すべて含む（AND）」と「どれか（OR）」を切り替える */
+function TagPanel({ list, tags, mode, toggle, setMode }: { list: MemoList; tags: string[]; mode: TagMode; toggle: (t: string) => void; setMode: (m: TagMode) => void }) {
   const maxCount = Math.max(1, ...list.tags.map((t) => t.count));
   const weight = (n: number) => Math.max(0, Math.min(1, maxCount <= 1 ? 0.5 : Math.log(n) / Math.log(maxCount)));
   // タグ: 白地に細い線の静かなチップ。よく使うタグほど少し大きく・濃く（件数の対数で w は 0〜1）
@@ -138,58 +190,36 @@ function FilterFacets({ list, projects, tags, mode, toggleProject, toggleTag, se
     `inline-flex max-w-full items-center gap-1 rounded-lg border px-2 py-[3px] text-left leading-tight transition-colors ${
       on ? "border-ink bg-ink font-semibold text-paper" : `border-line bg-panel hover:border-line-2 hover:text-ink ${w > 0.6 ? "font-medium text-ink" : "text-ink-2"}`
     }`;
-  const head = "px-4 pb-1 pt-2 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-mute";
   const names = [...list.tags.map((t) => t.name), ...tags.filter((t) => !list.tags.some((x) => x.name === t))];
   return (
-    <>
-      {(list.projects.length > 0 || projects.length > 0) && (
-        <div role="group" aria-label="プロジェクト" className="border-t border-line">
-          <div className={head}>プロジェクト<span className="pl-1.5 font-normal normal-case tracking-normal">どれか</span></div>
-          {list.projects.map((p) => (
-            <button key={p.name} role="menuitemcheckbox" aria-checked={projects.includes(p.name)} onClick={() => toggleProject(p.name)} className={ROW}>
-              <ProjectGlyph emoji={emojis[p.name]} />
-              <span className="min-w-0 flex-1 truncate">{p.name}</span>
-              <span className="flex-none text-[11px] tabular-nums text-mute">{p.count}</span>
-              <span className="w-4 flex-none">{projects.includes(p.name) && <Glyph name="check" size={16} />}</span>
+    <div role="group" aria-label="タグ" className="pb-2">
+      <div className="flex items-center gap-1.5 px-4 pb-1 pt-1 text-[11px] text-mute">
+        <TagIcon size={12} />
+        <span className="flex-1">{mode === "or" ? "どれかを含む" : "すべてを含む"}</span>
+        <span className="flex overflow-hidden rounded-md border border-line" role="radiogroup" aria-label="タグの組み合わせ">
+          {([["and", "すべて含む"], ["or", "どれか"]] as const).map(([v, label]) => (
+            <button key={v} role="radio" aria-checked={mode === v} onClick={() => setMode(v)} className={`px-2 py-0.5 text-[11px] font-semibold ${mode === v ? "bg-ink text-paper" : "bg-panel text-ink-2 hover:bg-chip"}`}>
+              {label}
             </button>
           ))}
-          <button role="menuitemcheckbox" aria-checked={projects.includes("")} onClick={() => toggleProject("")} className={ROW}>
-            <span className="w-[14px] flex-none" />
-            <span className="flex-1">未仕訳</span>
-            <span className="w-4 flex-none">{projects.includes("") && <Glyph name="check" size={16} />}</span>
-          </button>
-        </div>
-      )}
-      {names.length > 0 && (
-        <div role="group" aria-label="タグ" className="border-t border-line pb-2">
-          <div className={`${head} flex items-center gap-1.5`}>
-            <TagIcon size={12} />
-            タグ
-            <span className="ml-auto flex overflow-hidden rounded-md border border-line normal-case tracking-normal" role="radiogroup" aria-label="タグの組み合わせ">
-              {([["and", "すべて含む"], ["or", "どれか"]] as const).map(([v, label]) => (
-                <button key={v} role="radio" aria-checked={mode === v} onClick={() => setMode(v)} className={`px-2 py-0.5 text-[11px] font-semibold ${mode === v ? "bg-ink text-paper" : "bg-panel text-ink-2 hover:bg-chip"}`}>
-                  {label}
-                </button>
-              ))}
-            </span>
-          </div>
-          <div className="flex flex-wrap items-center gap-1.5 px-4 pt-1">
-            {names.map((name) => {
-              const on = tags.includes(name);
-              const n = list.tags.find((t) => t.name === name)?.count;
-              const w = n === undefined ? 0 : weight(n);
-              return (
-                <button key={name} role="menuitemcheckbox" aria-checked={on} title={n === undefined ? name : `${name}（${n}）`} className={tagChip(on, w)} style={{ fontSize: 12 + Math.round(w * 3) / 2 }} onClick={() => toggleTag(name)}>
-                  <span aria-hidden="true" className={`flex-none ${on ? "opacity-60" : "text-mute"}`}>#</span>
-                  <span className="min-w-0 truncate">{name}</span>
-                  {n !== undefined && <span className={`flex-none pl-0.5 text-[10px] font-normal tabular-nums ${on ? "opacity-60" : "text-mute"}`}>{n}</span>}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
-    </>
+        </span>
+      </div>
+      {names.length === 0 && <div className="px-4 py-3 text-[12.5px] text-mute">タグはまだありません</div>}
+      <div className="flex flex-wrap items-center gap-1.5 px-4 pt-1">
+        {names.map((name) => {
+          const on = tags.includes(name);
+          const n = list.tags.find((t) => t.name === name)?.count;
+          const w = n === undefined ? 0 : weight(n);
+          return (
+            <button key={name} role="menuitemcheckbox" aria-checked={on} title={n === undefined ? name : `${name}（${n}）`} className={tagChip(on, w)} style={{ fontSize: 12 + Math.round(w * 3) / 2 }} onClick={() => toggle(name)}>
+              <span aria-hidden="true" className={`flex-none ${on ? "opacity-60" : "text-mute"}`}>#</span>
+              <span className="min-w-0 truncate">{name}</span>
+              {n !== undefined && <span className={`flex-none pl-0.5 text-[10px] font-normal tabular-nums ${on ? "opacity-60" : "text-mute"}`}>{n}</span>}
+            </button>
+          );
+        })}
+      </div>
+    </div>
   );
 }
 
@@ -366,6 +396,7 @@ export function MemoListPage({ open }: { open?: number | "new" }) {
 
   // ── まとめて E2EE 化（選ぶモード） ──
   const { ask, node: confirmNode } = useConfirm();
+  const [facetTab, setFacetTab] = useState<"basic" | "project" | "tag" | "author">("basic");
   const [selecting, setSelecting] = useState(false);
   const [picked, setPicked] = useState<Set<number>>(new Set());
   const [busy, setBusy] = useState<string | null>(null);
@@ -469,44 +500,65 @@ export function MemoListPage({ open }: { open?: number | "new" }) {
                 }
               </PopButton>
               <PopButton icon="filter" label="絞り込み" active={nFilter > 0} dot={nFilter > 0} wide>
-                {() => (
-                  <>
-                    <button role="menuitemcheckbox" aria-checked={filter.pinned} onClick={() => setFilter({ ...filter, pinned: !filter.pinned })} className={ROW}>
-                      <Glyph name="pin" size={16} />
-                      <span className="flex-1">ピン留め</span>
-                      {filter.pinned && <Glyph name="check" size={16} />}
-                    </button>
-                    <button role="menuitemcheckbox" aria-checked={filter.secret} onClick={() => setFilter({ ...filter, secret: !filter.secret })} className={ROW}>
-                      <E2eeIcon size={16} />
-                      <span className="flex-1">E2EE</span>
-                      {filter.secret && <Glyph name="check" size={16} />}
-                    </button>
-                    <button role="menuitemcheckbox" aria-checked={archived} onClick={toggleArchived} className={ROW}>
-                      <Glyph name="archive" size={16} />
-                      <span className="flex-1">アーカイブ</span>
-                      {archived && <Glyph name="check" size={16} />}
-                    </button>
-                    {authors.length > 1 && (
-                      <>
-                        <div className="px-4 pb-1 pt-2 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-mute">書き手</div>
-                        {authors.map((a) => (
-                          <button key={a} role="menuitemradio" aria-checked={filter.author === a} onClick={() => setFilter({ ...filter, author: filter.author === a ? null : a })} className={ROW}>
-                            <Author a={a} size={16} />
-                            <span className="min-w-0 flex-1 truncate">{a}</span>
-                            {filter.author === a && <Glyph name="check" size={16} />}
+                {() => {
+                  // 項目が多いので、最初に分類（基本・プロジェクト・タグ・書き手）を選び、その分類の中身だけを出す
+                  const tabs = [
+                    { id: "basic" as const, label: "基本", n: Number(filter.pinned) + Number(filter.secret) + Number(archived) },
+                    ...(list && (list.projects.length > 0 || projects.length > 0) ? [{ id: "project" as const, label: "プロジェクト", n: projects.length }] : []),
+                    ...(list && (list.tags.length > 0 || tags.length > 0) ? [{ id: "tag" as const, label: "タグ", n: tags.length }] : []),
+                    ...(authors.length > 1 ? [{ id: "author" as const, label: "書き手", n: filter.author ? 1 : 0 }] : []),
+                  ];
+                  const cur = tabs.some((x) => x.id === facetTab) ? facetTab : "basic";
+                  return (
+                    <>
+                      <div role="tablist" aria-label="絞り込みの分類" className="flex flex-wrap gap-1 px-2.5 pb-1.5 pt-1">
+                        {tabs.map((x) => (
+                          <button key={x.id} role="tab" aria-selected={cur === x.id} onClick={() => setFacetTab(x.id)} className={`flex min-h-7 items-center gap-1 rounded-pill px-2.5 text-[12px] ${cur === x.id ? "bg-ink font-semibold text-paper" : "bg-chip text-ink-2 hover:bg-line/60"}`}>
+                            {x.label}
+                            {x.n > 0 && <span className={`rounded-full px-1.5 text-[10.5px] font-semibold tabular-nums ${cur === x.id ? "bg-paper/25" : "bg-ink text-paper"}`}>{x.n}</span>}
                           </button>
                         ))}
-                      </>
-                    )}
-                    {list && <FilterFacets list={list} projects={projects} tags={tags} mode={tagMode} toggleProject={(p) => toggleIn("project", p)} toggleTag={(t) => toggleIn("tag", t)} setMode={setTagMode} />}
-                    {nFilter > 0 && (
-                      <button role="menuitem" onClick={clearFilter} className={`${ROW} border-t border-line text-mute`}>
-                        <Glyph name="close" size={16} />
-                        絞り込みを外す
-                      </button>
-                    )}
-                  </>
-                )}
+                      </div>
+                      <div role="tabpanel" className="border-t border-line pt-1">
+                        {cur === "basic" && (
+                          <>
+                            <button role="menuitemcheckbox" aria-checked={filter.pinned} onClick={() => setFilter({ ...filter, pinned: !filter.pinned })} className={ROW}>
+                              <Glyph name="pin" size={16} />
+                              <span className="flex-1">ピン留め</span>
+                              {filter.pinned && <Glyph name="check" size={16} />}
+                            </button>
+                            <button role="menuitemcheckbox" aria-checked={filter.secret} onClick={() => setFilter({ ...filter, secret: !filter.secret })} className={ROW}>
+                              <E2eeIcon size={16} />
+                              <span className="flex-1">E2EE</span>
+                              {filter.secret && <Glyph name="check" size={16} />}
+                            </button>
+                            <button role="menuitemcheckbox" aria-checked={archived} onClick={toggleArchived} className={ROW}>
+                              <Glyph name="archive" size={16} />
+                              <span className="flex-1">アーカイブ</span>
+                              {archived && <Glyph name="check" size={16} />}
+                            </button>
+                          </>
+                        )}
+                        {cur === "project" && list && <ProjectPanel list={list} projects={projects} toggle={(p) => toggleIn("project", p)} />}
+                        {cur === "tag" && list && <TagPanel list={list} tags={tags} mode={tagMode} toggle={(t) => toggleIn("tag", t)} setMode={setTagMode} />}
+                        {cur === "author" &&
+                          authors.map((a) => (
+                            <button key={a} role="menuitemradio" aria-checked={filter.author === a} onClick={() => setFilter({ ...filter, author: filter.author === a ? null : a })} className={ROW}>
+                              <Author a={a} size={16} />
+                              <span className="min-w-0 flex-1 truncate">{a}</span>
+                              {filter.author === a && <Glyph name="check" size={16} />}
+                            </button>
+                          ))}
+                      </div>
+                      {nFilter > 0 && (
+                        <button role="menuitem" onClick={clearFilter} className={`${ROW} border-t border-line text-mute`}>
+                          <Glyph name="close" size={16} />
+                          絞り込みをすべて外す
+                        </button>
+                      )}
+                    </>
+                  );
+                }}
               </PopButton>
               {/* まとめて操作（E2EE 化）: 押すと選ぶモード */}
               <button

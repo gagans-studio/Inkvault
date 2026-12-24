@@ -1,7 +1,7 @@
 // root 作業の承認（inkvault-rootd）。依頼の中身を全文見て、パスワードを入れたときだけ root が実行する。
 // パスワードはこの端末のメモリに一瞬あるだけ（保存しない・URL にもログにも出さない）。照合は root 側。
 import { biometricLabel, ownerProof, SecretInput, useOwnerSecret } from "./owner-auth";
-import { Glyph, IconButton } from "./sheet";
+import { Glyph, IconButton, useConfirm } from "./sheet";
 import { ing } from "./dots";
 import { useEffect, useRef, useState } from "react";
 import { Page, ago } from "./ui";
@@ -180,6 +180,7 @@ function Out({ label, text, truncated }: { label: string; text?: string; truncat
 }
 
 function RootDetail({ id }: { id: string }) {
+  const { ask, node: confirmNode } = useConfirm();
   const [d, setD] = useState<Detail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pw, setPw] = useState("");
@@ -256,12 +257,13 @@ function RootDetail({ id }: { id: string }) {
       setBusy(false);
     }
   };
-  const reject = async () => {
-    if (!confirm("この依頼を却下しますか？")) return;
+  const doReject = async () => {
     const { body } = await json<{ ok?: boolean; error?: string }>(`/api/root/requests/${id}/reject`, { method: "POST" });
     if (!body.ok) setMsg({ ok: false, text: body.error ?? "却下できなかった" });
     void load();
   };
+
+  const reject = () => ask("この依頼を却下します。", () => void doReject(), "却下する");
 
   const preview = d?.files.find((f) => f.name === "preview.txt")?.preview;
   const action = d && isAction(d.title) && d.files.some((f) => f.name === "action.json") && typeof preview === "string" ? { preview } : null;
@@ -378,6 +380,7 @@ function RootDetail({ id }: { id: string }) {
           </>
         )}
       </div>
+      {confirmNode}
     </Page>
   );
 }

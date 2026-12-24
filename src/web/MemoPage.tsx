@@ -495,12 +495,13 @@ export function MemoPage({ id: initialId }: { id: number | "new" }) {
     }
   };
 
-  const setArchived = async (archived: boolean) => {
+  const setArchived = async (archived: boolean, confirmed = false) => {
     if (idRef.current === null) return;
+    setMenu(false);
+    if (archived && !confirmed) return ask("このメモをアーカイブします。子のメモ・孫のメモもまとめてアーカイブされます。\n戻すときは、戻したメモだけが戻ります（子のメモは、それぞれ戻します）。", () => void setArchived(true, true), "アーカイブする");
     await flush();
     await memoSync.run();
     if (idRef.current < 0 || memoSync.status.offline) return void toast("アーカイブは、つながっているときにできる", "error");
-    if (archived && !confirm("このメモをアーカイブします。子のメモ・孫のメモもまとめてアーカイブされます。\n戻すときは、戻したメモだけが戻ります（子のメモは、それぞれ戻します）。よいですか？")) return;
     try {
       const m = await json<Memo>(await fetch(`/api/memos/${idRef.current}/${archived ? "archive" : "restore"}`, { method: "POST" }));
       await memoSync.adopt(m);
@@ -527,10 +528,10 @@ export function MemoPage({ id: initialId }: { id: number | "new" }) {
     }
   };
 
-  const deleteMemo = async () => {
+  const deleteMemo = async (confirmed = false) => {
     if (idRef.current === null) return;
     setMenu(false);
-    if (!confirm("このメモを削除します。履歴も消え、元に戻せません。子のメモは残り、このメモの親の下に移ります。よいですか？")) return;
+    if (!confirmed) return ask("このメモを削除します。履歴も消え、元に戻せません。子のメモは残り、このメモの親の下に移ります。", () => void deleteMemo(true), "削除する");
     await flush();
     await memoSync.run();
     if (idRef.current < 0 || memoSync.status.offline) return void toast("削除は、つながっているときにできる", "error");
