@@ -1,6 +1,6 @@
 // アプリの上のバー。左に今いる場所、右に検索・接続の状態・メニュー。
 // メニューのボタン: 押す → Inbox / 長押し（スマホ）・右クリック（PC）→ 扇形のメニュー。
-// ボタンを中心に、内側の輪（よく使う3つ: Tasks・Memos・Vault）と外側の輪（残りすべて）が、すき間なく扇形で並ぶ。
+// Inbox は扇に入れない（ボタンを押す）。ボタンを中心に、内側の輪（よく使う3つ: Tasks・Memos・Vault）と外側の輪（残りすべて）が、すき間なく扇形で並ぶ。
 // スマホは指を離した項目へ移る、PC は項目を押す。
 import { useEffect, useRef, useState } from "react";
 import { Badge, Icon, MENU, useBadges } from "./ui";
@@ -9,10 +9,13 @@ import { haptic } from "./touch";
 const LONG_MS = 380;
 const R0 = 36; // 内側の輪の内側（中心のボタンの外）
 const R1 = 126; // 内側の輪と外側の輪の境目
-const R2 = 222; // 外側の輪の外側
+const R2 = 232; // 外側の輪の外側
 const GAP = 3; // 扇どうしのすき間（px）
 
 type Item = (typeof MENU)[number];
+
+/** 扇に並べる項目。Inbox は右上のボタンを押せば開くので、扇には入れない（その分、1つあたりの角度が広がって文字が収まる） */
+const FAN = MENU.filter((m) => m.href !== "#/");
 
 /** 押している間・メニューを出している間は、ページ全体で文字の選択をさせない（スマホの長押しで文字が選ばれる対策） */
 const noSelect = (on: boolean) => document.documentElement.classList.toggle("gh-noselect", on);
@@ -30,7 +33,7 @@ function useHash() {
   return h;
 }
 
-/** 扇形メニューの並び。内側の輪＝MENU の main（よく使う）、外側の輪＝そのほか。
+/** 扇形メニューの並び。内側の輪＝FAN の main（よく使う）、外側の輪＝そのほか。
  * 中心はボタンそのもの。ボタンが右寄りなら左下へ、左寄りなら右下へ、下向きの四分円を開く（画面の外にはみ出さない）。
  * 角度は 90°＝真下、180°＝真横（ボタンから画面の内側へ）。各項目は同じ角度ずつ分け合い、輪のすき間は GAP だけ */
 export function layout(cx: number, cy: number) {
@@ -58,7 +61,7 @@ export function layout(cx: number, cy: number) {
       const mid = at((r0 + r1) / 2, (a0 + a1) / 2);
       return { m, outer, a0, a1, r0, r1, path, x: mid.x, y: mid.y };
     });
-  return [...ring(MENU.filter((m) => m.main), R0, R1, false), ...ring(MENU.filter((m) => !m.main), R1, R2, true)];
+  return [...ring(FAN.filter((m) => m.main), R0, R1, false), ...ring(FAN.filter((m) => !m.main), R1, R2, true)];
 }
 type Placed = ReturnType<typeof layout>[number];
 
