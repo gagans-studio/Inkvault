@@ -7,6 +7,7 @@
 // できるのは 読む・探す・作る・書き換える・追記する まで。アーカイブ（消す）は画面から、オーナーだけ。
 import { chmodSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import type { AgentProfiles } from "./agent-profiles";
 import type { HabitStore } from "./habits";
 import { MemoError, type MemoStore } from "./memos";
 import { TASK_STATUSES, TaskError, type TaskStatus, type TaskStore } from "./tasks";
@@ -47,6 +48,7 @@ export class MemoSpool {
     /** タスクが変わったら（カードを出し直す） */
     private onTasks: () => void = () => {},
     private habits: HabitStore | null = null,
+    private profiles: AgentProfiles | null = null,
   ) {
     this.inDir = join(dir, "in");
     this.outDir = join(dir, "out");
@@ -122,6 +124,11 @@ export class MemoSpool {
 
   run(op: string, a: Record<string, unknown>, author: string): unknown {
     if (op.startsWith("task.")) return this.runTask(op.slice("task.".length), a, author);
+    // 自分の表示名・色・顔（MCP の profile_get / profile_set）
+    if (op.startsWith("profile.")) {
+      if (!this.profiles) throw new MemoError("プロフィールは使えない", 404);
+      return this.profiles.run(op.slice("profile.".length), a, author);
+    }
     // 習慣は読むだけ（チェックはオーナーが画面で付ける）
     if (op === "habit.list") {
       if (!this.habits) throw new MemoError("習慣は使えない", 404);

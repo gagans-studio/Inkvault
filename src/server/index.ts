@@ -13,6 +13,7 @@ import { TaskStore } from "./tasks";
 import { ProjectStore } from "./projects";
 import { WebPush } from "./webpush";
 import { HabitStore } from "./habits";
+import { AgentProfiles } from "./agent-profiles";
 import { agentUids, MemoSpool } from "./memo-spool";
 import { chmodSync, readFileSync, rmSync } from "node:fs";
 import { Store } from "./store";
@@ -56,7 +57,9 @@ const projects = new ProjectStore(store.db, memos, tasks);
 const habits = new HabitStore(store.db);
 hub.setTasks(tasks);
 const memoAgents = config.memoSpool ? agentUids(config.memoAgents, readFileSync("/etc/passwd", "utf8")) : new Map<number, string>();
-const spool = new MemoSpool(memos, config.memoSpool || "/nonexistent", memoAgents, tasks, () => hub.changed(), habits);
+const agentProfiles = new AgentProfiles(store.db, join(config.dataDir, "avatars"), () => hub.changed());
+hub.setProfiles(agentProfiles);
+const spool = new MemoSpool(memos, config.memoSpool || "/nonexistent", memoAgents, tasks, () => hub.changed(), habits, agentProfiles);
 if (config.memoSpool) {
   spool.start();
   console.log(`メモの受け渡し: ${config.memoSpool}（${[...memoAgents.values()].join(", ") || "使えるユーザーなし"}）`);
