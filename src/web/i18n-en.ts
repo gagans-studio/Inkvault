@@ -27,8 +27,6 @@ export const EN: Record<string, string> = {
   設定: "Settings",
   一般: "General",
   エージェント: "Agents",
-  接続: "Connections",
-  使用量: "Usage",
   セキュリティ: "Security",
   表示: "Theme",
   言語: "Language",
