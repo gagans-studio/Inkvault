@@ -2,7 +2,6 @@ import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } fro
 import { AmoebaBurst } from "./amoeba";
 import { type AgentProfile, findProfile, type NavBadges } from "../shared/types";
 import { getAbout, ownerName } from "./identity";
-import { t as tr } from "./i18n";
 
 export const ME: AgentProfile = {
   id: "me",
@@ -192,9 +191,9 @@ export const RAIL = "lg:pl-[88px]";
 // 下のメニューは4つ（Inbox・タスク・メモ・習慣）と「メニュー」。ほかの画面は左から出るメニューから開く
 const TABS = [
   { href: "#/", label: "Inbox", icon: "chat" },
-  { href: "#/todos", label: "タスク", icon: "todo" },
-  { href: "#/memos", label: "メモ", icon: "memo" },
-  { href: "#/habits", label: "習慣", icon: "habit" },
+  { href: "#/todos", label: "Tasks", icon: "todo" },
+  { href: "#/memos", label: "Memos", icon: "memo" },
+  { href: "#/habits", label: "Habits", icon: "habit" },
 ] as const;
 
 /** 下のメニューの数字。画面をまたいで1つを共有し、20秒おき（と画面に戻ったとき）に取り直す */
@@ -260,24 +259,24 @@ const MENU: { href: string; to?: string; label: string; icon: string; badge?: ke
     icon: "chat",
     badge: "home",
     match: ["#/search"],
-    sub: [{ href: "#/search", label: "検索", match: "#/search" }],
+    sub: [{ href: "#/search", label: "Search", match: "#/search" }],
   },
-  { href: "#/todos", label: "タスク", icon: "todo", match: ["#/todo/", "#/calendar"], sub: [{ href: "#/todos", label: "一覧" }, { href: "#/calendar", label: "タスクカレンダー" }] },
-  { href: "#/memos", label: "メモ", icon: "memo", match: ["#/memo/"] },
-  { href: "#/vault", label: "vault", icon: "vault" },
-  { href: "#/habits", label: "習慣", icon: "habit" },
-  { href: "#/stats", label: "統計", icon: "insights" },
-  { href: "#/pj", label: "プロジェクト", icon: "pj" },
-  { href: "#/report", label: "今日のレポート", icon: "watch" },
+  { href: "#/todos", label: "Tasks", icon: "todo", match: ["#/todo/", "#/calendar"], sub: [{ href: "#/todos", label: "List" }, { href: "#/calendar", label: "Calendar" }] },
+  { href: "#/memos", label: "Memos", icon: "memo", match: ["#/memo/"] },
+  { href: "#/vault", label: "Vault", icon: "vault" },
+  { href: "#/habits", label: "Habits", icon: "habit" },
+  { href: "#/stats", label: "Stats", icon: "insights" },
+  { href: "#/pj", label: "Projects", icon: "pj" },
+  { href: "#/report", label: "Report", icon: "watch" },
   {
     href: "#/settings",
-    label: "設定",
+    label: "Settings",
     icon: "settings",
     match: ["#/system"],
     sub: [
-      { href: "#/settings", label: "一般" },
-      { href: "#/settings?tab=agents", label: "エージェント" },
-      { href: "#/settings?tab=security", label: "セキュリティ" },
+      { href: "#/settings", label: "General" },
+      { href: "#/settings?tab=agents", label: "Agents" },
+      { href: "#/settings?tab=security", label: "Security" },
     ],
   },
 ];
@@ -398,11 +397,11 @@ export function Drawer() {
                   <a href={m.to ?? m.href} tabIndex={open ? 0 : -1} aria-current={on ? "page" : undefined} className={`flex min-h-11 flex-1 items-center gap-3 px-3 text-[14.5px] no-underline ${on ? "font-semibold text-ink" : "text-ink-2"}`}>
                     <span className={`${on ? HALO_ON : HALO} flex items-center gap-3`}>
                       <span className="relative flex"><Icon name={m.icon} size={20} /><Badge n={n} /></span>
-                      {tr(m.label)}
+                      {m.label}
                     </span>
                   </a>
                   {m.sub && (
-                    <button onClick={() => fold(m.href)} tabIndex={open ? 0 : -1} aria-expanded={opened.includes(m.href)} aria-label={`${tr(m.label)}の小項目を${opened.includes(m.href) ? "畳む" : "開く"}`} className="mr-1 flex size-9 items-center justify-center rounded-lg text-mute hover:text-ink">
+                    <button onClick={() => fold(m.href)} tabIndex={open ? 0 : -1} aria-expanded={opened.includes(m.href)} aria-label={`${m.label}の小項目を${opened.includes(m.href) ? "畳む" : "開く"}`} className="mr-1 flex size-9 items-center justify-center rounded-lg text-mute hover:text-ink">
                       <svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} aria-hidden="true" className={`transition-transform duration-200 ${opened.includes(m.href) ? "" : "-rotate-90"}`}><path d="M6 9l6 6 6-6" /></svg>
                     </button>
                   )}
@@ -411,7 +410,7 @@ export function Drawer() {
                   <div className="flex flex-col pb-1 pl-11">
                     {m.sub.map((x) => (
                       <a key={x.href} href={x.href} tabIndex={open ? 0 : -1} className={`flex min-h-9 items-center rounded-lg px-2 text-[13px] no-underline ${hash === x.href || (x.match && hash.startsWith(x.match)) || (x.href === "#/settings" && hash === "#/system") ? "font-semibold text-ink" : "text-mute hover:text-ink"}`}>
-                        <span className={HALO}>{tr(x.label)}</span>
+                        <span className={HALO}>{x.label}</span>
                         {x.badge && b[x.badge] > 0 && <span className="ml-auto rounded-pill bg-orange px-1.5 text-[11px] font-bold leading-[18px] text-paper">{b[x.badge]}</span>}
                       </a>
                     ))}
@@ -442,13 +441,13 @@ export function Nav({ current }: { current: string }) {
             href={t.href}
             className={`flex min-w-16 flex-col items-center gap-1 ${current === t.href ? "text-ink" : ""}`}
             aria-current={current === t.href ? "page" : undefined}
-            aria-label={n ? `${tr(t.label)}（${n}）` : undefined}
+            aria-label={n ? `${t.label}（${n}）` : undefined}
           >
             <span className="relative">
               <Icon name={t.icon} />
               <Badge n={n} />
             </span>
-            {tr(t.label)}
+            {t.label}
           </a>
         );
       })}
@@ -457,7 +456,7 @@ export function Nav({ current }: { current: string }) {
         <span className="relative">
           <Icon name="menu" />
         </span>
-        {tr("メニュー")}
+        Menu
       </button>
     </nav>
   );
