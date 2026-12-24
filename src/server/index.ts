@@ -15,7 +15,6 @@ import { CronReportStore } from "./cron-reports";
 import { HabitStore } from "./habits";
 import { agentUids, MemoSpool } from "./memo-spool";
 import { chmodSync, readFileSync, rmSync } from "node:fs";
-import { RootClient } from "./root";
 import { Store } from "./store";
 
 const store = new Store(join(config.dataDir, "inkvault.db"));
@@ -43,7 +42,6 @@ const webRoot = relative(process.cwd(), join(import.meta.dir, "../../dist/web"))
 config.ownerName = new AppSettings(store.db).get("owner") ?? config.ownerName;
 const shares = new ShareStore(join(config.dataDir, "shares"));
 setInterval(() => shares.sweep(), 3600_000);
-const rootd = new RootClient(config.rootdSock);
 const memos = new MemoStore(store.db);
 const tasks = new TaskStore(store.db, config.taskRefPrefix);
 const projects = new ProjectStore(store.db, memos, tasks);
@@ -62,7 +60,7 @@ const assignRefs = () => {
 };
 setTimeout(assignRefs, 15_000);
 setInterval(assignRefs, 10 * 60_000);
-const app = createApp(config, hub, store, webRoot, { shares, rootd, agentRun: (op, args, author) => spool.run(op, args, author), memos, tasks, habits, cronReports, webPush, projects, feed });
+const app = createApp(config, hub, store, webRoot, { shares, agentRun: (op, args, author) => spool.run(op, args, author), memos, tasks, habits, cronReports, webPush, projects, feed });
 
 export default {
   hostname: config.host,

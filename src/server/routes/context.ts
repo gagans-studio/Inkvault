@@ -11,7 +11,6 @@ import type { Hub } from "../hub";
 import type { MemoStore } from "../memos";
 import type { NotifyFeed } from "../notify-feed";
 import type { ProjectStore } from "../projects";
-import type { RootClient } from "../root";
 import type { ShareStore } from "../share";
 import type { Store } from "../store";
 import type { TaskStore } from "../tasks";
@@ -19,7 +18,6 @@ import type { TaskStore } from "../tasks";
 /** アプリにつなぐ部品。無いものは、その機能だけ使えない */
 export interface AppServices {
   shares?: ShareStore;
-  rootd?: RootClient;
   memos?: MemoStore;
   tasks?: TaskStore;
   projects?: ProjectStore;

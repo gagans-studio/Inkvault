@@ -64,8 +64,6 @@ export const config = {
   teams: [...DEFAULT_TEAMS] as Team[],
   /** タスクの番号の頭（TASK-123 の TASK） */
   taskRefPrefix: env("INKVAULT_TASK_PREFIX", "TASK"),
-  /** root 作業の承認（inkvault-rootd）の承認用ソケット */
-  rootdSock: env("INKVAULT_ROOTD_SOCK", "/run/inkvault-rootd/app.sock"),
   /** AI からメモを読み書きする受け渡しのフォルダ（空なら使わない）。例: /var/lib/inkvault-spool/memo */
   memoSpool: env("INKVAULT_MEMO_SPOOL"),
   /** 受け渡しを使ってよい OS のユーザーと、記録に残す名前（user=名前,…） */

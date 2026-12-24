@@ -48,23 +48,6 @@ export function requireLogin(cfg: AuthConfig): MiddlewareHandler {
 }
 
 /**
- * root 作業の承認用。Tailscale の入口から来た、VPS の外の本人だけ（このうえで inkvault-rootd がパスワードを照らす）。
- * 認証なしのパスも通さない。c.get("loginName") に承認者の名前を入れる
- */
-export function requireRootLogin(cfg: AuthConfig): MiddlewareHandler {
-  return async (c, next) => {
-    if (cfg.devNoAuth) {
-      c.set("loginName", "dev");
-      return next();
-    }
-    const login = tailscaleLogin(c, cfg);
-    if (!login) return c.text("forbidden", 403);
-    c.set("loginName", `${login}（Tailscale）`);
-    return next();
-  };
-}
-
-/**
  * 別のサイトからの書き込みを断る（CSRF）。Tailscale の本人確認は Cookie と同じで、ブラウザが自動で通るので、
  * 悪いサイトを開いただけで、そこから判断や依頼を送れてしまう。読み取りは CORS で守られている。
  * Android アプリの通知のボタンは、どちらのヘッダーも付けないので通る

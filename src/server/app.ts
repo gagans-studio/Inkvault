@@ -11,7 +11,6 @@ import { cardsRoutes } from "./routes/cards";
 import { reportsRoutes } from "./routes/reports";
 import { sharesRoutes } from "./routes/shares";
 import { tasksRoutes } from "./routes/tasks";
-import { rootRoutes } from "./routes/root";
 import { memosRoutes } from "./routes/memos";
 import { projectsRoutes } from "./routes/projects";
 import { habitsRoutes } from "./routes/habits";
@@ -50,7 +49,6 @@ export function createApp(cfg: Config, hub: Hub, store: Store, webRoot: string, 
   reportsRoutes(ctx);
   sharesRoutes(ctx);
   tasksRoutes(ctx);
-  rootRoutes(ctx);
   memosRoutes(ctx);
   projectsRoutes(ctx);
   habitsRoutes(ctx);

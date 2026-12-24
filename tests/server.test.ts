@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { Hono } from "hono";
 import { createApp } from "../src/server/app";
-import { requireLogin, requireRootLogin, tailscaleEnv } from "../src/server/auth";
+import { requireLogin, tailscaleEnv } from "../src/server/auth";
 import { config } from "../src/server/config";
 import { Hub } from "../src/server/hub";
 import { deriveCards, snoozeUntil } from "../src/server/model";
@@ -263,20 +263,6 @@ describe("認証（入口は Tailscale だけ）", () => {
     expect((await app.request("/notify-relay", { method: "POST" })).status).toBe(200);
     // 前の通知ボタンの道は、もう認証なしでは通らない
     expect((await app.request("/api/act/x/y", { method: "POST" })).status).toBe(403);
-  });
-
-  test("root 作業の承認: Tailscale の入口から来た VPS の外の本人だけ。VPS 自身・TCP のヘッダーは通さない", async () => {
-    const app = new Hono();
-    app.use("*", requireRootLogin(base));
-    app.post("/api/root/approve", (c) => c.text(String(c.get("loginName" as never))));
-    const post = (headers: Record<string, string>, env?: object) => app.request("/api/root/approve", { method: "POST", headers: { ...me, ...headers } }, env);
-    const ok = await post(phone, tailscaleEnv());
-    expect(ok.status).toBe(200);
-    expect(await ok.text()).toBe("owner@example.com（Tailscale）");
-    expect((await post({ "X-Forwarded-For": "100.64.0.1" }, tailscaleEnv())).status).toBe(403); // VPS 自身（開発くん）
-    expect((await post({}, tailscaleEnv())).status).toBe(403); // 接続元なし
-    expect((await post({ ...phone, "Tailscale-User-Login": "other@example.com" }, tailscaleEnv())).status).toBe(403);
-    expect((await post(phone)).status).toBe(403); // TCP
   });
 });
 
