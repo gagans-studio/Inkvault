@@ -3,7 +3,7 @@ import { Store } from "../src/server/store";
 import { TaskStore } from "../src/server/tasks";
 import { MemoStore } from "../src/server/memos";
 import { AgentTokenStore } from "../src/server/agent-tokens";
-import { mcpAgents, writerId, writerNames } from "../src/server/mcp-agents";
+import { mcpAgents, tokenNames, writerId } from "../src/server/mcp-agents";
 import { type AgentProfile, CLAUDE_AGENT } from "../src/shared/types";
 
 const known: AgentProfile[] = [
@@ -25,19 +25,19 @@ describe("MCP でつないだエージェントを一覧に足す", () => {
     expect(known).toHaveLength(2); // 元の一覧は変えない
   });
 
-  test("トークンの名前・タスクの作成者・メモの書き手から集める（取り消したトークンは除く）", () => {
+  test("MCP でつながっているのは、取り消していないトークンの名前だけ。過去にタスクやメモを書いただけの名前は出さない", () => {
     const st = new Store(":memory:");
     const tokens = new AgentTokenStore(st.db);
     tokens.create("yomosugara");
-    const gone = tokens.create("old-agent");
-    tokens.revoke(gone.id);
-    new TaskStore(st.db).create({ title: "t" }, "reki", 1);
-    new MemoStore(st.db).create({ title: "m" } as never, "hermes/acct2", 1);
-    expect(writerNames(st.db).sort()).toEqual(["hermes/acct2", "reki", "yomosugara"]);
-    expect(mcpAgents(known, writerNames(st.db)).map((p) => p.id)).toEqual(["acct2", "reki", "yomosugara"]);
+    tokens.create("reki");
+    tokens.revoke(tokens.create("old-agent").id);
+    new TaskStore(st.db).create({ title: "t" }, "linear", 1);
+    new MemoStore(st.db).create({ title: "m" } as never, "hermes/ops", 1);
+    expect(tokenNames(st.db).sort()).toEqual(["reki", "yomosugara"]);
+    expect(mcpAgents(known, tokenNames(st.db)).map((p) => p.id)).toEqual(["reki", "yomosugara"]);
   });
 
   test("表がまだ無いデータベースでも壊れない", () => {
-    expect(writerNames(new Store(":memory:").db)).toEqual([]);
+    expect(tokenNames(new Store(":memory:").db)).toEqual([]);
   });
 });

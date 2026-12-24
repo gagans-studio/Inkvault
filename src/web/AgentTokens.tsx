@@ -37,7 +37,7 @@ function copy(text: string) {
   );
 }
 
-/** 設定のエージェントの一覧。顔（Hermes で設定した画像。無ければ頭文字）・名前・役割・id */
+/** 設定のエージェントの一覧。顔（profile_set で付けた画像。無ければ頭文字）・名前・役割・id */
 export function AgentList() {
   const agents = useAuthorAgents();
   if (!agents.length) return null;
@@ -113,7 +113,7 @@ export function AgentTokens() {
       <div className="rounded-xl border border-line bg-panel px-3.5 py-3 text-[13px]">
         <div className="font-semibold">エージェントの接続</div>
         <div className="mt-0.5 text-[11px] text-mute">
-          エージェントや AI アプリが、メモ・タスクを HTTP / MCP で書くための鍵です。アプリごとに1つ発行します。書いた記録には、付けた名前が書き手として残ります。トークン本体は発行した直後にしか見られません。
+          エージェントや AI アプリが、メモ・タスクを MCP で書くための鍵です。アプリごとに1つ発行します。書いた記録には、付けた名前が書き手として残ります。トークン本体は発行した直後にしか見られません。
         </div>
         <form
           className="mt-2.5 flex gap-2"

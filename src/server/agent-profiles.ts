@@ -46,15 +46,6 @@ export class AgentProfiles {
     }
   }
 
-  /** 保存されている id（小文字） */
-  ids(): string[] {
-    try {
-      return (this.db.query("SELECT key FROM app_settings WHERE key LIKE ?").all(`${KEY}%`) as { key: string }[]).map((r) => r.key.slice(KEY.length));
-    } catch {
-      return [];
-    }
-  }
-
   /** 書き手の名前から自分の id を決めて、読む・書く（MCP の profile_get / profile_set） */
   run(op: string, a: Record<string, unknown>, author: string): unknown {
     const id = writerId(author);
