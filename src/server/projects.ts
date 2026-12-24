@@ -63,9 +63,9 @@ export class ProjectStore {
            (SELECT COUNT(*) FROM tasks WHERE project_id = ? AND status = 'done') AS done,
            (SELECT COUNT(*) FROM tasks WHERE project_id = ? AND status IN ('inbox','todo','doing') AND due IS NOT NULL AND due < ?) AS late,
            (SELECT MIN(due) FROM tasks WHERE project_id = ? AND status IN ('inbox','todo','doing') AND due IS NOT NULL) AS next_due,
-           (SELECT COUNT(*) FROM memos WHERE project_id = ? AND archived_at IS NULL) AS memos`,
+           (SELECT COUNT(*) FROM memos WHERE project_id = ? AND archived_at IS NULL) + (SELECT COUNT(*) FROM vault_items WHERE project_id = ? AND archived_at IS NULL) AS memos`,
       )
-      .get(r.id, r.id, r.id, today(), r.id, r.id) as { open: number; done: number; late: number; next_due: string | null; memos: number };
+      .get(r.id, r.id, r.id, today(), r.id, r.id, r.id) as { open: number; done: number; late: number; next_due: string | null; memos: number };
     return {
       id: r.id,
       name: r.name,
@@ -169,6 +169,7 @@ export class ProjectStore {
     if (!from || !into) throw new ProjectError("このプロジェクトは無い", 404);
     this.db.transaction(() => {
       this.db.query("UPDATE memos SET project_id = ? WHERE project_id = ?").run(intoId, fromId);
+      this.db.query("UPDATE vault_items SET project_id = ? WHERE project_id = ?").run(intoId, fromId);
       this.db.query("UPDATE tasks SET project_id = ? WHERE project_id = ?").run(intoId, fromId);
       if (!into.description && from.description) this.db.query("UPDATE memo_projects SET description = ? WHERE id = ?").run(from.description, intoId);
       this.db.query("UPDATE memo_projects SET updated_at = ? WHERE id = ?").run(Math.max(now, into.updatedAt + 1), intoId);
@@ -181,7 +182,7 @@ export class ProjectStore {
   remove(id: number) {
     const p = this.get(id);
     if (!p) throw new ProjectError("このプロジェクトは無い", 404);
-    const left = this.db.query("SELECT (SELECT COUNT(*) FROM memos WHERE project_id = ?1) + (SELECT COUNT(*) FROM tasks WHERE project_id = ?1) AS n").get(id) as { n: number };
+    const left = this.db.query("SELECT (SELECT COUNT(*) FROM memos WHERE project_id = ?1) + (SELECT COUNT(*) FROM vault_items WHERE project_id = ?1) + (SELECT COUNT(*) FROM tasks WHERE project_id = ?1) AS n").get(id) as { n: number };
     if (left.n > 0) throw new ProjectError(`メモ・タスクが ${left.n} 件残っている。先にほかのプロジェクトにまとめる`, 409);
     this.db.query("DELETE FROM memo_projects WHERE id = ?").run(id);
   }
@@ -223,6 +224,7 @@ export class ProjectStore {
       .query(
         `SELECT name, SUM(m) AS memos, SUM(t) AS tasks, SUM(d) AS doneTasks FROM (
            SELECT tag AS name, COUNT(*) AS m, 0 AS t, 0 AS d FROM memo_tags GROUP BY tag
+           UNION ALL SELECT tag AS name, COUNT(*) AS m, 0 AS t, 0 AS d FROM vault_tags GROUP BY tag
            UNION ALL SELECT tt.tag AS name, 0 AS m, SUM(t.status != 'done') AS t, SUM(t.status = 'done') AS d
              FROM task_tags tt JOIN tasks t ON t.id = tt.task_id GROUP BY tt.tag
          ) GROUP BY name ORDER BY (SUM(m) + SUM(t) + SUM(d)) DESC, name`,
@@ -244,14 +246,16 @@ export class ProjectStore {
     if (nested) {
       if (b.startsWith(a + TAG_SEP)) throw new ProjectError("束を自分の中へは移せない", 400);
       const under = this.db
-        .query(`SELECT tag FROM memo_tags WHERE substr(tag, 1, ?) = ? UNION SELECT tag FROM task_tags WHERE substr(tag, 1, ?) = ?`)
-        .all(a.length + 1, a + TAG_SEP, a.length + 1, a + TAG_SEP) as { tag: string }[];
+        .query(`SELECT tag FROM memo_tags WHERE substr(tag, 1, ?) = ? UNION SELECT tag FROM vault_tags WHERE substr(tag, 1, ?) = ? UNION SELECT tag FROM task_tags WHERE substr(tag, 1, ?) = ?`)
+        .all(a.length + 1, a + TAG_SEP, a.length + 1, a + TAG_SEP, a.length + 1, a + TAG_SEP) as { tag: string }[];
       for (const { tag } of under) pairs.push([tag, (b + tag.slice(a.length)).slice(0, MEMO_LIMITS.tag)]);
     }
     this.db.transaction(() => {
       for (const [x, y] of pairs) {
         this.db.query("INSERT OR IGNORE INTO memo_tags (memo_id, tag) SELECT memo_id, ? FROM memo_tags WHERE tag = ?").run(y, x);
         this.db.query("DELETE FROM memo_tags WHERE tag = ?").run(x);
+        this.db.query("INSERT OR IGNORE INTO vault_tags (memo_id, tag) SELECT memo_id, ? FROM vault_tags WHERE tag = ?").run(y, x);
+        this.db.query("DELETE FROM vault_tags WHERE tag = ?").run(x);
         this.db.query("INSERT OR IGNORE INTO task_tags (task_id, tag) SELECT task_id, ? FROM task_tags WHERE tag = ?").run(y, x);
         this.db.query("DELETE FROM task_tags WHERE tag = ?").run(x);
       }
@@ -262,6 +266,7 @@ export class ProjectStore {
   removeTag(name: string) {
     const a = clean(name.replace(/^#+/, ""));
     this.db.query("DELETE FROM memo_tags WHERE tag = ?").run(a);
+    this.db.query("DELETE FROM vault_tags WHERE tag = ?").run(a);
     this.db.query("DELETE FROM task_tags WHERE tag = ?").run(a);
   }
 }

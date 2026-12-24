@@ -1,4 +1,4 @@
-// メモ（TASK-174）: Markdown の本文に、プロジェクト（1つ）とタグ（いくつでも）を付ける。
+// メモ（TASK-174）と vault: Markdown の本文に、プロジェクト（1つ）とタグ（いくつでも）を付ける。
 // 消さずにアーカイブする。保存のたびに版を memo_events に残す（後で AI が書いても誰が何を変えたか追える）。
 import type { Database } from "bun:sqlite";
 import type { Memo, MemoEvent, MemoList, MemoSummary } from "../shared/types";
@@ -27,6 +27,24 @@ export function normalizeImageUrl(v: unknown): string | null {
   }
 }
 
+/**
+ * 保存先。memo = 平文のメモ、vault = 本文を端末で暗号化（E2EE）して置く金庫。
+ * 同じ仕組み（このクラス）を、別の表（vault_items など）に向けて使う。プロジェクト（memo_projects）とタグの名前は共通
+ */
+export type StoreKind = "memo" | "vault";
+
+/** vault の表の名前に読み替える（SQL の中の memo の表だけ。memo_projects・memo_keyring は共通なので触らない） */
+export function vaultSql(sql: string): string {
+  return sql
+    .replace(/\bmemo_tags_tag\b/g, "vault_tags_tag")
+    .replace(/\bmemo_events_memo\b/g, "vault_events_item")
+    .replace(/\bmemos_(updated|parent)\b/g, "vault_items_$1")
+    .replace(/\bmemo_tags\b/g, "vault_tags")
+    .replace(/\bmemo_events\b/g, "vault_events")
+    .replace(/\bmemo_deleted\b/g, "vault_deleted")
+    .replace(/\bmemos\b/g, "vault_items");
+}
+
 export class MemoError extends Error {
   constructor(
     message: string,
@@ -47,8 +65,8 @@ export interface MemoInput {
   headerImage?: string | null;
   /** 作るときの親。変えるのは setParent */
   parentId?: number | null;
-  /** 秘密にする・戻す。true なら body は暗号文、false なら平文を同時に渡す（画面だけ） */
-  secret?: boolean;
+  /** vault だけ: 項目（item）かテンプレート（template）か。作るときだけ決める */
+  kind?: "item" | "template";
 }
 
 interface MemoRow {
@@ -65,6 +83,7 @@ interface MemoRow {
   header_image: string | null;
   secret: number;
   aliases: string | null;
+  kind?: string;
 }
 
 /** 空白をまとめ、前後を落とす */
@@ -109,9 +128,21 @@ export function memoTitle(title: string, body: string): string {
 export class MemoStore {
   /** アプリ全体の検索（/api/search）にも載せる。アーカイブしたものは外す */
   private search: SearchIndex;
+  private db: Database;
+  private readonly vault: boolean;
 
-  constructor(private db: Database) {
-    this.search = new SearchIndex(db);
+  constructor(rawDb: Database, readonly kind: StoreKind = "memo") {
+    this.vault = kind === "vault";
+    this.search = new SearchIndex(rawDb);
+    // vault は同じ SQL を、表の名前だけ読み替えて走らせる
+    const db: Database = this.vault
+      ? ({
+          query: (sql: string) => rawDb.query(vaultSql(sql)),
+          exec: (sql: string) => rawDb.exec(vaultSql(sql)),
+          transaction: (f: never) => rawDb.transaction(f),
+        } as unknown as Database)
+      : rawDb;
+    this.db = db;
     db.exec(`
       CREATE TABLE IF NOT EXISTS memo_projects (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -164,6 +195,8 @@ export class MemoStore {
     if (!cols.includes("secret")) db.exec("ALTER TABLE memos ADD COLUMN secret INTEGER NOT NULL DEFAULT 0");
     // エイリアス（別名）。JSON の配列。検索で引くだけなので、タグのような別表にしない
     if (!cols.includes("aliases")) db.exec("ALTER TABLE memos ADD COLUMN aliases TEXT NOT NULL DEFAULT '[]'");
+    // vault: 項目かテンプレートか
+    if (this.vault && !cols.includes("kind")) db.exec("ALTER TABLE memos ADD COLUMN kind TEXT NOT NULL DEFAULT 'item'");
     db.exec("PRAGMA secure_delete = ON");
     // 鍵束（暗号化された MK の包み）。1 件だけ。サーバーは中身を読めない
     db.exec(`
@@ -181,9 +214,13 @@ export class MemoStore {
     // 起動時に索引を合わせる（中身が同じなら upsert は何もしない）
     const ids = this.db.query("SELECT id FROM memos WHERE archived_at IS NULL").all() as { id: number }[];
     for (const { id } of ids) this.index(this.get(id)!);
+    // vault の表は、プロジェクト・タグの管理（projects.ts）も数えるので、メモだけ使う場合も用意しておく
+    if (!this.vault) new MemoStore(rawDb, "vault");
   }
 
   private index(m: Memo) {
+    // vault は全文検索（アプリ全体の検索）に載せない。番号がメモと重なるので、混ざらないように
+    if (this.vault) return;
     if (m.archivedAt) return this.search.remove("memo", String(m.id));
     const meta = [m.project, ...m.tags.map((t) => `#${t}`), ...(m.aliases ?? [])].filter(Boolean).join(" ");
     // 秘密のメモは本文（暗号文）を索引に入れない。題・プロジェクト・タグだけ
@@ -244,6 +281,7 @@ export class MemoStore {
       pinnedAt: r.pinned_at,
       headerImage: r.header_image,
       ...(r.secret ? { secret: true } : {}),
+      ...(this.vault ? { kind: r.kind === "template" ? ("template" as const) : ("item" as const) } : {}),
     };
   }
 
@@ -261,15 +299,15 @@ export class MemoStore {
   }
 
   create(input: MemoInput, author: string, now = Date.now()): Memo {
-    // 秘密のメモは、新しく作るときは作れない（id が暗号文に結び付くので、作ってから秘密にする）
-    if (input.secret) throw new MemoError("秘密にするのは、作ったあとで（メモの id が要る）", 400);
-    const body = (input.body ?? "").slice(0, MEMO_LIMITS.body);
-    if (!clean(input.title ?? "") && !body.trim()) throw new MemoError("題か本文が要る", 400);
+    // vault の本文は暗号文で、id が暗号文に結び付く。作るときは空にして、id を受け取った画面が暗号化して書く
+    const body = this.vault ? "" : (input.body ?? "").slice(0, MEMO_LIMITS.body);
+    if (!clean(input.title ?? "") && !body.trim() && !this.vault) throw new MemoError("題か本文が要る", 400);
     return this.db.transaction(() => {
       const r = this.db
         .query("INSERT INTO memos (title, body, project_id, author, created_at, updated_at, header_image, aliases) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
         .run(memoTitle(input.title ?? "", body), body, this.projectId(input.project, now), author, now, now, normalizeImageUrl(input.headerImage), JSON.stringify(normalizeAliases(input.aliases)));
       const id = Number(r.lastInsertRowid);
+      if (this.vault) this.db.query("UPDATE memos SET secret = 1, kind = ? WHERE id = ?").run(input.kind === "template" ? "template" : "item", id);
       this.setTags(id, normalizeTags(input.tags));
       // 親が消えていても書いた分は失わない（オフラインで作ったメモが同期で止まらないように）
       if (input.parentId && this.get(input.parentId)) this.db.query("UPDATE memos SET parent_id = ? WHERE id = ?").run(input.parentId, id);
@@ -304,49 +342,25 @@ export class MemoStore {
       const cur = this.must(id);
       if (input.baseUpdatedAt !== undefined && input.baseUpdatedAt !== cur.updatedAt)
         throw new MemoError("ほかで書き換えられています。開き直してください", 409);
-      const toSecret = input.secret === true && !cur.secret;
-      const toPlain = input.secret === false && !!cur.secret;
-      if (input.body !== undefined && (cur.secret || input.secret) && author !== SECRET_WRITER) throw new MemoError("秘密のメモの本文は画面からだけ書き換えられる", 409);
-      if (toSecret && (typeof input.body !== "string" || input.body === cur.body)) throw new MemoError("秘密にするには、暗号化した本文を一緒に渡す", 400);
-      if (toPlain && (typeof input.body !== "string" || isEnvelope(input.body))) throw new MemoError("秘密をやめるには、開いた本文を一緒に渡す", 400);
-      const secret = toSecret ? true : toPlain ? false : !!cur.secret;
-      const body = input.body !== undefined ? (secret ? this.secretBody(input.body) : input.body.slice(0, MEMO_LIMITS.body)) : cur.body;
-      // 秘密のメモの題は、本文（暗号文）の先頭から作らない
-      const title = input.title !== undefined ? memoTitle(input.title, secret ? "" : body) : cur.title;
+      if (input.body !== undefined && this.vault && author !== SECRET_WRITER) throw new MemoError("vault の本文は画面からだけ書き換えられる", 409);
+      const body = input.body !== undefined ? (this.vault ? this.secretBody(input.body) : input.body.slice(0, MEMO_LIMITS.body)) : cur.body;
+      // vault の題は、本文（暗号文）の先頭から作らない
+      const title = input.title !== undefined ? memoTitle(input.title, this.vault ? "" : body) : cur.title;
       const projectId = input.project !== undefined ? this.projectId(input.project, now) : this.projectId(cur.project, now);
       const tags = input.tags !== undefined ? normalizeTags(input.tags) : cur.tags;
       const headerImage = input.headerImage !== undefined ? normalizeImageUrl(input.headerImage) : cur.headerImage ?? null;
       const aliases = input.aliases !== undefined ? normalizeAliases(input.aliases) : (cur.aliases ?? []);
-      const same = !toSecret && !toPlain && headerImage === (cur.headerImage ?? null) && aliases.join("\n") === (cur.aliases ?? []).join("\n") && title === cur.title && body === cur.body && (input.project === undefined || clean(input.project ?? "") === (cur.project ?? "")) && tags.join("\n") === cur.tags.join("\n");
+      const same = headerImage === (cur.headerImage ?? null) && aliases.join("\n") === (cur.aliases ?? []).join("\n") && title === cur.title && body === cur.body && (input.project === undefined || clean(input.project ?? "") === (cur.project ?? "")) && tags.join("\n") === cur.tags.join("\n");
       if (same) return cur;
       // 同じ時刻に2回保存しても baseUpdatedAt が区別できるように進める
       const at = Math.max(now, cur.updatedAt + 1);
-      this.db.query("UPDATE memos SET title = ?, body = ?, project_id = ?, header_image = ?, secret = ?, aliases = ?, updated_at = ? WHERE id = ?").run(title, body, projectId, headerImage, secret ? 1 : 0, JSON.stringify(aliases), at, id);
+      this.db.query("UPDATE memos SET title = ?, body = ?, project_id = ?, header_image = ?, aliases = ?, updated_at = ? WHERE id = ?").run(title, body, projectId, headerImage, JSON.stringify(aliases), at, id);
       this.setTags(id, tags);
-      // 秘密にした: 前の版の平文を、履歴・索引から消す（履歴の本文は空にする）
-      if (toSecret) this.scrubHistory(id);
       const m = this.must(id);
       this.event(m, "edit", author, at);
       this.index(m);
-      if (toSecret) this.reclaim();
       return m;
     })();
-  }
-
-  /** このメモの履歴の本文を空にする（秘密にしたとき。題・日時・誰が書いたかは残す） */
-  private scrubHistory(id: number) {
-    this.db.query("UPDATE memo_events SET body = '' WHERE memo_id = ?").run(id);
-  }
-
-  /** 消した平文が DB のファイル（空きページ・WAL）に残らないようにする。secure_delete で上書き済みなので、WAL を畳む */
-  private reclaim() {
-    try {
-      // FTS5 は消した行の 3 文字の断片を、古い塊が畳まれるまで持つ。畳んで書き直す
-      this.db.exec("INSERT INTO search_fts(search_fts) VALUES('optimize')");
-      this.db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
-    } catch {
-      /* 使われている最中は畳めない。次の機会に */
-    }
   }
 
   /** 本文の最後に足す（AI の追記用）。空行で区切る */
@@ -356,7 +370,7 @@ export class MemoStore {
     return this.db.transaction(() => {
       const cur = this.must(id);
       if (cur.archivedAt) throw new MemoError("アーカイブしたメモには足せない", 409);
-      if (cur.secret) throw new MemoError("秘密のメモには足せない（本文は暗号化されている）", 409);
+      if (this.vault) throw new MemoError("vault には足せない（本文は暗号化されている）", 409);
       return this.update(id, { body: cur.body.trimEnd() ? `${cur.body.trimEnd()}\n\n${add}` : add }, author, now);
     })();
   }
@@ -430,7 +444,7 @@ export class MemoStore {
       this.db.query("DELETE FROM memo_events WHERE memo_id = ?").run(id);
       this.db.query("DELETE FROM memos WHERE id = ?").run(id);
       this.db.query("INSERT INTO memo_deleted (memo_id, at) VALUES (?, ?) ON CONFLICT(memo_id) DO UPDATE SET at = excluded.at").run(id, at);
-      this.search.remove("memo", String(id));
+      if (!this.vault) this.search.remove("memo", String(id));
     })();
   }
 
@@ -482,7 +496,7 @@ export class MemoStore {
    * 一覧。q は空白区切りの語を AND で、題・本文・タグ・プロジェクトから探す（MEMO-9 はそのメモにも当たり、一番上に出る）。
    * project="" は「プロジェクトなし」。projects・tags は絞り込み用に、アーカイブ以外の件数を返す
    */
-  list(opts: { q?: string; project?: string | null; tag?: string | null; projects?: string[]; tags?: string[]; tagMode?: TagMode; archived?: boolean; limit?: number; parent?: number | null } = {}): MemoList {
+  list(opts: { q?: string; project?: string | null; tag?: string | null; projects?: string[]; tags?: string[]; tagMode?: TagMode; archived?: boolean; limit?: number; parent?: number | null; kind?: "item" | "template" } = {}): MemoList {
     // 親を指定した一覧（子のメモ）は、アーカイブ済みも含める
     const where = opts.parent ? ["1=1"] : [opts.archived ? "m.archived_at IS NOT NULL" : "m.archived_at IS NULL"];
     const args: (string | number)[] = [];
@@ -495,6 +509,10 @@ export class MemoStore {
       const ors = [...(wantProjects.includes("") ? ["m.project_id IS NULL"] : []), ...named.map(() => one)];
       where.push(`(${ors.join(" OR ")})`);
       for (const n of named) args.push(n, n.length + TAG_SEP.length, n + TAG_SEP);
+    }
+    if (this.vault && opts.kind) {
+      where.push("m.kind = ?");
+      args.push(opts.kind);
     }
     if (opts.parent) {
       where.push("m.parent_id = ?");
@@ -522,11 +540,11 @@ export class MemoStore {
     const limit = Math.min(Math.max(opts.limit ?? 200, 1), 500);
     const rows = this.db
       .query(
-        `SELECT m.id, m.title, m.body, p.name AS project, m.parent_id, m.updated_at, m.archived_at, m.pinned_at, m.header_image, m.secret, m.aliases, m.author FROM memos m
+        `SELECT m.id, m.title, m.body, p.name AS project, m.parent_id, m.updated_at, m.archived_at, m.pinned_at, m.header_image, m.secret, m.aliases, m.author${this.vault ? ", m.kind" : ""} FROM memos m
          LEFT JOIN memo_projects p ON p.id = m.project_id
          WHERE ${where.join(" AND ")} ORDER BY m.id = ${exact} DESC, m.pinned_at IS NOT NULL DESC, m.updated_at DESC LIMIT ${limit}`,
       )
-      .all(...args) as { id: number; title: string; body: string; project: string | null; parent_id: number | null; updated_at: number; archived_at: number | null; pinned_at: number | null; header_image: string | null; secret: number; aliases: string | null; author: string }[];
+      .all(...args) as { id: number; title: string; body: string; project: string | null; parent_id: number | null; updated_at: number; archived_at: number | null; pinned_at: number | null; header_image: string | null; secret: number; aliases: string | null; author: string; kind?: string }[];
     const tagRows = rows.length
       ? (this.db.query(`SELECT memo_id, tag FROM memo_tags WHERE memo_id IN (${rows.map(() => "?").join(",")}) ORDER BY rowid`).all(...rows.map((r) => r.id)) as {
           memo_id: number;
@@ -547,6 +565,7 @@ export class MemoStore {
       headerImage: r.header_image,
       author: r.author,
       ...(r.secret ? { secret: true } : {}),
+      ...(this.vault ? { kind: r.kind === "template" ? ("template" as const) : ("item" as const) } : {}),
     }));
     const projects = this.db
       .query(
@@ -563,4 +582,62 @@ export class MemoStore {
       .all() as { name: string; count: number }[];
     return { memos, projects, tags };
   }
+}
+
+/**
+ * 前の版では、E2EE のメモは memos に secret = 1 で置いていた。vault の表へ移す（暗号文は番号に結び付いているので、番号はそのまま）。
+ * 題・プロジェクト・タグ・日時・アーカイブ・ピン・履歴も付いていく。子のメモは、移した親の親へ繋ぎ直す。
+ * 何度走らせても同じ（移すものが無ければ何もしない）。戻り値は移した件数
+ */
+export function moveSecretMemosToVault(db: Database, now = Date.now()): number {
+  const rows = db.query("SELECT id, parent_id FROM memos WHERE secret = 1").all() as { id: number; parent_id: number | null }[];
+  if (!rows.length) return 0;
+  const moving = new Map(rows.map((r) => [r.id, r.parent_id]));
+  const search = new SearchIndex(db);
+  // 移さない側の、いちばん近い親
+  const keeper = (parent: number | null): number | null => {
+    for (let p = parent, n = 0; p !== null && n < 1000; n++) {
+      if (!moving.has(p)) return p;
+      p = moving.get(p) ?? null;
+    }
+    return null;
+  };
+  db.transaction(() => {
+    for (const { id } of rows) {
+      db.query(
+        `INSERT OR IGNORE INTO vault_items (id, title, body, project_id, author, created_at, updated_at, archived_at, parent_id, pinned_at, header_image, secret, aliases, kind)
+         SELECT id, title, body, project_id, author, created_at, updated_at, archived_at, NULL, pinned_at, header_image, 1, aliases, 'item' FROM memos WHERE id = ?`,
+      ).run(id);
+      db.query("INSERT OR IGNORE INTO vault_tags (memo_id, tag) SELECT memo_id, tag FROM memo_tags WHERE memo_id = ?").run(id);
+      db.query(
+        `INSERT INTO vault_events (memo_id, at, author, kind, title, body, project, tags)
+         SELECT memo_id, at, author, kind, title, body, project, tags FROM memo_events WHERE memo_id = ?`,
+      ).run(id);
+    }
+    // 移した先に全部あることを確かめてから消す
+    const ph = rows.map(() => "?").join(",");
+    const got = db.query(`SELECT COUNT(*) AS n FROM vault_items WHERE id IN (${ph})`).get(...rows.map((r) => r.id)) as { n: number };
+    if (got.n !== rows.length) throw new Error("vault へ移せなかったメモがある");
+    for (const { id, parent_id } of rows) {
+      const up = keeper(parent_id);
+      // vault の中の親子は、そのまま
+      if (parent_id !== null && moving.has(parent_id)) db.query("UPDATE vault_items SET parent_id = ? WHERE id = ?").run(parent_id, id);
+      // 移さない子は、近い親へ繋ぎ直す（端末の写しにも届くよう、更新時刻を進める）
+      db.query("UPDATE memos SET parent_id = ?, updated_at = ? WHERE parent_id = ? AND secret = 0").run(up, now, id);
+    }
+    for (const { id } of rows) {
+      db.query("DELETE FROM memo_tags WHERE memo_id = ?").run(id);
+      db.query("DELETE FROM memo_events WHERE memo_id = ?").run(id);
+      db.query("DELETE FROM memos WHERE id = ?").run(id);
+      db.query("INSERT INTO memo_deleted (memo_id, at) VALUES (?, ?) ON CONFLICT(memo_id) DO UPDATE SET at = excluded.at").run(id, now);
+      search.remove("memo", String(id));
+    }
+  })();
+  try {
+    db.exec("INSERT INTO search_fts(search_fts) VALUES('optimize')");
+    db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+  } catch {
+    /* 使われている最中は畳めない */
+  }
+  return rows.length;
 }

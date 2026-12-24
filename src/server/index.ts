@@ -7,7 +7,7 @@ import { Notifier } from "./notify";
 import { NotifyFeed } from "./notify-feed";
 import { AppSettings } from "./settings";
 import { ShareStore } from "./share";
-import { MemoStore } from "./memos";
+import { MemoStore, moveSecretMemosToVault } from "./memos";
 import { TaskStore } from "./tasks";
 import { ProjectStore } from "./projects";
 import { WebPush } from "./webpush";
@@ -43,6 +43,12 @@ config.ownerName = new AppSettings(store.db).get("owner") ?? config.ownerName;
 const shares = new ShareStore(join(config.dataDir, "shares"));
 setInterval(() => shares.sweep(), 3600_000);
 const memos = new MemoStore(store.db);
+const vault = new MemoStore(store.db, "vault");
+// 前の版の E2EE のメモ（memos の secret = 1）を vault へ移す
+{
+  const moved = moveSecretMemosToVault(store.db);
+  if (moved > 0) console.log(`inkvault: E2EE のメモ ${moved} 件を vault へ移した`);
+}
 const tasks = new TaskStore(store.db, config.taskRefPrefix);
 const projects = new ProjectStore(store.db, memos, tasks);
 const habits = new HabitStore(store.db);
@@ -60,7 +66,7 @@ const assignRefs = () => {
 };
 setTimeout(assignRefs, 15_000);
 setInterval(assignRefs, 10 * 60_000);
-const app = createApp(config, hub, store, webRoot, { shares, agentRun: (op, args, author) => spool.run(op, args, author), memos, tasks, habits, cronReports, webPush, projects, feed });
+const app = createApp(config, hub, store, webRoot, { shares, agentRun: (op, args, author) => spool.run(op, args, author), memos, vault, tasks, habits, cronReports, webPush, projects, feed });
 
 export default {
   hostname: config.host,

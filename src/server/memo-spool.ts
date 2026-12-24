@@ -169,12 +169,10 @@ export class MemoSpool {
       case "get": {
         const m = this.memos.get(id());
         if (!m) throw new MemoError("このメモは無い", 404);
-        // 秘密のメモの本文は暗号文。エージェントには見せない（題・タグ・プロジェクトは読める）
-        return m.secret ? { ...m, body: "" } : m;
+        return m;
       }
       case "history": {
-        const events = this.memos.history(id());
-        return this.memos.get(id())?.secret ? events.map((e) => ({ ...e, body: "" })) : events;
+        return this.memos.history(id());
       }
       case "create":
         return this.memos.create({ title: str("title"), body: str("body"), project, tags, headerImage, parentId: typeof a.parentId === "number" && a.parentId > 0 ? a.parentId : null }, author);

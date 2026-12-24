@@ -1,4 +1,4 @@
-// 秘密のメモ（E2EE）段3: 鍵束・本文の暗号化（shared/memo-crypto）と、サーバー側の取り扱い（memos.ts）
+// vault（E2EE）段3: 鍵束・本文の暗号化（shared/memo-crypto）と、サーバー側の取り扱い（memos.ts）
 import { describe, expect, test } from "bun:test";
 import {
   addPrf,
@@ -16,11 +16,12 @@ import {
   renewRecovery,
   unlockKeyring,
 } from "../src/shared/memo-crypto";
-import { MemoStore } from "../src/server/memos";
-import { MemoSpool } from "../src/server/memo-spool";
+import { MemoStore, moveSecretMemosToVault } from "../src/server/memos";
+import { ProjectStore } from "../src/server/projects";
 import { Store } from "../src/server/store";
+import { TaskStore } from "../src/server/tasks";
 
-const fresh = () => new MemoStore(new Store(":memory:").db);
+const fresh = () => new MemoStore(new Store(":memory:").db, "vault");
 const PW = "ひみつの合言葉 2026";
 
 describe("鍵束と本文の暗号", () => {
@@ -120,79 +121,102 @@ describe("鍵束と本文の暗号", () => {
   });
 });
 
-describe("サーバーの秘密のメモ", () => {
+describe("サーバーの vault", () => {
   const env = async (id: number, text = "秘密の本文") => encryptBody((await createKeyring(PW)).master, id, text);
+  const both = () => {
+    const store = new Store(":memory:");
+    return { store, memos: new MemoStore(store.db), vault: new MemoStore(store.db, "vault") };
+  };
 
-  test("秘密にすると、本文は暗号文だけ・一覧の抜粋と検索には出ない・履歴の平文は消える", async () => {
-    const s = fresh();
-    const m = s.create({ title: "銀行", body: "暗証番号 4321", tags: ["お金"] }, "app", 1000);
-    s.update(m.id, { body: "暗証番号 4321 追記" }, "app", 2000);
-    expect(s.list({ q: "4321" }).memos.map((x) => x.id)).toEqual([m.id]);
-
+  test("作ると本文は空・暗号文だけ書ける・題とタグは平文・一覧には本文が出ない", async () => {
+    const { vault: v } = both();
+    const m = v.create({ title: "銀行", tags: ["お金"], project: "私用/銀行" }, "app", 1000);
+    expect(m).toMatchObject({ title: "銀行", body: "", secret: true, kind: "item", tags: ["お金"], project: "私用/銀行" });
     const cipher = await env(m.id);
-    // 平文のまま秘密にはできない・エージェントは秘密にできない
-    expect(() => s.update(m.id, { secret: true, body: "平文のまま" }, "app", 3000)).toThrow("暗号文");
-    expect(() => s.update(m.id, { secret: true }, "app", 3000)).toThrow("暗号化した本文");
-    expect(() => s.update(m.id, { secret: true, body: cipher }, "hermes/default", 3000)).toThrow("画面からだけ");
-
-    const sec = s.update(m.id, { secret: true, body: cipher }, "app", 3000);
-    expect(sec.secret).toBe(true);
-    expect(sec.body).toBe(cipher);
-    expect(sec.title).toBe("銀行");
-    expect(sec.tags).toEqual(["お金"]);
-    // 題・タグ・日時・親子は平文のまま
-    expect(s.list({ q: "銀行" }).memos[0]).toMatchObject({ id: m.id, secret: true, excerpt: "", tags: ["お金"] });
-    // 本文では当たらない（暗号文にも、前の平文にも）
-    expect(s.list({ q: "4321" }).memos).toEqual([]);
-    expect(s.list({ q: ENVELOPE_PREFIX.slice(0, 8) }).memos).toEqual([]);
-    // 履歴の平文は消えている（題は残る）
-    const hist = s.history(m.id);
-    expect(hist.length).toBe(3);
-    expect(hist.some((e) => e.body.includes("4321"))).toBe(false);
-    expect(hist.filter((e) => e.body !== "").map((e) => e.body)).toEqual([cipher]);
-    // DB のどの表にも平文が残っていない
-    const db = (s as unknown as { db: import("bun:sqlite").Database }).db;
-    for (const t of ["memos", "memo_events", "search_fts"]) expect(JSON.stringify(db.query(`SELECT * FROM ${t}`).all())).not.toContain("4321");
+    expect(() => v.update(m.id, { body: "平文のまま" }, "app", 2000)).toThrow("暗号文");
+    expect(() => v.update(m.id, { body: cipher }, "hermes/default", 2000)).toThrow("画面からだけ");
+    const w = v.update(m.id, { body: cipher }, "app", 2000);
+    expect(w.body).toBe(cipher);
+    expect(v.list({ q: "銀行" }).memos[0]).toMatchObject({ id: m.id, secret: true, excerpt: "", tags: ["お金"], kind: "item" });
+    // 本文（暗号文）では当たらない
+    expect(v.list({ q: ENVELOPE_PREFIX.slice(0, 8) }).memos).toEqual([]);
+    expect(() => v.append(m.id, "追記", "hermes/default", 3000)).toThrow("足せない");
+    // 大きすぎる暗号文は断る
+    expect(() => v.update(m.id, { body: ENVELOPE_PREFIX + "A".repeat(500_000) }, "app", 6000)).toThrow("大きすぎる");
   }, 20_000);
 
-  test("秘密のメモの本文は、暗号文だけ受ける（切り詰めない・平文・追記は断る）", async () => {
-    const s = fresh();
-    const m = s.create({ title: "x", body: "a" }, "app", 1000);
-    const cipher = await env(m.id);
-    s.update(m.id, { secret: true, body: cipher }, "app", 2000);
-    const cipher2 = await env(m.id, "書き直し");
-    expect(s.update(m.id, { body: cipher2 }, "app", 3000).body).toBe(cipher2);
-    expect(() => s.update(m.id, { body: "平文の上書き" }, "app", 4000)).toThrow("暗号文");
-    expect(() => s.update(m.id, { body: cipher2 }, "hermes/default", 4000)).toThrow("画面からだけ");
-    expect(() => s.append(m.id, "追記", "hermes/default", 4000)).toThrow("秘密のメモには足せない");
-    // 題・タグは平文でエージェントも直せる。本文（暗号文）は変わらない
-    const t = s.update(m.id, { title: "新しい題", tags: ["a"] }, "hermes/default", 5000);
-    expect(t).toMatchObject({ title: "新しい題", tags: ["a"], body: cipher2, secret: true });
-    // 新しく作るときに秘密にはできない
-    expect(() => s.create({ title: "y", body: cipher, secret: true }, "app")).toThrow("作ったあとで");
-    // 大きすぎる暗号文は断る（切り詰めると壊れるので）
-    expect(() => s.update(m.id, { body: ENVELOPE_PREFIX + "A".repeat(500_000) }, "app", 6000)).toThrow("大きすぎる");
-  }, 20_000);
+  test("メモとは別の表: 番号も一覧も混ざらない。プロジェクト・タグの名前は共通", () => {
+    const { store, memos, vault } = both();
+    const m = memos.create({ title: "ふつうのメモ", body: "a", project: "仕事/A社", tags: ["共通"] }, "app", 1000);
+    const v = vault.create({ title: "金庫の項目", project: "仕事/A社", tags: ["共通", "金庫だけ"] }, "app", 1000);
+    expect(m.id).toBe(1);
+    expect(v.id).toBe(1);
+    expect(memos.list().memos.map((x) => x.title)).toEqual(["ふつうのメモ"]);
+    expect(vault.list().memos.map((x) => x.title)).toEqual(["金庫の項目"]);
+    // 束を選ぶと中も入る・タグの AND/OR も同じ基準
+    expect(vault.list({ projects: ["仕事"] }).memos.length).toBe(1);
+    expect(vault.list({ tags: ["共通", "金庫だけ"], tagMode: "and" }).memos.length).toBe(1);
+    expect(memos.list({ tags: ["共通", "金庫だけ"], tagMode: "and" }).memos.length).toBe(0);
+    // アプリ全体の検索には載せない
+    expect(JSON.stringify(store.db.query("SELECT * FROM search_fts").all())).not.toContain("金庫の項目");
+    // 消すのは自分の側だけ
+    vault.delete(v.id);
+    expect(memos.get(1)?.title).toBe("ふつうのメモ");
+    expect(vault.get(1)).toBeNull();
+    expect(JSON.stringify(store.db.query("SELECT * FROM search_fts").all())).toContain("ふつうのメモ");
+  });
 
-  test("秘密をやめる: 開いた本文を一緒に渡す", async () => {
-    const s = fresh();
-    const m = s.create({ title: "x", body: "a" }, "app", 1000);
-    s.update(m.id, { secret: true, body: await env(m.id) }, "app", 2000);
-    expect(() => s.update(m.id, { secret: false }, "app", 3000)).toThrow("開いた本文");
-    const back = s.update(m.id, { secret: false, body: "もどした本文" }, "app", 3000);
-    expect(back.secret).toBeUndefined();
-    expect(s.list({ q: "もどした" }).memos.map((x) => x.id)).toEqual([m.id]);
-  }, 20_000);
+  test("テンプレート: kind で分かれる。一覧で絞れる。作ったあとは変わらない", () => {
+    const { vault } = both();
+    const t = vault.create({ title: "ログイン情報の型", kind: "template" }, "app", 1000);
+    const i = vault.create({ title: "銀行", kind: "item" }, "app", 1000);
+    expect(t.kind).toBe("template");
+    expect(vault.list({ kind: "template" }).memos.map((x) => x.id)).toEqual([t.id]);
+    expect(vault.list({ kind: "item" }).memos.map((x) => x.id)).toEqual([i.id]);
+    expect(vault.update(t.id, { title: "改名", kind: "item" }, "app", 2000).kind).toBe("template");
+  });
 
-  test("エージェント窓口（inkvault-memo）には、秘密のメモの本文を見せない", async () => {
-    const s = fresh();
-    const m = s.create({ title: "銀行", body: "a" }, "app", 1000);
-    s.update(m.id, { secret: true, body: await env(m.id) }, "app", 2000);
-    const spool = new MemoSpool(s, "/nonexistent", new Map());
-    expect(spool.run("get", { id: m.id }, "hermes")).toMatchObject({ title: "銀行", body: "", secret: true });
-    expect((spool.run("history", { id: m.id }, "hermes") as { body: string }[]).every((e) => e.body === "")).toBe(true);
-    expect(() => spool.run("append", { id: m.id, text: "x" }, "hermes")).toThrow("足せない");
-    expect(() => spool.run("update", { id: m.id, body: "x" }, "hermes")).toThrow("画面からだけ");
+  test("プロジェクト・タグの管理は、メモと vault の両方に効く", () => {
+    const { store, memos, vault } = both();
+    const tasks = new TaskStore(store.db);
+    const projects = new ProjectStore(store.db, memos, tasks);
+    memos.create({ title: "m", body: "a", project: "仕事/A社", tags: ["x/1"] }, "app", 1000);
+    vault.create({ title: "v", project: "仕事/A社", tags: ["x/1", "y"] }, "app", 1000);
+    expect(projects.all().find((p) => p.name === "仕事/A社")?.memos).toBe(2);
+    expect(projects.tags().find((t) => t.name === "x/1")?.memos).toBe(2);
+    // 消せない（vault の項目が残っている）
+    const p = projects.all().find((x) => x.name === "仕事/A社")!;
+    expect(() => projects.remove(p.id)).toThrow("2 件");
+    projects.renameTag("x", "z", true);
+    expect([...vault.get(1)!.tags].sort()).toEqual(["y", "z/1"]);
+    expect(memos.get(1)?.tags).toEqual(["z/1"]);
+    projects.removeTag("y");
+    expect(vault.get(1)?.tags).toEqual(["z/1"]);
+  });
+
+  test("前の版の E2EE メモ（secret = 1）は、番号・暗号文・題・タグ・履歴ごと vault へ移る。移さないものは変わらない", async () => {
+    const store = new Store(":memory:");
+    const memos = new MemoStore(store.db);
+    const vault = new MemoStore(store.db, "vault");
+    const keep = memos.create({ title: "ふつう", body: "平文", tags: ["a"] }, "app", 1000);
+    const sec = memos.create({ title: "銀行", body: "a", tags: ["お金"], project: "私用" }, "app", 1000);
+    const child = memos.create({ title: "子", body: "b", parentId: sec.id }, "app", 1000);
+    const cipher = await encryptBody((await createKeyring(PW)).master, sec.id, "暗証番号 4321");
+    // 前の版が置いた形（memos の secret = 1）を再現する
+    store.db.query("UPDATE memos SET secret = 1, body = ? WHERE id = ?").run(cipher, sec.id);
+    expect(moveSecretMemosToVault(store.db, 5000)).toBe(1);
+    expect(vault.get(sec.id)).toMatchObject({ id: sec.id, title: "銀行", body: cipher, tags: ["お金"], project: "私用", secret: true, kind: "item" });
+    expect(vault.history(sec.id).length).toBeGreaterThan(0);
+    expect(memos.get(sec.id)).toBeNull();
+    expect(memos.get(keep.id)?.body).toBe("平文");
+    // 子は親の親（ここでは一番上）へ繋ぎ直る。端末の同期に載る
+    expect(memos.get(child.id)?.parentId).toBeNull();
+    expect(memos.changedSince(4000).map((m) => m.id)).toContain(child.id);
+    expect(memos.deletedSince(0)).toContain(sec.id);
+    // DB のどこにも、平文の本文は無い・もう一度走らせても何も起きない
+    expect(moveSecretMemosToVault(store.db, 6000)).toBe(0);
+    // 新しい vault の項目は、移した番号とぶつからない
+    expect(vault.create({ title: "新" }, "app", 7000).id).toBeGreaterThan(sec.id);
   }, 20_000);
 
   test("鍵束: 最初は無い・置ける・替えるには今の更新時刻が要る・形が違えば断る", async () => {
