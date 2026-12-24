@@ -174,6 +174,11 @@ describe("サーバーの vault", () => {
     expect(vault.list({ kind: "template" }).memos.map((x) => x.id)).toEqual([t.id]);
     expect(vault.list({ kind: "item" }).memos.map((x) => x.id)).toEqual([i.id]);
     expect(vault.update(t.id, { title: "改名", kind: "item" }, "app", 2000).kind).toBe("template");
+    // テンプレートは平文: 暗号化せずに本文を書ける（鍵なし・誰でも）。項目は今まで通り暗号文だけ
+    expect(t.secret).toBeUndefined();
+    expect(vault.update(t.id, { body: "ID: \nパスワード: " }, "hermes/default", 3000).body).toBe("ID: \nパスワード: ");
+    expect(vault.create({ title: "型2", kind: "template", body: "最初から" }, "app", 4000).body).toBe("最初から");
+    expect(() => vault.update(i.id, { body: "平文" }, "app", 5000)).toThrow("暗号文");
   });
 
   test("プロジェクト・タグの管理は、メモと vault の両方に効く", () => {

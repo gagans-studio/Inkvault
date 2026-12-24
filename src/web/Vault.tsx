@@ -9,7 +9,7 @@ import { AmoebaLoader, Skeleton } from "./loading";
 import { BusyVeil, ing } from "./dots";
 import { BodyEditor, ProjectField, TagField, MdInsertButton } from "./memo-fields";
 import { json, FolderIcon, TagIcon } from "./memo-light";
-import { SecretBadges } from "./memo-badge";
+import { LockIcon } from "./memo-badge";
 import * as vault from "./memo-vault";
 import { insertMarkdown } from "./live-preview";
 import { PageHead } from "./pagehead";
@@ -31,7 +31,7 @@ interface Draft {
 }
 
 type SaveState = "idle" | "dirty" | "saving" | "saved" | "error";
-const SAVE_LABEL: Record<SaveState, string> = { idle: "", dirty: "…", saving: "保存しています…", saved: "保存済み（暗号化）", error: "保存できませんでした" };
+const SAVE_LABEL: Record<SaveState, string> = { idle: "", dirty: "…", saving: "保存しています…", saved: "保存済み", error: "保存できませんでした" };
 
 /** 1件の編集。本文は暗号化して送る。開いている間だけ平文はこの画面のメモリにある（鍵が閉じたら消す） */
 function VaultEditor({ id: initialId, kind, templateId, onSaved }: { id: number | "new"; kind: Kind; templateId: number | null; onSaved: (id: number) => void }) {
@@ -56,6 +56,7 @@ function VaultEditor({ id: initialId, kind, templateId, onSaved }: { id: number 
   const inflight = useRef<Promise<void> | null>(null);
   const dirty = useRef(false);
   const itemKind: Kind = item?.kind ?? kind;
+  const plain = itemKind === "template"; // テンプレートは平文（鍵なしで作る・直す）
 
   const apply = useCallback((m: Memo | null, body: string, isOpen: boolean, base?: Partial<Draft>) => {
     const d: Draft = { title: m?.title ?? base?.title ?? "", body, project: m?.project ?? base?.project ?? "", tags: m?.tags ?? base?.tags ?? [] };
@@ -71,7 +72,7 @@ function VaultEditor({ id: initialId, kind, templateId, onSaved }: { id: number 
     async (m: Memo) => {
       itemRef.current = m;
       setItem(m);
-      if (!m.body) return apply(m, "", true); // まだ本文を書いていない
+      if (!m.body || m.kind === "template") return apply(m, m.body, true); // 書いていない・テンプレート（平文）
       if (!vault.isUnlocked()) return apply(m, "", false);
       try {
         apply(m, await vault.decrypt(m.id, m.body), true);
@@ -100,8 +101,7 @@ function VaultEditor({ id: initialId, kind, templateId, onSaved }: { id: number 
     void (async () => {
       try {
         const t = await json<Memo>(await fetch(`/api/vault/${templateId}`));
-        if (!vault.isUnlocked()) return alive && apply(null, "", false, { title: "", project: t.project ?? "", tags: t.tags });
-        const body = t.body ? await vault.decrypt(t.id, t.body) : "";
+        const body = t.body; // テンプレートは平文。保存のときに、新しい項目として暗号化する
         if (!alive) return;
         apply(null, body, true, { title: t.title ? t.title.replace(/テンプレート$/, "").trim() : "", project: t.project ?? "", tags: t.tags });
         dirty.current = true;
@@ -127,6 +127,7 @@ function VaultEditor({ id: initialId, kind, templateId, onSaved }: { id: number 
 
   // 鍵が閉じたら、画面の本文を捨てる（開けたら読み直す）
   useEffect(() => {
+    if (plain) return;
     if (unlocked) {
       if (itemRef.current && !openRef.current) void show(itemRef.current);
       return;
@@ -156,7 +157,7 @@ function VaultEditor({ id: initialId, kind, templateId, onSaved }: { id: number 
         history.replaceState(null, "", `#/vault/${cur.id}`);
         onSaved(cur.id);
       }
-      const body = d.body ? await vault.encrypt(cur!.id, d.body) : "";
+      const body = plain || kind === "template" ? d.body : d.body ? await vault.encrypt(cur!.id, d.body) : "";
       const m = await json<Memo>(
         await fetch(`/api/vault/${cur!.id}`, { method: "PUT", headers: jsonHeaders, body: JSON.stringify({ title: d.title, body, project: d.project, tags: d.tags, baseUpdatedAt: itemRef.current?.updatedAt }) }),
       );
@@ -222,7 +223,7 @@ function VaultEditor({ id: initialId, kind, templateId, onSaved }: { id: number 
   };
 
   const ref = idRef.current === null ? null : vaultRef(idRef.current);
-  const locked = !open;
+  const locked = !open && !plain;
   const back = () => {
     void flush();
     if (history.length > 1) history.back();
@@ -253,7 +254,7 @@ function VaultEditor({ id: initialId, kind, templateId, onSaved }: { id: number 
                   {itemKind === "template" && (
                     <button role="menuitem" onClick={() => (setMenu(false), (location.hash = `#/vault/new?template=${idRef.current}`))} className="block w-full px-4 py-2.5 text-left text-[13.5px] hover:bg-chip">このテンプレートから新規作成</button>
                   )}
-                  {unlocked && (
+                  {unlocked && !plain && (
                     <button role="menuitem" onClick={() => (setMenu(false), vault.lock())} className="block w-full px-4 py-2.5 text-left text-[13.5px] hover:bg-chip">ロックする（本文を閉じる）</button>
                   )}
                   <button role="menuitem" onClick={remove} className="block w-full px-4 py-2.5 text-left text-[13.5px] text-orange-ink hover:bg-chip">削除する</button>
@@ -301,7 +302,7 @@ function VaultEditor({ id: initialId, kind, templateId, onSaved }: { id: number 
               </div>
               {item && (
                 <div className="pt-2 text-[11.5px] text-mute">
-                  <SecretBadges locked={locked} /> · {ref && <><CopyRef text={ref} className="font-mono" /> · </>}作成 {memoDate(item.createdAt)} <Author a={item.author} size={16} name className="max-w-[10rem]" /> · 更新 {memoDate(item.updatedAt)}
+                  {ref && <><CopyRef text={ref} className="font-mono" /> · </>}作成 {memoDate(item.createdAt)} <Author a={item.author} size={16} name className="max-w-[10rem]" /> · 更新 {memoDate(item.updatedAt)}
                 </div>
               )}
               {locked && (
@@ -340,23 +341,27 @@ function VaultEditor({ id: initialId, kind, templateId, onSaved }: { id: number 
 
 const ROW = "flex w-full items-center gap-2 px-4 py-2.5 text-left text-[13.5px] hover:bg-chip";
 
-/** テンプレートを選んで、新しい項目を作る */
-function TemplateSheet({ onClose }: { onClose: () => void }) {
+/** 新しい項目: 空から、またはテンプレートを選んで */
+function NewSheet({ onClose }: { onClose: () => void }) {
   const [list, setList] = useState<MemoSummary[] | null>(null);
   useEffect(() => {
     void fetch("/api/vault?kind=template").then((r) => json<MemoList>(r)).then((l) => setList(l.memos)).catch(() => setList([]));
   }, []);
   return (
-    <Sheet title="テンプレートから新規作成" onClose={onClose}>
-      {list === null && <p className="m-0 text-[12.5px] text-mute">読み込み中…</p>}
-      {list?.length === 0 && <p className="m-0 text-[12.5px] text-mute">テンプレートがまだありません。「テンプレート」の＋で作れます。</p>}
+    <Sheet title="新しい項目" onClose={onClose}>
       <ul className="m-0 flex list-none flex-col p-0">
+        <li>
+          <a href="#/vault/new" onClick={onClose} className="flex min-h-11 items-center gap-2 rounded-lg px-2 text-[14px] font-semibold text-ink no-underline hover:bg-chip">
+            <Icon name="plus" size={15} />
+            空から作る
+          </a>
+        </li>
         {list?.map((t) => (
           <li key={t.id}>
             <a href={`#/vault/new?template=${t.id}`} onClick={onClose} className="flex min-h-11 items-center gap-2 rounded-lg px-2 text-[14px] text-ink no-underline hover:bg-chip">
               <Icon name="memo" size={15} />
-              <span className="min-w-0 flex-1 truncate font-semibold">{t.title || "無題"}</span>
-              {t.tags.length > 0 && <span className="truncate text-[11px] text-mute">{t.tags.map((x) => `#${x}`).join(" ")}</span>}
+              <span className="min-w-0 flex-1 truncate">{t.title || "無題"}</span>
+              <span className="flex-none text-[11px] text-mute">テンプレート</span>
             </a>
           </li>
         ))}
@@ -375,7 +380,7 @@ export function VaultPage({ open, query }: { open?: number | "new"; query?: URLS
   const [list, setList] = useState<MemoList | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [bump, setBump] = useState(0);
-  const [sheet, setSheet] = useState<null | "setup" | "unlock" | "templates">(null);
+  const [sheet, setSheet] = useState<null | "setup" | "unlock" | "new">(null);
   const [hasKey, setHasKey] = useState<boolean | null>(null);
   const [filtering, setFiltering] = useState(false);
   const templateId = query?.get("template") ? Number(query.get("template")) || null : null;
@@ -402,14 +407,21 @@ export function VaultPage({ open, query }: { open?: number | "new"; query?: URLS
   const currentId = typeof open === "number" ? open : null;
   const nFilter = Number(project !== null) + Number(!!tagSel);
   const newHref = tab === "template" ? "#/vault/new?kind=template" : "#/vault/new";
-  const warn = hasKey === false ? "まだ鍵がありません。最初の項目を作る前に、メモパスワードを決めます" : null;
+  const warn = hasKey === false && tab === "item" ? "まだ鍵がありません。最初の項目を作る前に、メモパスワードを決めます" : null;
+  /** ＋: テンプレートは鍵なしで作る。項目は、先に鍵（パスワード）を開いてから、空かテンプレートかを選んで作る */
+  const onPlus = () => {
+    if (tab === "template") return void (location.hash = newHref);
+    if (hasKey === false) return setSheet("setup");
+    if (!unlocked) return setSheet("unlock");
+    setSheet("new");
+  };
 
   return (
     <div className={`h-full ${RAIL}`}>
       <div className="mx-auto flex h-full w-full max-w-[520px] flex-col md:max-w-none">
         <div className="flex min-h-0 flex-1">
           <main className={`min-w-0 flex-col lg:w-[360px] lg:flex-none lg:border-r lg:border-line 2xl:w-[420px] ${open === undefined ? "flex flex-1" : "hidden lg:flex"}`}>
-            <PageHead title="vault" onPlus={() => (hasKey === false ? setSheet("setup") : (location.hash = newHref))} plusLabel={tab === "template" ? "新しいテンプレート" : "新しい項目"} settings />
+            <PageHead title="vault" onPlus={onPlus} plusLabel={tab === "template" ? "新しいテンプレート" : "新しい項目"} settings />
             <div className="flex items-center gap-2 px-4 pb-2">
               <span className="flex overflow-hidden rounded-lg border border-line text-[12.5px]" role="tablist" aria-label="vault の種類">
                 {([["item", "アイテム"], ["template", "テンプレート"]] as const).map(([k, label]) => (
@@ -417,11 +429,6 @@ export function VaultPage({ open, query }: { open?: number | "new"; query?: URLS
                 ))}
               </span>
               <span className="flex-1" />
-              {tab === "item" && (
-                <button type="button" onClick={() => setSheet("templates")} className="flex min-h-8 items-center gap-1.5 whitespace-nowrap rounded-lg bg-chip px-2.5 text-[12.5px] text-ink-2" aria-label="テンプレートから新規作成" title="テンプレートから新規作成">
-                  <Icon name="memo" size={14} />テンプレから
-                </button>
-              )}
             </div>
             <div className="flex items-center gap-2 px-4 pb-2">
               <label className="relative flex h-9 min-w-0 flex-1 items-center gap-2 rounded-lg bg-chip px-3 text-mute">
@@ -432,10 +439,10 @@ export function VaultPage({ open, query }: { open?: number | "new"; query?: URLS
               <button type="button" onClick={() => setFiltering((x) => !x)} aria-pressed={filtering || nFilter > 0} aria-label="絞り込み" title="絞り込み" className={`flex h-9 w-9 flex-none items-center justify-center rounded-lg ${filtering || nFilter > 0 ? "bg-ink text-paper" : "bg-chip text-mute"}`}>
                 <Glyph name="filter" size={17} />
               </button>
-              {unlocked ? (
-                <button type="button" onClick={() => vault.lock()} aria-label="ロックする" title="ロックする" className="flex h-9 flex-none items-center justify-center rounded-lg bg-chip px-2 text-ink"><SecretBadges size={13} locked={false} /></button>
-              ) : (
-                <button type="button" onClick={() => (hasKey === false ? setSheet("setup") : setSheet("unlock"))} aria-label="鍵を開く" title="鍵を開く" className="flex h-9 flex-none items-center justify-center rounded-lg bg-chip px-2"><SecretBadges size={13} locked /></button>
+              {tab === "item" && (
+                <button type="button" onClick={() => (unlocked ? vault.lock() : hasKey === false ? setSheet("setup") : setSheet("unlock"))} aria-pressed={unlocked} aria-label={unlocked ? "ロックする" : "鍵を開く"} title={unlocked ? "ロックする" : "鍵を開く"} className={`flex h-9 w-9 flex-none items-center justify-center rounded-lg ${unlocked ? "bg-ink text-paper" : "bg-chip text-mute"}`}>
+                  <LockIcon size={16} open={unlocked} />
+                </button>
               )}
             </div>
             {filtering && list && (
@@ -460,9 +467,9 @@ export function VaultPage({ open, query }: { open?: number | "new"; query?: URLS
               {!list && !error && <Skeleton />}
               {list && list.memos.length === 0 && (
                 <div className="flex flex-col items-center gap-3 px-6 pt-16 text-center">
-                  <SecretBadges size={20} />
+                  <Icon name="vault" size={24} />
                   <div className="text-sm text-mute">{q || nFilter > 0 ? "当てはまるものはありません" : tab === "template" ? "テンプレートはまだありません" : "vault はまだ空です"}</div>
-                  {!q && nFilter === 0 && <a href={newHref} onClick={(e) => hasKey === false && (e.preventDefault(), setSheet("setup"))} className="rounded-pill bg-ink px-4 py-2 text-sm font-semibold text-paper no-underline">{tab === "template" ? "テンプレートを作る" : "最初の項目を作る"}</a>}
+                  {!q && nFilter === 0 && <a href={newHref} onClick={(e) => (e.preventDefault(), onPlus())} className="rounded-pill bg-ink px-4 py-2 text-sm font-semibold text-paper no-underline">{tab === "template" ? "テンプレートを作る" : "最初の項目を作る"}</a>}
                 </div>
               )}
               <ul className="m-0 list-none p-0">
@@ -470,7 +477,7 @@ export function VaultPage({ open, query }: { open?: number | "new"; query?: URLS
                   <li key={m.id}>
                     <a href={`#/vault/${m.id}`} aria-current={m.id === currentId ? "true" : undefined} className={`flex min-h-12 flex-col justify-center gap-0.5 px-5 py-2 text-ink no-underline hover:bg-chip ${m.id === currentId ? "bg-chip" : ""}`}>
                       <span className="flex items-center gap-2">
-                        <span className="min-w-0 flex-1 truncate text-[13.5px] font-semibold"><SecretBadges size={12} /> {m.title || "無題"}</span>
+                        <span className="min-w-0 flex-1 truncate text-[13.5px] font-semibold">{m.title || "無題"}</span>
                         <span className="flex-none text-[11px] tabular-nums text-mute">{ago(m.updatedAt)}</span>
                       </span>
                       {(m.project || m.tags.length > 0) && (
@@ -488,12 +495,20 @@ export function VaultPage({ open, query }: { open?: number | "new"; query?: URLS
           <section className={`min-h-0 min-w-0 flex-1 ${open === undefined ? "hidden lg:flex" : "flex"}`} aria-label="vault の中">
             {open === undefined ? (
               <div className="flex flex-1 flex-col items-center justify-center gap-3 text-center text-mute">
-                <SecretBadges size={24} />
+                <Icon name="vault" size={28} />
                 <div className="text-sm">一覧から選ぶか、＋で作ります</div>
               </div>
             ) : (
               <Suspense fallback={<AmoebaLoader />}>
+                {open === "new" && newKind === "item" && !unlocked ? (
+                  <div className="mx-auto flex w-full max-w-[420px] flex-col gap-3 px-5 pt-10">
+                    <div className="text-[15px] font-bold">新しい項目を作る前に、鍵を開きます</div>
+                    {hasKey === false ? <p className="m-0 text-[12.5px] text-mute">まだ鍵がありません。メモパスワードを決めます。</p> : null}
+                    {hasKey === false ? <button type="button" onClick={() => setSheet("setup")} className="min-h-11 rounded-pill bg-ink px-4 text-sm font-semibold text-paper">パスワードを決める</button> : <UnlockPanel onUnlocked={() => {}} />}
+                  </div>
+                ) : (
                 <VaultEditor key={`${open}:${templateId}:${newKind}`} id={open} kind={newKind} templateId={templateId} onSaved={() => setBump((x) => x + 1)} />
+                )}
               </Suspense>
             )}
           </section>
@@ -502,12 +517,12 @@ export function VaultPage({ open, query }: { open?: number | "new"; query?: URLS
           <Nav current="#/vault" />
         </div>
       </div>
-      {sheet === "templates" && <TemplateSheet onClose={() => setSheet(null)} />}
-      {sheet === "setup" && <SetupSheet onClose={() => setSheet(null)} onDone={() => (setSheet(null), (location.hash = newHref))} />}
+      {sheet === "new" && <NewSheet onClose={() => setSheet(null)} />}
+      {sheet === "setup" && <SetupSheet onClose={() => setSheet(null)} onDone={() => setSheet("new")} />}
       {sheet === "unlock" && (
         <Sheet title="vault の鍵を開く" onClose={() => setSheet(null)}>
           {secretWarning}
-          <UnlockPanel onUnlocked={() => setSheet(null)} />
+          <UnlockPanel onUnlocked={() => setSheet(tab === "item" ? "new" : null)} />
         </Sheet>
       )}
     </div>

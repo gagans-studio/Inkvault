@@ -10,7 +10,7 @@ import { isNewLook } from "./theme";
 /** 1枚を見せる時間。上のバーがこの時間で 100% になったら次へ。中身が多いタスクの枚は長め */
 const slideMs = (s: ReportSlide) => (isHands(s) ? 12000 : 5000);
 /** 中身を押して使う枚。左右の押す場所は置かない（下の ‹ › でも動ける）。自動で進むのは、触っていない間だけ */
-const isHands = (s: ReportSlide | undefined) => s?.kind === "tasks" || s?.kind === "mine" || s?.kind === "memos" || s?.kind === "habits" || s?.kind === "watch";
+const isHands = (s: ReportSlide | undefined) => s?.kind === "tasks" || s?.kind === "mine" || s?.kind === "memos" || s?.kind === "habits";
 const BG = ["#FCEE0A", "#FF8A3D", "#8FB8FF", "#F3F1EC"];
 /** 新版: 白×青の淡い地（文字は濃紺のまま読める） */
 const BG_NEW = ["#DCE7FF", "#FFFFFF", "#C7D8FF", "#EEF3FB"];
@@ -139,25 +139,6 @@ function Slide({ s, snap }: { s: ReportSlide; snap: Snapshot | null }) {
           <a href="#/habits" className="gh-rise text-center text-[13px] font-bold text-on" style={delay(habits.length + 1)}>草グラフを見る ›</a>
         </div>
       );
-    case "watch":
-      return (
-        <div className="mt-3 flex flex-col gap-3">
-          <Badge name="insights" />
-          <div className="gh-rise mt-2 flex items-baseline gap-2.5 text-[26px] font-bold leading-tight md:text-[34px]" style={delay(0)}>
-            未読の定期報告<span className="tabular-nums">{s.unread}</span>
-          </div>
-          {s.alerts > 0 && <div className="gh-rise text-[13px] font-bold" style={delay(1)}>うち要確認・失敗 {s.alerts} 件</div>}
-          <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3 [&>*]:min-w-0">
-            {s.items.map((r, k) => (
-              <a key={r.id} href={`#/watch/${r.id}`} className="gh-rise flex min-w-0 flex-col gap-0.5 rounded-2xl bg-on/10 px-3.5 py-2.5 text-on no-underline" style={delay(k + 2)}>
-                <span className="truncate text-[12px] opacity-70">{r.job}{r.status === "fail" ? " · 失敗" : r.status === "warn" ? " · 要確認" : ""} · {ago(r.runAt)}</span>
-                <span className="line-clamp-2 break-words text-[14.5px] font-bold">{r.title}</span>
-              </a>
-            ))}
-          </div>
-          <a href="#/watch" className="gh-rise text-center text-[13px] font-bold text-on" style={delay(s.items.length + 2)}>定期報告をすべて見る ›</a>
-        </div>
-      );
     case "waiting":
       return (
         <div className="mt-3 flex flex-col gap-3.5">
@@ -181,7 +162,7 @@ function Slide({ s, snap }: { s: ReportSlide; snap: Snapshot | null }) {
 }
 
 function slideTitle(s: ReportSlide): string {
-  return { memos: "最近のメモ", habits: "今日の習慣", waiting: "Inbox", watch: "未読の定期報告", tasks: "今日と今週のタスク", mine: "自分のタスク" }[s.kind];
+  return { memos: "最近のメモ", habits: "今日の習慣", waiting: "Inbox", tasks: "今日と今週のタスク", mine: "自分のタスク" }[s.kind];
 }
 
 export function Report({ snap }: { snap: Snapshot | null }) {

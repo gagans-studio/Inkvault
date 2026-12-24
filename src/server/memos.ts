@@ -300,14 +300,16 @@ export class MemoStore {
 
   create(input: MemoInput, author: string, now = Date.now()): Memo {
     // vault の本文は暗号文で、id が暗号文に結び付く。作るときは空にして、id を受け取った画面が暗号化して書く
-    const body = this.vault ? "" : (input.body ?? "").slice(0, MEMO_LIMITS.body);
+    // テンプレートは平文（鍵なしで作る・直す）。vault の項目は空で作る
+    const tmpl = this.vault && input.kind === "template";
+    const body = this.vault && !tmpl ? "" : (input.body ?? "").slice(0, MEMO_LIMITS.body);
     if (!clean(input.title ?? "") && !body.trim() && !this.vault) throw new MemoError("題か本文が要る", 400);
     return this.db.transaction(() => {
       const r = this.db
         .query("INSERT INTO memos (title, body, project_id, author, created_at, updated_at, header_image, aliases) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
         .run(memoTitle(input.title ?? "", body), body, this.projectId(input.project, now), author, now, now, normalizeImageUrl(input.headerImage), JSON.stringify(normalizeAliases(input.aliases)));
       const id = Number(r.lastInsertRowid);
-      if (this.vault) this.db.query("UPDATE memos SET secret = 1, kind = ? WHERE id = ?").run(input.kind === "template" ? "template" : "item", id);
+      if (this.vault) this.db.query("UPDATE memos SET secret = ?, kind = ? WHERE id = ?").run(tmpl ? 0 : 1, tmpl ? "template" : "item", id);
       this.setTags(id, normalizeTags(input.tags));
       // 親が消えていても書いた分は失わない（オフラインで作ったメモが同期で止まらないように）
       if (input.parentId && this.get(input.parentId)) this.db.query("UPDATE memos SET parent_id = ? WHERE id = ?").run(input.parentId, id);
@@ -342,10 +344,12 @@ export class MemoStore {
       const cur = this.must(id);
       if (input.baseUpdatedAt !== undefined && input.baseUpdatedAt !== cur.updatedAt)
         throw new MemoError("ほかで書き換えられています。開き直してください", 409);
-      if (input.body !== undefined && this.vault && author !== SECRET_WRITER) throw new MemoError("vault の本文は画面からだけ書き換えられる", 409);
-      const body = input.body !== undefined ? (this.vault ? this.secretBody(input.body) : input.body.slice(0, MEMO_LIMITS.body)) : cur.body;
-      // vault の題は、本文（暗号文）の先頭から作らない
-      const title = input.title !== undefined ? memoTitle(input.title, this.vault ? "" : body) : cur.title;
+      // vault の項目の本文は暗号文。テンプレートは平文
+      const sealed = this.vault && cur.kind !== "template";
+      if (input.body !== undefined && sealed && author !== SECRET_WRITER) throw new MemoError("vault の本文は画面からだけ書き換えられる", 409);
+      const body = input.body !== undefined ? (sealed ? this.secretBody(input.body) : input.body.slice(0, MEMO_LIMITS.body)) : cur.body;
+      // vault の項目の題は、本文（暗号文）の先頭から作らない
+      const title = input.title !== undefined ? memoTitle(input.title, sealed ? "" : body) : cur.title;
       const projectId = input.project !== undefined ? this.projectId(input.project, now) : this.projectId(cur.project, now);
       const tags = input.tags !== undefined ? normalizeTags(input.tags) : cur.tags;
       const headerImage = input.headerImage !== undefined ? normalizeImageUrl(input.headerImage) : cur.headerImage ?? null;
@@ -370,7 +374,7 @@ export class MemoStore {
     return this.db.transaction(() => {
       const cur = this.must(id);
       if (cur.archivedAt) throw new MemoError("アーカイブしたメモには足せない", 409);
-      if (this.vault) throw new MemoError("vault には足せない（本文は暗号化されている）", 409);
+      if (this.vault && cur.kind !== "template") throw new MemoError("vault には足せない（本文は暗号化されている）", 409);
       return this.update(id, { body: cur.body.trimEnd() ? `${cur.body.trimEnd()}\n\n${add}` : add }, author, now);
     })();
   }

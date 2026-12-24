@@ -198,7 +198,7 @@ export function KeySettings() {
   return (
     <>
       {ring === undefined && <p className="m-0 text-mute">読み込み中…</p>}
-      {ring === null && !err && <p className="m-0 text-[13px] text-mute">まだ設定していません。メモの右上のメニュー（…）の「E2EE & Lock をかける」から始められます</p>}
+      {ring === null && !err && <p className="m-0 text-[13px] text-mute">まだ設定していません。vault の＋から始められます</p>}
       {ring && (
         <>
           <p className="m-0 text-[12.5px] text-ink-2">変えるときは、いまのメモパスワードを入れてください。</p>

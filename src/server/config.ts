@@ -41,6 +41,8 @@ export const config = {
   port: Number(env("INKVAULT_PORT", "8790")),
   host: env("INKVAULT_HOST", "127.0.0.1"),
   dataDir: env("INKVAULT_DATA_DIR", join(homedir(), ".inkvault")),
+  /** Hermes の置き場。エージェントの顔（assets/avatar.*）をここから読む。空なら読まない */
+  hermesHome: env("INKVAULT_HERMES_HOME", join(homedir(), ".hermes")),
   /** 通してよいログイン（Tailscale のログイン名） */
   allowedLogins: env("INKVAULT_ALLOWED_LOGINS").split(",").map((s) => s.trim()).filter(Boolean),
   /**
