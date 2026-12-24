@@ -55,6 +55,9 @@ const PATHS: Record<string, ReactNode> = {
       <path d="M3.5 10h17M8 3v4M16 3v4" />
     </>
   ),
+  // 以下 2 つは Lucide（ISC）の arrow-up-down / funnel
+  sort: <path d="m21 16-4 4-4-4M17 20V4M3 8l4-4 4 4M7 4v16" />,
+  filter: <path d="M10 20a1 1 0 0 0 .553.895l2 1A1 1 0 0 0 14 21v-7a2 2 0 0 1 .517-1.341L21.74 4.67A1 1 0 0 0 21 3H3a1 1 0 0 0-.742 1.67l7.225 7.989A2 2 0 0 1 10 14z" />,
 };
 
 export function Glyph({ name, size = 20 }: { name: keyof typeof PATHS; size?: number }) {
@@ -120,13 +123,16 @@ export function DangerButton({ label, disabled, onClick }: { label: string; disa
 }
 
 /** 消す前の確かめ */
-export function ConfirmDelete({ text, busy, label = "削除する", onCancel, onConfirm }: { text: string; busy: boolean; label?: string; onCancel: () => void; onConfirm: () => void }) {
+/** tone: danger=消す・外す（オレンジ）／approve=進める操作（承認系と同じネオンの黄） */
+export type ConfirmTone = "danger" | "approve";
+
+export function ConfirmDelete({ text, busy, label = "削除する", tone = "danger", onCancel, onConfirm }: { text: string; busy: boolean; label?: string; tone?: ConfirmTone; onCancel: () => void; onConfirm: () => void }) {
   return (
     <div className="flex flex-col gap-3 p-3.5">
       <p className="m-0 whitespace-pre-line px-0.5 text-[13.5px] leading-relaxed text-ink-2">{text}</p>
       <div className="flex gap-2">
         <button onClick={onCancel} className="h-11 flex-1 rounded-2xl bg-chip/70 text-[14px] font-medium text-ink">キャンセル</button>
-        <button onClick={onConfirm} disabled={busy} className="h-11 flex-1 rounded-2xl bg-[#c2410c] text-[14px] font-semibold text-white disabled:opacity-50">{label}</button>
+        <button onClick={onConfirm} disabled={busy} className={`h-11 flex-1 rounded-2xl text-[14px] font-semibold disabled:opacity-50 ${tone === "approve" ? "bg-approve text-on-approve" : "bg-[#c2410c] text-white"}`}>{label}</button>
       </div>
     </div>
   );
@@ -179,13 +185,14 @@ export function IconButton({
 
 /** 取り返しのつかない操作の前に出す警告。ask(文, 実行する関数) で開き、node を画面のどこかに置く */
 export function useConfirm() {
-  const [req, setReq] = useState<{ text: string; run: () => void; label?: string } | null>(null);
+  const [req, setReq] = useState<{ text: string; run: () => void; label?: string; tone?: ConfirmTone } | null>(null);
   const node = req && (
     <Sheet label="確認" onClose={() => setReq(null)}>
       <SheetCard>
         <ConfirmDelete
           text={req.text}
           label={req.label}
+          tone={req.tone}
           busy={false}
           onCancel={() => setReq(null)}
           onConfirm={() => {
@@ -197,5 +204,5 @@ export function useConfirm() {
       </SheetCard>
     </Sheet>
   );
-  return { ask: (text: string, run: () => void, label?: string) => setReq({ text, run, label }), node };
+  return { ask: (text: string, run: () => void, label?: string, tone?: ConfirmTone) => setReq({ text, run, label, tone }), node };
 }

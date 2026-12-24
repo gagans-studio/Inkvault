@@ -1,14 +1,15 @@
 // メモ（TASK-174）。Obsidian に寄せた見た目: 一覧は静かな行の並び（広い画面では左にプロジェクトとタグ）、
 // 1件は開いたらそのまま書ける（ライブプレビュー・自動保存）。題は大きく、プロジェクトとタグはプロパティ欄に。
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { memoRef } from "../shared/memo-ref";
 import type { MemoList, MemoSummary } from "../shared/types";
 import { PjTabs } from "./pjtabs";
 import { Icon, Nav, RAIL, ago } from "./ui";
-import { SecretBadges } from "./memo-badge";
+import { E2eeIcon, SecretBadges } from "./memo-badge";
 import { json, ProjectGlyph, TagIcon, useProjectEmojis } from "./memo-light";
 import { Skeleton } from "./loading";
 import { Glyph } from "./sheet";
+import { DEFAULT_SORT, filterCount, filterMemos, isMemoSort, type MemoFilter, type MemoSort, NO_FILTER, SORTS, sortMemos } from "./memo-order";
 import { MemoLink } from "./pjmenus";
 import { localMemoList, memoList, SyncBadge, useMemoSyncStatus } from "./memo-db";
 import { CopyRef } from "./touch";
@@ -70,6 +71,17 @@ function MemoNode({ m, kids, onChanged, depth = 0 }: { m: MemoSummary; kids: Map
       {open && children.map((c) => <MemoNode key={c.id} m={c} kids={kids} onChanged={onChanged} depth={depth + 1} />)}
     </>
   );
+}
+
+/** ピン留めを先頭にして並べ、更新順のときは日付で区切る。作成順・題名順は区切らず1つの見出しにする */
+function groupMemos(memos: MemoSummary[], sort: MemoSort): [string, MemoSummary[]][] {
+  const sorted = sortMemos(memos, sort);
+  const ordered = [...sorted.filter((m) => m.pinned), ...sorted.filter((m) => !m.pinned)];
+  if (sort.startsWith("updated")) return groupByDate(ordered);
+  const label = SORTS.find((s) => s.id === sort)?.label ?? "";
+  const pinned = ordered.filter((m) => m.pinned);
+  const rest = ordered.filter((m) => !m.pinned);
+  return [...(pinned.length ? [["ピン留め", pinned] as [string, MemoSummary[]]] : []), ...(rest.length ? [[label, rest] as [string, MemoSummary[]]] : [])];
 }
 
 function groupByDate(memos: MemoSummary[]): [string, MemoSummary[]][] {
@@ -158,6 +170,49 @@ function Facets({ list, project, tag, toggle, vertical }: { list: MemoList; proj
   );
 }
 
+const SORT_KEY = "gh-memo-sort";
+
+function readSort(): MemoSort {
+  try {
+    const v = localStorage.getItem(SORT_KEY);
+    if (isMemoSort(v)) return v;
+  } catch {
+    /* 覚えられない端末は既定の並び */
+  }
+  return DEFAULT_SORT;
+}
+
+/** 検索の右のアイコン。押すと下に小さなメニューが開く（外を押すと閉じる） */
+function PopButton({ icon, label, active, dot, children }: { icon: "sort" | "filter"; label: string; active: boolean; dot?: boolean; children: (close: () => void) => ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="relative flex-none">
+      <button
+        type="button"
+        onClick={() => setOpen(!open)}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={label}
+        title={label}
+        className={`relative flex h-9 w-9 items-center justify-center rounded-lg ${active ? "bg-ink text-paper" : "bg-chip text-mute"}`}
+      >
+        <Glyph name={icon} size={17} />
+        {dot && <span aria-hidden="true" className="absolute right-1 top-1 size-2 rounded-full bg-approve ring-1 ring-ink/30" />}
+      </button>
+      {open && (
+        <>
+          <button className="fixed inset-0 z-10 cursor-default" aria-label="閉じる" onClick={() => setOpen(false)} />
+          <div className="absolute right-0 top-10 z-20 w-56 overflow-hidden rounded-xl border border-line bg-panel py-1 shadow-xl" role="menu" aria-label={label}>
+            {children(() => setOpen(false))}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+const ROW = "flex w-full items-center gap-2 px-4 py-2.5 text-left text-[13.5px] hover:bg-chip";
+
 export function MemoListPage() {
   const sync = useMemoSyncStatus();
   const params = hashQuery();
@@ -168,6 +223,16 @@ export function MemoListPage() {
   const [list, setList] = useState<MemoList | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [bump, setBump] = useState(0);
+  const [sort, setSortState] = useState<MemoSort>(readSort);
+  const [filter, setFilter] = useState<MemoFilter>(NO_FILTER);
+  const setSort = (v: MemoSort) => {
+    setSortState(v);
+    try {
+      localStorage.setItem(SORT_KEY, v);
+    } catch {
+      /* この回だけ */
+    }
+  };
 
   useEffect(() => {
     const p = new URLSearchParams();
@@ -208,10 +273,13 @@ export function MemoListPage() {
   })();
 
   // 親が一覧にあるメモは親の下にたたむ。ただしピン留めしたメモは子でもたたまず、一覧の一番上に出す。探しているときは全部そのまま並べる
+  const memos = filterMemos(list?.memos ?? [], filter);
   const kids = new Map<number, MemoSummary[]>();
-  const shown = new Set(list?.memos.map((m) => m.id));
-  for (const m of list?.memos ?? []) if (!q.trim() && !m.pinned && m.parentId && shown.has(m.parentId)) kids.set(m.parentId, [...(kids.get(m.parentId) ?? []), m]);
-  const tops = (list?.memos ?? []).filter((m) => q.trim() || m.pinned || !m.parentId || !shown.has(m.parentId));
+  const shown = new Set(memos.map((m) => m.id));
+  for (const m of sortMemos(memos, sort)) if (!q.trim() && !m.pinned && m.parentId && shown.has(m.parentId)) kids.set(m.parentId, [...(kids.get(m.parentId) ?? []), m]);
+  const tops = memos.filter((m) => q.trim() || m.pinned || !m.parentId || !shown.has(m.parentId));
+  const authors = [...new Set((list?.memos ?? []).map((m) => m.author).filter((a): a is string => !!a))];
+  const nFilter = filterCount(filter);
 
   const heading = archived ? "アーカイブ" : project === "" ? "未仕訳" : project ?? (tag ? `#${tag}` : "すべてのメモ");
 
@@ -240,6 +308,50 @@ export function MemoListPage() {
                 <span className="sr-only">メモを探す</span>
                 <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="探す" className="w-full min-w-0 flex-1 bg-transparent text-[13.5px] text-ink outline-none placeholder:text-mute" />
               </label>
+              <PopButton icon="sort" label="並び替え" active={sort !== DEFAULT_SORT}>
+                {(close) =>
+                  SORTS.map((o) => (
+                    <button key={o.id} role="menuitemradio" aria-checked={sort === o.id} onClick={() => (setSort(o.id), close())} className={ROW}>
+                      <span className="flex-1">{o.label}</span>
+                      {sort === o.id && <Glyph name="check" size={16} />}
+                    </button>
+                  ))
+                }
+              </PopButton>
+              <PopButton icon="filter" label="絞り込み" active={nFilter > 0} dot={nFilter > 0}>
+                {() => (
+                  <>
+                    <button role="menuitemcheckbox" aria-checked={filter.pinned} onClick={() => setFilter({ ...filter, pinned: !filter.pinned })} className={ROW}>
+                      <Glyph name="pin" size={16} />
+                      <span className="flex-1">ピン留め</span>
+                      {filter.pinned && <Glyph name="check" size={16} />}
+                    </button>
+                    <button role="menuitemcheckbox" aria-checked={filter.secret} onClick={() => setFilter({ ...filter, secret: !filter.secret })} className={ROW}>
+                      <E2eeIcon size={16} />
+                      <span className="flex-1">E2EE</span>
+                      {filter.secret && <Glyph name="check" size={16} />}
+                    </button>
+                    {authors.length > 1 && (
+                      <>
+                        <div className="px-4 pb-1 pt-2 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-mute">書き手</div>
+                        {authors.map((a) => (
+                          <button key={a} role="menuitemradio" aria-checked={filter.author === a} onClick={() => setFilter({ ...filter, author: filter.author === a ? null : a })} className={ROW}>
+                            <Author a={a} size={16} />
+                            <span className="min-w-0 flex-1 truncate">{a}</span>
+                            {filter.author === a && <Glyph name="check" size={16} />}
+                          </button>
+                        ))}
+                      </>
+                    )}
+                    {nFilter > 0 && (
+                      <button role="menuitem" onClick={() => setFilter(NO_FILTER)} className={`${ROW} border-t border-line text-mute`}>
+                        <Glyph name="close" size={16} />
+                        絞り込みを外す
+                      </button>
+                    )}
+                  </>
+                )}
+              </PopButton>
               {/* 狭い画面: アーカイブの切り替えは検索の右にアイコンで（広い画面は左の列にある） */}
               <button
                 type="button"
@@ -261,15 +373,15 @@ export function MemoListPage() {
             <div className="relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden pb-6">
               {error && <div className="mx-4 mt-2 rounded-lg bg-orange-soft px-3 py-2 text-xs text-orange-ink" role="alert">{error}</div>}
               {!list && !error && <Skeleton />}
-              {list?.memos.length === 0 && (
+              {list && memos.length === 0 && (
                 <div className="flex flex-col items-center gap-3 px-6 pt-16 text-center">
                   <div className="text-mute"><Icon name="memo" size={32} /></div>
-                  <div className="text-sm text-mute">{archived && sync.offline ? "アーカイブしたメモは、つながっているときに見られます" : q || project !== null || tag ? "当てはまるメモはありません" : archived ? "アーカイブしたメモはありません" : "まだメモがありません"}</div>
-                  {!q && !archived && <a href={newHref} className="rounded-pill bg-ink px-4 py-2 text-sm font-semibold text-paper no-underline">書きはじめる</a>}
+                  <div className="text-sm text-mute">{archived && sync.offline ? "アーカイブしたメモは、つながっているときに見られます" : q || project !== null || tag || nFilter > 0 ? "当てはまるメモはありません" : archived ? "アーカイブしたメモはありません" : "まだメモがありません"}</div>
+                  {!q && !archived && nFilter === 0 && <a href={newHref} className="rounded-pill bg-ink px-4 py-2 text-sm font-semibold text-paper no-underline">書きはじめる</a>}
                 </div>
               )}
               {list &&
-                groupByDate(tops).map(([label, items]) => (
+                groupMemos(tops, sort).map(([label, items]) => (
                   <section key={label} className="pt-3">
                     <div className="px-5 pb-1 text-[11px] font-semibold tracking-wide pl-label">{label}</div>
                     <ul className="m-0 list-none p-0 lg:grid lg:grid-cols-2 2xl:grid-cols-3">
