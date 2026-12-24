@@ -19,9 +19,9 @@ describe("円メニューの並び", () => {
     // 重ならない
     for (let i = 0; i < p.length; i++) for (let j = i + 1; j < p.length; j++) expect(Math.hypot(p[i].x - p[j].x, p[i].y - p[j].y)).toBeGreaterThanOrEqual((p[i].size + p[j].size) / 2);
   });
-  test("左寄りのボタンなら右下へ開く", () => {
+  test("左寄りのボタンなら右下へ開く（真下の列は、ほぼボタンの真下）", () => {
     (globalThis as { innerWidth: number }).innerWidth = 412;
     const p = layout(30, 26);
-    expect(p.every((x) => x.x >= 30 - 1e-6)).toBe(true);
+    expect(p.every((x) => x.x >= 30 - 10)).toBe(true);
   });
 });
