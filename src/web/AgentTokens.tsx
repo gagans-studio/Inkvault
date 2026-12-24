@@ -1,7 +1,8 @@
 // 設定の「エージェント」: エージェント・AI アプリがメモやタスクを書くための鍵（トークン）を、ここで発行・失効する。
 // トークン本体は発行した直後の一度だけ表示する（アプリには SHA-256 だけが残る）。書いた記録には、ここで付けた名前が残る。
 import { useCallback, useEffect, useState } from "react";
-import { ago } from "./ui";
+import { Avatar, ago } from "./ui";
+import { useAuthorAgents } from "./author";
 import { toast } from "./touch";
 import { useConfirm } from "./sheet";
 
@@ -34,6 +35,29 @@ function copy(text: string) {
   void navigator.clipboard?.writeText(text).then(
     () => toast("コピーした"),
     () => toast("コピーできなかった", "error"),
+  );
+}
+
+/** 設定のエージェントの一覧。顔（Hermes で設定した画像。無ければ頭文字）・名前・役割・id */
+export function AgentList() {
+  const agents = useAuthorAgents();
+  if (!agents.length) return null;
+  return (
+    <div className="rounded-xl border border-line bg-panel px-3.5 py-2 text-[13px]">
+      <div className="pb-1 pt-1 font-semibold">エージェント</div>
+      <ul className="m-0 flex list-none flex-col p-0" aria-label="エージェントの一覧">
+        {agents.map((a) => (
+          <li key={a.id} className="flex min-h-14 items-center gap-3 border-b border-line last:border-b-0">
+            <Avatar p={a} size={40} />
+            <span className="flex min-w-0 flex-1 flex-col">
+              <span className="truncate font-semibold">{a.name}</span>
+              <span className="truncate text-[11px] text-mute">{a.role || a.id}</span>
+            </span>
+            <span className="flex-none text-[11px] text-mute">{a.id}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
@@ -86,6 +110,7 @@ export function AgentTokens() {
   return (
     <div className="mx-4 mt-2 flex flex-col gap-3">
       {confirmNode}
+      <AgentList />
       <div className="rounded-xl border border-line bg-panel px-3.5 py-3 text-[13px]">
         <div className="font-semibold">エージェントの接続</div>
         <div className="mt-0.5 text-[11px] text-mute">

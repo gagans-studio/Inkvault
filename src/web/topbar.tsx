@@ -1,16 +1,21 @@
 // アプリの上のバー。左に今いる場所、右に検索・接続の状態・メニュー。
-// メニューのボタン: 押す → 全項目の一覧 / 長押し（スマホ）・右クリック（PC）→ 半円のメニュー。
-// 半円は、指を離したところの項目へ移る（スマホ）。PC は項目を押す。出すのは主要な項目（MENU の main）だけ。
+// メニューのボタン: 押す → Inbox / 長押し（スマホ）・右クリック（PC）→ 二重の円のメニュー。
+// 内側の円はよく使う3つ（Tasks・Memos・Vault）、外側の円は残りすべて。スマホは指を離した項目へ移る、PC は項目を押す。
 import { useEffect, useRef, useState } from "react";
 import { Badge, Icon, MENU, useBadges } from "./ui";
 import { haptic } from "./touch";
 
 const LONG_MS = 380;
-const RADIUS = 150;
-const HIT = 34;
-const SIZE = 54;
+const R_IN = 98; // 内側の円（よく使う項目）
+const R_OUT = 178; // 外側の円（そのほか）
+const SIZE_IN = 52;
+const SIZE_OUT = 46;
+const HIT = 30;
 
 type Item = (typeof MENU)[number];
+
+/** 押している間・メニューを出している間は、ページ全体で文字の選択をさせない（スマホの長押しで文字が選ばれる対策） */
+const noSelect = (on: boolean) => document.documentElement.classList.toggle("gh-noselect", on);
 
 const inSection = (hash: string, m: Item) =>
   (m.href === "#/" ? hash === "#/" || hash === "" : hash === m.href || hash.startsWith(`${m.href}?`) || hash.startsWith(`${m.href}/`)) || (m.match ?? []).some((x) => hash.startsWith(x));
@@ -25,30 +30,41 @@ function useHash() {
   return h;
 }
 
-/** 半円の項目の位置。中心はボタンそのもの。ボタンが右寄りなら左下へ、左寄りなら右下へ、下向きの扇を開く（画面の外にはみ出さない） */
-function placeItems(cx: number, cy: number, n: number) {
+/** 円メニューに並べる項目と、その位置。内側＝MENU の main（よく使う）、外側＝そのほか。
+ * 中心はボタンそのもの。ボタンが右寄りなら左下へ、左寄りなら右下へ、下向きの扇を開く（画面の外にはみ出さない） */
+export function layout(cx: number, cy: number) {
   const right = cx > innerWidth / 2;
-  return Array.from({ length: n }, (_, i) => {
-    const t = n === 1 ? 0.5 : i / (n - 1);
-    const a = (Math.PI / 180) * (90 + 90 * t); // 真下 → 真横
-    const dx = Math.cos(a) * RADIUS; // 0 → -R（右寄りなら、そのまま左へ）
-    return { x: right ? cx + dx : cx - dx, y: cy + Math.sin(a) * RADIUS };
-  });
+  const at = (r: number, deg: number) => {
+    const a = (Math.PI / 180) * deg; // 90°＝真下、180°＝真横
+    const dx = Math.cos(a) * r;
+    return { x: right ? cx + dx : cx - dx, y: cy + Math.sin(a) * r };
+  };
+  const inner = MENU.filter((m) => m.main);
+  const outer = MENU.filter((m) => !m.main);
+  const spread = (n: number, from: number, to: number) => (i: number) => (n === 1 ? (from + to) / 2 : from + ((to - from) * i) / (n - 1));
+  const di = spread(inner.length, 98, 164);
+  const dou = spread(outer.length, 88, 168);
+  return [
+    ...inner.map((m, i) => ({ m, size: SIZE_IN, ...at(R_IN, di(i)) })),
+    ...outer.map((m, i) => ({ m, size: SIZE_OUT, ...at(R_OUT, dou(i)) })),
+  ];
 }
+type Placed = ReturnType<typeof layout>[number];
 
-function Radial({ center, hot, items, sticky, onPick, onClose }: { center: { x: number; y: number }; hot: number | null; items: Item[]; sticky: boolean; onPick: (m: Item) => void; onClose: () => void }) {
-  const pos = placeItems(center.x, center.y, items.length);
+function Radial({ center, hot, sticky, onPick, onClose }: { center: { x: number; y: number }; hot: number | null; sticky: boolean; onPick: (m: Item) => void; onClose: () => void }) {
+  const placed = layout(center.x, center.y);
   const opened = useRef(performance.now()); // 出した直後の指の離し・長押しの contextmenu で閉じないように
   const b = useBadges();
   const hash = useHash();
   return (
-    <div className="fixed inset-0 z-[60]" onClick={() => performance.now() - opened.current > 450 && onClose()} onContextMenu={(e) => e.preventDefault()} role="presentation">
-      <div className="absolute inset-0 bg-black/40" />
+    <div className="gh-radial fixed inset-0 z-[60] select-none [-webkit-touch-callout:none]" onClick={() => performance.now() - opened.current > 450 && onClose()} onContextMenu={(e) => e.preventDefault()} role="presentation">
+      <div className="gh-radial-back absolute inset-0 bg-black/40" />
       <div className="absolute flex size-11 items-center justify-center rounded-full bg-ink text-paper" style={{ left: center.x - 22, top: center.y - 22 }} aria-hidden="true">
         <Icon name="close" size={20} />
       </div>
       <nav role="menu" aria-label="Menu">
-        {items.map((m, i) => {
+        {placed.map((p, i) => {
+          const m = p.m;
           const on = hot === i;
           const cur = inSection(hash, m);
           return (
@@ -61,11 +77,13 @@ function Radial({ center, hot, items, sticky, onPick, onClose }: { center: { x: 
                 if (!sticky) e.preventDefault();
                 onPick(m);
               }}
-              style={{ left: pos[i].x - SIZE / 2, top: pos[i].y - SIZE / 2, width: SIZE, height: SIZE }}
-              className={`absolute flex flex-col items-center justify-center gap-0.5 rounded-full text-[10.5px] font-semibold no-underline transition-transform ${on ? "scale-110 bg-approve text-ink" : cur ? "bg-chip text-ink" : "bg-panel text-ink-2"}`}
+              // 出るときは、ボタンの位置から ふわっと広がる（--dx/--dy＝ボタンまでの差）。内側の円から順に
+              style={{ left: p.x - p.size / 2, top: p.y - p.size / 2, width: p.size, height: p.size, ["--dx" as string]: `${center.x - p.x}px`, ["--dy" as string]: `${center.y - p.y}px`, animationDelay: `${i * 26}ms` }}
+              className={`gh-radial-item absolute flex select-none flex-col items-center justify-center gap-0.5 rounded-full text-[10px] font-semibold no-underline transition-transform [-webkit-touch-callout:none] ${on ? "scale-110 bg-approve text-ink" : cur ? "bg-chip text-ink" : "bg-panel text-ink-2"}`}
+              draggable={false}
             >
               <span className="relative flex">
-                <Icon name={m.icon} size={20} />
+                <Icon name={m.icon} size={p.size > 48 ? 20 : 18} />
                 <Badge n={m.badge ? b[m.badge] : 0} />
               </span>
               {m.label}
@@ -77,62 +95,18 @@ function Radial({ center, hot, items, sticky, onPick, onClose }: { center: { x: 
   );
 }
 
-/** 全項目の一覧（メニューを押したとき）。小項目も並べる */
-function MenuSheet({ onClose }: { onClose: () => void }) {
-  const b = useBadges();
-  const hash = useHash();
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    addEventListener("keydown", key);
-    return () => removeEventListener("keydown", key);
-  }, [onClose]);
-  return (
-    <div className="fixed inset-0 z-50" role="presentation">
-      <div className="absolute inset-0 bg-black/30" onClick={onClose} />
-      <div role="dialog" aria-modal="true" aria-label="Menu" className="absolute inset-x-0 top-[var(--topbar-h)] mx-auto flex max-h-[calc(100dvh-var(--topbar-h)-12px)] w-full max-w-[520px] flex-col overflow-y-auto rounded-b-2xl bg-ground px-2 pb-3 shadow-lg md:right-3 md:left-auto md:mr-0 md:w-[360px]">
-        {MENU.map((m) => {
-          const on = inSection(hash, m);
-          const n = m.badge ? b[m.badge] : 0;
-          return (
-            <div key={m.href} className="flex flex-col">
-              <a href={m.to ?? m.href} onClick={onClose} aria-current={on ? "page" : undefined} className={`flex min-h-11 items-center gap-3 rounded-xl px-3 text-[14.5px] no-underline ${on ? "bg-chip font-semibold text-ink" : "text-ink-2 hover:bg-chip/60"}`}>
-                <span className="relative flex">
-                  <Icon name={m.icon} size={20} />
-                  <Badge n={n} />
-                </span>
-                {m.label}
-              </a>
-              {m.sub && (
-                <div className="flex flex-wrap gap-1.5 pb-1.5 pl-11 pr-2 pt-0.5">
-                  {m.sub.map((x) => (
-                    <a key={x.href} href={x.href} onClick={onClose} className={`rounded-pill border px-2.5 py-1 text-[12px] no-underline ${hash === x.href ? "border-ink text-ink" : "border-line-2 text-ink-2"}`}>
-                      {x.label}
-                    </a>
-                  ))}
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
 export function TopBar({ online }: { online: boolean }) {
   const hash = useHash();
   const b = useBadges();
   const here = MENU.find((m) => inSection(hash, m));
-  const [sheet, setSheet] = useState(false);
   const [radial, setRadial] = useState<{ x: number; y: number; sticky: boolean } | null>(null);
   const [hot, setHot] = useState<number | null>(null);
   const btn = useRef<HTMLButtonElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const longed = useRef(false);
-  const main = MENU.filter((m) => m.main);
 
   useEffect(() => {
-    const close = () => (setSheet(false), setRadial(null));
+    const close = () => (setRadial(null), noSelect(false));
     addEventListener("hashchange", close);
     return () => removeEventListener("hashchange", close);
   }, []);
@@ -142,18 +116,18 @@ export function TopBar({ online }: { online: boolean }) {
     return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
   };
   const nearest = (px: number, py: number, c: { x: number; y: number }) => {
-    const pos = placeItems(c.x, c.y, main.length);
     let best: number | null = null;
-    let d = HIT + 8;
-    pos.forEach((p, i) => {
+    let d = Infinity;
+    layout(c.x, c.y).forEach((p, i) => {
       const dd = Math.hypot(p.x - px, p.y - py);
-      if (dd < d) (d = dd), (best = i);
+      if (dd < Math.max(HIT, p.size / 2 + 6) && dd < d) (d = dd), (best = i);
     });
     return best;
   };
   const go = (m: Item) => {
     setRadial(null);
     setHot(null);
+    noSelect(false);
     location.hash = (m.to ?? m.href).replace(/^#/, "");
   };
 
@@ -173,12 +147,13 @@ export function TopBar({ online }: { online: boolean }) {
           type="button"
           aria-label="Menu"
           aria-haspopup="menu"
-          aria-expanded={sheet || !!radial}
-          title="Menu（長押し・右クリックで半円）"
-          className="relative flex size-10 select-none items-center justify-center rounded-full text-ink hover:bg-chip [-webkit-touch-callout:none] [touch-action:none]"
+          aria-expanded={!!radial}
+          title="Inbox（長押し・右クリックでメニュー）"
+          className="relative flex size-10 select-none items-center justify-center rounded-full text-ink hover:bg-chip [-webkit-touch-callout:none] [touch-action:none] [-webkit-user-select:none]"
           onPointerDown={(e) => {
             if (e.button !== 0) return;
             longed.current = false;
+            noSelect(true); // 押している間は、ページの文字を選択させない（長押しで選択されるのを防ぐ）
             try {
               e.currentTarget.setPointerCapture(e.pointerId); // 指が動いても、離すところまでこのボタンが受ける
             } catch {
@@ -188,6 +163,7 @@ export function TopBar({ online }: { online: boolean }) {
             timer.current = setTimeout(() => {
               longed.current = true;
               haptic("tap");
+              getSelection()?.removeAllRanges();
               setRadial({ ...center(), sticky: false });
             }, LONG_MS);
           }}
@@ -197,9 +173,12 @@ export function TopBar({ online }: { online: boolean }) {
           onPointerUp={(e) => {
             if (timer.current) clearTimeout(timer.current);
             timer.current = null;
-            if (!longed.current) return setSheet((v) => !v);
+            if (!longed.current) {
+              noSelect(false);
+              return void (location.hash = "#/"); // 普通に押したら Inbox
+            }
             const pick = radial && !radial.sticky ? nearest(e.clientX, e.clientY, radial) : null;
-            if (pick !== null) go(main[pick]);
+            if (pick !== null) go(layout(radial!.x, radial!.y)[pick].m);
             else if (radial) setRadial({ ...radial, sticky: true }); // どこも選ばず離したら、押して選べる形で残す
             setHot(null);
           }}
@@ -208,6 +187,7 @@ export function TopBar({ online }: { online: boolean }) {
             if (timer.current) clearTimeout(timer.current);
             timer.current = null;
             if (longed.current) setRadial((r) => (r ? { ...r, sticky: true } : r));
+            else noSelect(false);
           }}
           onContextMenu={(e) => {
             e.preventDefault(); // 長押しの OS メニューは出さない
@@ -217,7 +197,7 @@ export function TopBar({ online }: { online: boolean }) {
           onKeyDown={(e) => {
             if (e.key === "Enter" || e.key === " ") {
               e.preventDefault();
-              setSheet((v) => !v);
+              location.hash = "#/";
             }
           }}
         >
@@ -225,8 +205,7 @@ export function TopBar({ online }: { online: boolean }) {
           {b.home > 0 && <span className="absolute right-1.5 top-1.5 size-2 rounded-full bg-orange" aria-hidden="true" />}
         </button>
       </div>
-      {sheet && <MenuSheet onClose={() => setSheet(false)} />}
-      {radial && <Radial center={radial} hot={hot} items={main} sticky={radial.sticky} onPick={go} onClose={() => setRadial(null)} />}
+      {radial && <Radial center={radial} hot={hot} sticky={radial.sticky} onPick={go} onClose={() => (setRadial(null), noSelect(false))} />}
     </header>
   );
 }
