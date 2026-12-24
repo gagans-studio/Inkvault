@@ -224,7 +224,6 @@ export function Badge({ n }: { n: number }) {
 export const MENU: { href: string; to?: string; label: string; icon: string; main?: boolean; badge?: keyof NavBadges; match?: string[]; sub?: { href: string; label: string; match?: string; badge?: keyof NavBadges }[] }[] = [
   {
     href: "#/",
-    main: true,
     label: "Inbox",
     icon: "chat",
     badge: "home",
@@ -234,7 +233,7 @@ export const MENU: { href: string; to?: string; label: string; icon: string; mai
   { href: "#/todos", main: true, label: "Tasks", icon: "todo", match: ["#/todo/", "#/calendar"], sub: [{ href: "#/todos", label: "List" }, { href: "#/calendar", label: "Calendar" }] },
   { href: "#/memos", main: true, label: "Memos", icon: "memo", match: ["#/memo/"] },
   { href: "#/vault", main: true, label: "Vault", icon: "vault" },
-  { href: "#/habits", main: true, label: "Habits", icon: "habit" },
+  { href: "#/habits", label: "Habits", icon: "habit" },
   { href: "#/stats", label: "Stats", icon: "insights" },
   { href: "#/pj", label: "Projects", icon: "pj" },
   { href: "#/report", label: "Report", icon: "watch" },

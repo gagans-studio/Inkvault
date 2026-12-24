@@ -689,3 +689,20 @@ html[data-kbd] .pl-switch {
     animation: none;
   }
 }
+
+/* 円メニュー: ボタンの位置から ふわっと広がって出る（内側の円から順に）。出したあとは普通の transform（選択中の拡大）が効く */
+@keyframes gh-radial-item-in {
+  from { opacity: 0; transform: translate(var(--dx), var(--dy)) scale(0.35); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes gh-radial-back-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.gh-radial-item { animation: gh-radial-item-in 280ms var(--ease-out) backwards; }
+.gh-radial-back { animation: gh-radial-back-in 200ms var(--ease-out) both; }
+@media (prefers-reduced-motion: reduce) {
+  .gh-radial-item, .gh-radial-back { animation: none; }
+}
+/* 長押し中は文字を選択させない */
+.gh-noselect, .gh-noselect * { -webkit-user-select: none !important; user-select: none !important; -webkit-touch-callout: none !important; }
