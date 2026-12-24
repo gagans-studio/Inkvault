@@ -6,12 +6,10 @@ import { ing } from "./dots";
 import type { EditorView } from "@codemirror/view";
 import { Fragment, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import type { AppTask, Project, ProjectDetail, ProjectOverview, ProjectStatus, Snapshot } from "../shared/types";
-import { TasksScreen } from "./AppTasks";
 import { TaskNode, topLevel } from "./TaskRow";
 import { FolderIcon, json } from "./memo-light";
 import { BodyEditor } from "./memo-fields";
-import { MemoListPage } from "./Memos";
-import { PjTabs } from "./pjtabs";
+import { PageHead } from "./pagehead";
 import { MemoLink, openProjectMenu } from "./pjmenus";
 import { AddField } from "./AddField";
 import { createTask, patchTask } from "./task-db";
@@ -294,7 +292,7 @@ export function PjScreen({ snap }: { snap: Snapshot | null }) {
   return (
     <div className={`h-full ${RAIL}`}>
       <div className="mx-auto flex h-full w-full max-w-[520px] flex-col md:max-w-none 2xl:max-w-[1760px]">
-        <PjTabs current="pj" onPlus={() => setNewName("")} plusLabel="新しいプロジェクト" />
+        <PageHead title="プロジェクト" onPlus={() => setNewName("")} plusLabel="新しいプロジェクト" settings />
         {newName !== null && (
           <div className="pl-card mx-3 mb-3 flex items-center gap-2.5 rounded-2xl border border-line-2 bg-panel px-3 focus-within:border-ink">
             <span className="flex size-7 flex-none items-center justify-center rounded-lg bg-chip text-mute"><FolderIcon /></span>
@@ -781,12 +779,4 @@ function SettingsHead({ title, note, count }: { title: string; note: string; cou
   );
 }
 
-/**
- * PJ・メモ・タスクの4つの見方を1つの入れ物から出す。App からは同じ部品に見えるので、
- * 切り替えても読み込み待ち（Suspense）にならず、上の列の白い背景がすぐに動く
- */
-export function PjShell({ snap, view, taskId }: { snap: Snapshot | null; view: "pj" | "memos" | "tasks"; taskId?: number | null }) {
-  if (view === "memos") return <MemoListPage />;
-  if (view === "tasks") return <TasksScreen snap={snap} id={taskId ?? null} />;
-  return <PjScreen snap={snap} />;
-}
+

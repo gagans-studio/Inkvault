@@ -13,7 +13,6 @@ import { json, AliasIcon, FolderIcon, TagIcon } from "./memo-light";
 import { E2eeIcon, LockIcon, SecretBadges } from "./memo-badge";
 import { AliasField, TagField, ProjectField, BodyEditor, MdInsertButton } from "./memo-fields";
 import { hashQuery, listHref } from "./Memos";
-import { MemoLink } from "./pjmenus";
 import { Skeleton } from "./loading";
 import { memoList, memoSync } from "./memo-db";
 import { CopyRef, toast } from "./touch";
@@ -22,69 +21,6 @@ import * as vault from "./memo-vault";
 import { SetupSheet, Sheet, UnlockPanel, secretWarning, useUnlocked } from "./SecretMemo";
 import { t } from "./i18n";
 import { Author } from "./author";
-
-/** 広い画面（lg 以上）でメモの左に出す一覧。同じプロジェクトのメモに切り替えられる（「すべて」にも） */
-function MemoSidePane({ current, project }: { current: number | null; project: string | null }) {
-  const [scope, setScope] = useState<"project" | "all">("project");
-  const [q, setQ] = useState("");
-  const [list, setList] = useState<MemoSummary[] | null>(null);
-  const [tick, setTick] = useState(0);
-  const useProject = scope === "project" && !!project;
-  useEffect(() => {
-    const p = new URLSearchParams();
-    if (useProject) p.set("project", project!);
-    if (q.trim()) p.set("q", q.trim());
-    const t = setTimeout(() => {
-      fetch(`/api/memos?${p}`)
-        .then((r) => json<MemoList>(r))
-        .then((l) => setList(l.memos))
-        .catch(() => setList([]));
-    }, q ? 200 : 0);
-    return () => clearTimeout(t);
-  }, [useProject, project, q, current, tick]);
-  return (
-    <aside className="hidden w-[300px] flex-none flex-col border-r border-line bg-panel-2 lg:flex 2xl:w-[340px]" aria-label="メモの一覧">
-      <div className="flex items-center gap-2 px-3 pb-2 pt-[max(env(safe-area-inset-top),14px)]">
-        <a href="#/memos" className="flex-1 truncate text-[13px] font-bold text-ink no-underline">{useProject ? project : "すべてのメモ"}</a>
-        {project && (
-          <button onClick={() => setScope(scope === "project" ? "all" : "project")} className="flex-none rounded-pill border border-line px-2 py-0.5 text-[11px] text-mute hover:text-ink">
-            {scope === "project" ? "すべて" : project}
-          </button>
-        )}
-        <a href={project ? `#/memo/new?${new URLSearchParams({ project })}` : "#/memo/new"} aria-label="新しいメモ" className="flex size-7 flex-none items-center justify-center rounded-full bg-ink text-paper no-underline">
-          <svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.4} aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
-        </a>
-      </div>
-      <div className="px-3 pb-2">
-        <label className="flex h-8 items-center gap-2 rounded-md bg-chip px-2.5 text-mute">
-          <Icon name="search" size={13} />
-          <span className="sr-only">メモを探す</span>
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="探す" className="w-full min-w-0 flex-1 bg-transparent text-[13px] text-ink outline-none placeholder:text-mute" />
-        </label>
-      </div>
-      <ul className="m-0 min-h-0 flex-1 list-none overflow-y-auto px-1.5 pb-4">
-        {list?.length === 0 && <li className="px-2 py-2 text-[12.5px] text-mute">ありません</li>}
-        {list?.map((m) => (
-          <li key={m.id}>
-            <MemoLink
-              m={m}
-              current={m.id === current}
-              onChanged={() => setTick((n) => n + 1)}
-              className={`flex flex-col rounded-md px-2.5 py-2 no-underline ${m.id === current ? "bg-chip text-ink" : "text-ink-2 hover:bg-chip/60"}`}
-            >
-              <span className="truncate text-[13px] font-semibold">{m.secret && <><SecretBadges size={12} /> </>}{m.title}</span>
-              <span className="flex items-center gap-2 text-[11px] text-mute">
-                <span className="min-w-0 flex-1 truncate">{m.excerpt !== m.title ? m.excerpt : ""}</span>
-                {memoRef(m.id) && <CopyRef text={memoRef(m.id)!} className="flex-none font-mono text-[10.5px]" />}
-                <span className="flex-none tabular-nums">{ago(m.updatedAt)}</span>
-              </span>
-            </MemoLink>
-          </li>
-        ))}
-      </ul>
-    </aside>
-  );
-}
 
 /** 親にするメモを題で探して選ぶ */
 function ParentPicker({ self, onPick, onClose }: { self: number | null; onPick: (id: number) => void; onClose: () => void }) {
@@ -331,6 +267,7 @@ export function MemoPage({ id: initialId }: { id: number | "new" }) {
           setId(e.to);
           // hashchange を起こさずに URL だけ変える（エディタを作り直さない）
           history.replaceState(null, "", `#/memo/${e.to}`);
+          dispatchEvent(new CustomEvent("memo-saved", { detail: e.to }));
         } else if (e.type === "conflict" && e.id === idRef.current) {
           toast("ほかでも変更があったので、こちらの内容はコピーとして残した");
           void memoSync.get(e.id).then((m) => {
@@ -397,6 +334,7 @@ export function MemoPage({ id: initialId }: { id: number | "new" }) {
         savedJson.current = snapshot;
         setMemo(m);
         memoCur.current = m;
+        dispatchEvent(new CustomEvent("memo-saved", { detail: m.id })); // 左の一覧（広い画面）を取り直す
         setSave(JSON.stringify(latest.current) === snapshot ? (secretRef.current ? "saved" : "local") : "dirty");
         setError(null);
         void memoSync.run();
@@ -629,12 +567,11 @@ export function MemoPage({ id: initialId }: { id: number | "new" }) {
   const ref = id === null ? null : memoRef(id);
 
   return (
-    <div className="flex h-full bg-ground">
-      <MemoSidePane current={id} project={draft?.project?.trim() || null} />
-      <div className="mx-auto flex h-full w-full max-w-[820px] min-w-0 flex-col">
+    <div className="flex h-full w-full min-w-0 bg-ground">
+      <div className="mx-auto flex h-full w-full max-w-[820px] min-w-0 flex-col lg:max-w-none">
         {/* 上: 戻る・場所・保存の状態・メニュー */}
         <div className="flex items-center gap-1 px-2 pb-1 pt-[max(env(safe-area-inset-top),10px)]">
-          <button onClick={back} aria-label="戻る" className="flex size-11 flex-none items-center justify-center text-ink-2">
+          <button onClick={back} aria-label="戻る" className="flex size-11 flex-none items-center justify-center text-ink-2 lg:hidden">
             <svg width={20} height={20} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>
           </button>
           <div className="flex min-w-0 flex-1 items-center gap-1.5 text-[12.5px] text-mute">

@@ -1,13 +1,13 @@
 // メモ（TASK-174）。Obsidian に寄せた見た目: 一覧は静かな行の並び（広い画面では左にプロジェクトとタグ）、
 // 1件は開いたらそのまま書ける（ライブプレビュー・自動保存）。題は大きく、プロジェクトとタグはプロパティ欄に。
-import { type ReactNode, useEffect, useState } from "react";
+import { lazy, type ReactNode, Suspense, useEffect, useRef, useState } from "react";
 import { memoRef } from "../shared/memo-ref";
 import type { MemoList, MemoSummary } from "../shared/types";
-import { PjTabs } from "./pjtabs";
+import { PageHead } from "./pagehead";
 import { Icon, Nav, RAIL, ago } from "./ui";
 import { E2eeIcon, SecretBadges } from "./memo-badge";
 import { json, ProjectGlyph, TagIcon, useProjectEmojis } from "./memo-light";
-import { Skeleton } from "./loading";
+import { AmoebaLoader, Skeleton } from "./loading";
 import { Glyph } from "./sheet";
 import { DEFAULT_SORT, filterCount, filterMemos, isMemoSort, type MemoFilter, type MemoSort, NO_FILTER, SORTS, sortMemos } from "./memo-order";
 import { MemoLink } from "./pjmenus";
@@ -39,14 +39,14 @@ function bucket(ms: number, now = Date.now()): string {
 }
 
 /** メモの1行。子があれば右に数を出し、押すと下に開く */
-function MemoNode({ m, kids, onChanged, depth = 0 }: { m: MemoSummary; kids: Map<number, MemoSummary[]>; onChanged: () => void; depth?: number }) {
+function MemoNode({ m, kids, onChanged, depth = 0, currentId }: { m: MemoSummary; kids: Map<number, MemoSummary[]>; onChanged: () => void; depth?: number; currentId: number | null }) {
   const [open, setOpen] = useState(false);
   const emojis = useProjectEmojis();
   const children = kids.get(m.id) ?? [];
   return (
     <>
       <div className="flex items-start" style={depth ? { paddingLeft: Math.min(depth, 4) * 16 } : undefined}>
-        <MemoLink m={m} onChanged={onChanged} className="mx-2 flex min-w-0 flex-1 flex-col gap-0.5 rounded-lg px-3 py-2.5 text-ink no-underline hover:bg-chip/70 active:bg-chip">
+        <MemoLink m={m} onChanged={onChanged} current={m.id === currentId} className={`mx-2 flex min-w-0 flex-1 flex-col gap-0.5 rounded-lg px-3 py-2.5 text-ink no-underline hover:bg-chip/70 active:bg-chip ${m.id === currentId ? "bg-chip" : ""}`}>
           <span className="flex items-baseline gap-3">
             <span className="min-w-0 flex-1 truncate text-[13.5px] font-semibold">{m.secret && <><SecretBadges size={13} /> </>}{m.title}</span>
             {memoRef(m.id) && <CopyRef text={memoRef(m.id)!} className="flex-none font-mono text-[10.5px] text-mute" />}
@@ -68,7 +68,7 @@ function MemoNode({ m, kids, onChanged, depth = 0 }: { m: MemoSummary; kids: Map
           </button>
         )}
       </div>
-      {open && children.map((c) => <MemoNode key={c.id} m={c} kids={kids} onChanged={onChanged} depth={depth + 1} />)}
+      {open && children.map((c) => <MemoNode key={c.id} m={c} kids={kids} onChanged={onChanged} depth={depth + 1} currentId={currentId} />)}
     </>
   );
 }
@@ -213,9 +213,22 @@ function PopButton({ icon, label, active, dot, children }: { icon: "sort" | "fil
 
 const ROW = "flex w-full items-center gap-2 px-4 py-2.5 text-left text-[13.5px] hover:bg-chip";
 
-export function MemoListPage() {
+const MemoPage = lazy(() => import("./MemoPage").then((m) => ({ default: m.MemoPage })));
+
+/**
+ * メモの画面。広い画面（lg 以上）は左に一覧、右にメモの中を同時に出す。
+ * 狭い画面は、メモを開いているあいだだけ中を全画面で出す（一覧は裏に残す）。
+ * 一覧と中は同じ部品の中にあるので、メモを切り替えても一覧は作り直さない（並び・絞り込み・スクロールが残る）
+ */
+export function MemoListPage({ open }: { open?: number | "new" }) {
   const sync = useMemoSyncStatus();
-  const params = hashQuery();
+  // 絞り込み（プロジェクト・タグ・アーカイブ）。メモを開いている間は、アドレスを変えずにここで持つ（変えるとメモが閉じてしまう）
+  const [params, setParams] = useState(() => (open === undefined ? hashQuery() : new URLSearchParams()));
+  useEffect(() => {
+    const on = () => location.hash.startsWith("#/memos") && setParams(hashQuery());
+    addEventListener("hashchange", on);
+    return () => removeEventListener("hashchange", on);
+  }, []);
   const project = params.get("project");
   const tag = params.get("tag");
   const archived = params.get("archived") === "1";
@@ -223,6 +236,36 @@ export function MemoListPage() {
   const [list, setList] = useState<MemoList | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [bump, setBump] = useState(0);
+  // いま開いているメモ。アドレスの変化に自分で追従する（新しいメモは最初の保存でアドレスだけ書き換わり、hashchange が起きないため、App の持つアドレスは古いままになる）
+  const [route, setRoute] = useState<number | "new" | undefined>(open);
+  const routeRef = useRef(route);
+  const [editorKey, setEditorKey] = useState(0);
+  useEffect(() => {
+    const on = () => {
+      const m = location.hash.match(/^#\/memo\/(new|-?[0-9]{1,18})(?:\?|$)/);
+      const next = m ? (m[1] === "new" ? "new" : Number(m[1])) : location.hash.startsWith("#/memos") ? undefined : routeRef.current;
+      if (next === routeRef.current) return;
+      routeRef.current = next;
+      setRoute(next);
+      setEditorKey((k) => k + 1); // 別のメモ（や新しいメモ）は、エディタを作り直す
+    };
+    // 新しいメモの最初の保存で番号が付いた。エディタは作り直さず、一覧の選択だけ合わせて一覧を取り直す
+    const saved = (e: Event) => {
+      const id = Number((e as CustomEvent).detail) || null;
+      if (id !== null && routeRef.current !== undefined) {
+        routeRef.current = id;
+        setRoute(id);
+      }
+      setBump((x) => x + 1);
+    };
+    addEventListener("hashchange", on);
+    addEventListener("memo-saved", saved);
+    return () => {
+      removeEventListener("hashchange", on);
+      removeEventListener("memo-saved", saved);
+    };
+  }, []);
+  const currentId = typeof route === "number" ? route : null;
   const [sort, setSortState] = useState<MemoSort>(readSort);
   const [filter, setFilter] = useState<MemoFilter>(NO_FILTER);
   const setSort = (v: MemoSort) => {
@@ -257,10 +300,11 @@ export function MemoListPage() {
   }, [q, project, tag, archived, sync.pending, bump]);
 
   const toggle = (key: string, value: string | null) => {
-    const p = hashQuery();
+    const p = new URLSearchParams(params);
     if (value === null || p.get(key) === value) p.delete(key);
     else p.set(key, value);
-    location.hash = listHref(p);
+    setParams(p);
+    if (route === undefined) history.replaceState(null, "", listHref(p));
   };
 
   // 新規は、いま絞っているプロジェクト・タグを最初から付けておく
@@ -285,11 +329,11 @@ export function MemoListPage() {
 
   return (
     <div className={`h-full ${RAIL}`}>
-      <div className="mx-auto flex h-full w-full max-w-[520px] flex-col md:max-w-none 2xl:max-w-[1760px]">
+      <div className="mx-auto flex h-full w-full max-w-[520px] flex-col md:max-w-none">
         <div className="flex min-h-0 flex-1">
           {/* 広い画面: 左にプロジェクトとタグ */}
           {list && (
-            <aside className="hidden w-[220px] flex-none overflow-y-auto border-r border-line px-3 pb-6 pt-[max(env(safe-area-inset-top),22px)] md:block">
+            <aside className={`hidden w-[220px] flex-none overflow-y-auto border-r border-line px-3 pb-6 pt-[max(env(safe-area-inset-top),22px)] ${route === undefined ? "md:block lg:hidden xl:block" : "xl:block"}`}>
               <div className="px-2 pb-4 text-[13px] font-bold text-ink">メモ</div>
               <Facets list={list} project={project} tag={tag} toggle={toggle} vertical />
               <button onClick={() => toggle("archived", archived ? null : "1")} className={`mt-5 flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[13px] ${archived ? "bg-chip font-semibold" : "text-mute hover:bg-chip/60"}`}>
@@ -298,8 +342,8 @@ export function MemoListPage() {
             </aside>
           )}
 
-          <main className="flex min-w-0 flex-1 flex-col">
-            <PjTabs current="memos" onPlus={() => (location.hash = newHref)} plusLabel="新しいメモ" />
+          <main className={`min-w-0 flex-col lg:w-[360px] lg:flex-none lg:border-r lg:border-line 2xl:w-[420px] ${route === undefined ? "flex flex-1" : "hidden lg:flex"}`}>
+            <PageHead title="メモ" onPlus={() => (location.hash = newHref)} plusLabel="新しいメモ" settings />
             <div className="flex justify-end px-4 empty:hidden"><SyncBadge /></div>
             {heading !== "すべてのメモ" && <div className="truncate px-5 pb-1 text-[12.5px] font-semibold text-ink-2">{heading}</div>}
             <div className="flex items-center gap-2 px-4 pb-2">
@@ -359,13 +403,13 @@ export function MemoListPage() {
                 aria-pressed={archived}
                 aria-label={archived ? "アーカイブしていないメモに戻る" : "アーカイブを見る"}
                 title={archived ? "アーカイブしていないメモに戻る" : "アーカイブを見る"}
-                className={`flex h-9 w-9 flex-none items-center justify-center rounded-lg md:hidden ${archived ? "bg-ink text-paper" : "bg-chip text-mute"}`}
+                className={`flex h-9 w-9 flex-none items-center justify-center rounded-lg md:hidden lg:flex xl:hidden ${archived ? "bg-ink text-paper" : "bg-chip text-mute"}`}
               >
                 <Glyph name="archive" size={17} />
               </button>
             </div>
             {list && (list.projects.length > 0 || list.tags.length > 0 || project !== null || tag) && (
-              <div className="pb-1 md:hidden">
+              <div className="pb-1 md:hidden lg:block xl:hidden">
                 <Facets list={list} project={project} tag={tag} toggle={toggle} vertical={false} />
               </div>
             )}
@@ -384,10 +428,10 @@ export function MemoListPage() {
                 groupMemos(tops, sort).map(([label, items]) => (
                   <section key={label} className="pt-3">
                     <div className="px-5 pb-1 text-[11px] font-semibold tracking-wide pl-label">{label}</div>
-                    <ul className="m-0 list-none p-0 lg:grid lg:grid-cols-2 2xl:grid-cols-3">
+                    <ul className="m-0 list-none p-0">
                       {items.map((m) => (
                         <li key={m.id}>
-                          <MemoNode m={m} kids={kids} onChanged={() => setBump((x) => x + 1)} />
+                          <MemoNode m={m} kids={kids} onChanged={() => setBump((x) => x + 1)} currentId={currentId} />
                         </li>
                       ))}
                     </ul>
@@ -395,8 +439,24 @@ export function MemoListPage() {
                 ))}
             </div>
           </main>
+
+          {/* 広い画面: 右にメモの中（開いていなければ案内）。狭い画面は、開いているときだけ全画面 */}
+          <section className={`min-h-0 min-w-0 flex-1 ${route === undefined ? "hidden lg:flex" : "flex"}`} aria-label="メモの中">
+            {route === undefined ? (
+              <div className="flex flex-1 flex-col items-center justify-center gap-3 text-center text-mute">
+                <Icon name="memo" size={32} />
+                <div className="text-sm">一覧からメモを選ぶか、＋で書きはじめます</div>
+              </div>
+            ) : (
+              <Suspense fallback={<AmoebaLoader />}>
+                <MemoPage key={editorKey} id={route} />
+              </Suspense>
+            )}
+          </section>
         </div>
-        <Nav current="#/memos" />
+        <div className={route === undefined ? "contents" : "hidden lg:contents"}>
+          <Nav current="#/memos" />
+        </div>
       </div>
     </div>
   );
