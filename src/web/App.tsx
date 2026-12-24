@@ -35,6 +35,7 @@ const PjSettings = lazy(() => import("./Projects").then((m) => ({ default: m.PjS
 const Calendar = lazy(() => import("./Calendar").then((m) => ({ default: m.Calendar })));
 const Watch = lazy(() => import("./Watch").then((m) => ({ default: m.Watch })));
 const Habits = lazy(() => import("./Habits").then((m) => ({ default: m.Habits })));
+const Stats = lazy(() => import("./Stats").then((m) => ({ default: m.Stats })));
 const ProjectPage = lazy(() => import("./Projects").then((m) => ({ default: m.ProjectPage })));
 const loading = <AmoebaLoader />;
 
@@ -130,6 +131,7 @@ function Page({ hash, snap, online }: { hash: string; snap: Snapshot | null; onl
   if (memo) return <Suspense fallback={loading}><MemoListPage open={memo[1] === "new" ? "new" : Number(memo[1])} /></Suspense>;
   if (hash === "#/calendar") return <Suspense fallback={loading}><Calendar snap={snap} /></Suspense>;
   if (hash === "#/habits") return <Suspense fallback={loading}><Habits /></Suspense>;
+  if (hash === "#/stats") return <Suspense fallback={loading}><Stats /></Suspense>;
   // システムは「設定」になった（#/system は古いリンク用）
   if (hash === "#/settings" || hash.startsWith("#/settings?") || hash === "#/system") return <System snap={snap} />;
   return <Home snap={snap} online={online} />;

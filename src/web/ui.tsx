@@ -258,6 +258,7 @@ const MENU: { href: string; to?: string; label: string; icon: string; badge?: ke
   { href: "#/todos", label: "タスク", icon: "todo", match: ["#/todo/", "#/calendar"], sub: [{ href: "#/todos", label: "一覧" }, { href: "#/calendar", label: "タスクカレンダー" }] },
   { href: "#/memos", label: "メモ", icon: "memo", match: ["#/memo/"] },
   { href: "#/habits", label: "習慣", icon: "habit" },
+  { href: "#/stats", label: "統計", icon: "insights" },
   { href: "#/pj", label: "プロジェクト", icon: "pj" },
   { href: "#/watch", label: "定期報告", icon: "watch", badge: "watch", match: ["#/report"], sub: [{ href: "#/watch", label: "未読・一覧", badge: "watch" }, { href: "#/report", label: "今日のレポート" }] },
   {
@@ -269,9 +270,7 @@ const MENU: { href: string; to?: string; label: string; icon: string; badge?: ke
     sub: [
       { href: "#/settings", label: "一般" },
       { href: "#/settings?tab=agents", label: "エージェント" },
-      { href: "#/settings?tab=connections", label: "接続" },
       { href: "#/settings?tab=security", label: "セキュリティ" },
-      { href: "#/settings?tab=usage", label: "使用量" },
       { href: "#/settings?tab=vps", label: "VPS" },
     ],
   },
