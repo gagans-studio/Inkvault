@@ -1,5 +1,6 @@
 // 状態の持ち主: Inbox のカードの組み立て、判断の実行、通知、画面への配信。
 import { syncAgentAvatars } from "./agent-avatars";
+import type { AgentProfiles } from "./agent-profiles";
 import { mcpAgents, writerNames } from "./mcp-agents";
 import type { Card, SnoozeKind, SearchHit, Snapshot } from "../shared/types";
 import { choiceIndex } from "../shared/choices";
@@ -20,6 +21,7 @@ export class Hub {
   private subscribers = new Set<(s: Snapshot) => void>();
   private timers: ReturnType<typeof setInterval>[] = [];
   private tasks: TaskStore | null = null;
+  private profiles: AgentProfiles | null = null;
   private mcpCache: { at: number; names: string[] } | null = null;
   readonly search: SearchIndex;
 
@@ -36,6 +38,10 @@ export class Hub {
     this.tasks = t;
   }
 
+  setProfiles(p: AgentProfiles | null) {
+    this.profiles = p;
+  }
+
   snapshot(): Snapshot {
     syncAgentAvatars(this.cfg.profiles, this.cfg.hermesHome);
     return { cards: this.cards(), snoozed: this.cards("only"), agents: this.agents() };
@@ -45,9 +51,10 @@ export class Hub {
   agents() {
     const now = Date.now();
     if (!this.mcpCache || now - this.mcpCache.at > 5_000) this.mcpCache = { at: now, names: writerNames(this.store.db) };
-    const extra = mcpAgents(this.cfg.profiles, this.mcpCache.names);
+    const extra = mcpAgents(this.cfg.profiles, [...this.mcpCache.names, ...(this.profiles?.ids() ?? [])]);
     syncAgentAvatars(extra, this.cfg.hermesHome);
-    return extra.length ? [...this.cfg.profiles, ...extra] : this.cfg.profiles;
+    const all = extra.length ? [...this.cfg.profiles, ...extra] : this.cfg.profiles;
+    return this.profiles ? this.profiles.overlay(all) : all;
   }
 
   /** Inbox のカード。snoozed="only" で「あとで」で伏せているものだけ */

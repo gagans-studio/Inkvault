@@ -8,7 +8,7 @@ import type { RouteContext } from "./context";
 
 const PROTOCOL = "2025-03-26";
 const SUPPORTED = ["2025-06-18", "2025-03-26", "2024-11-05"];
-const MAX_BODY = 1_000_000;
+const MAX_BODY = 3_000_000; // 顔の画像（base64）が入るので
 
 type Schema = { type: "object"; properties: Record<string, unknown>; required?: string[] };
 const str = (description: string) => ({ type: "string", description });
@@ -74,6 +74,14 @@ export const TOOLS: Tool[] = [
     inputSchema: obj({ id: num("メモの id"), title: str("題"), body: str("本文"), project: str("プロジェクト"), tags: { type: "array", items: { type: "string" } }, baseUpdatedAt: num("読んだときの updatedAt") }, ["id"]),
   },
   { name: "memo_append", op: "append", description: "メモの本文の最後に足す", inputSchema: obj({ id: num("メモの id"), text: str("足す文") }, ["id", "text"]) },
+  { name: "profile_get", op: "profile.get", description: "自分のプロフィール（表示名・役割・色・顔）を読む。自分とは、このトークンの名前", inputSchema: obj({}) },
+  {
+    name: "profile_set",
+    op: "profile.set",
+    description:
+      "自分のプロフィールを付ける・直す（渡した項目だけ変わる。null で外す）。他のエージェントのものは変えられない。顔は画像ファイル（PNG・JPEG・WebP、2MB まで）を base64 にして avatar に渡す",
+    inputSchema: obj({ name: str("表示名（40字まで）"), role: str("役割。名前の下に出す短い説明（40字まで）"), color: str("色 #RRGGBB"), avatar: str("顔の画像の base64（data:image/png;base64, が付いていてもよい）") }),
+  },
   { name: "habit_list", op: "habit.list", description: "習慣の一覧（読むだけ。チェックはオーナーが画面で付ける）", inputSchema: obj({}) },
 ];
 
@@ -96,7 +104,7 @@ export function mcpRoutes(ctx: RouteContext) {
           protocolVersion: SUPPORTED.includes(asked) ? asked : PROTOCOL,
           capabilities: { tools: { listChanged: false } },
           serverInfo: { name: "inkvault", version: "1" },
-          instructions: "メモとタスクを読み書きする。記録の書き手は、このトークンの名前になる。",
+          instructions: "メモとタスクを読み書きする。記録の書き手は、このトークンの名前になる。profile_set で、自分の表示名・色・顔を付けられる。",
         });
       }
       case "ping":
