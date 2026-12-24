@@ -1,0 +1,12 @@
+[Unit]
+Description=エージェントの顔（Hermes のプロフィール画像）を Inkvault が読める場所に写す
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/inkvault-avatar-sync
+# 読むのは avatar.* だけ。書けるのは写し先だけ
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/var/lib/inkvault-avatars
+PrivateTmp=yes
+NoNewPrivileges=yes

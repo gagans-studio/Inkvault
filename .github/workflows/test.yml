@@ -31,6 +31,8 @@ jobs:
         run: python3 -I -W ignore -m unittest discover -s tests -p 'test_update.py'
       - name: 自動デプロイのテスト
         run: bash deploy/autodeploy/test_autodeploy.sh
+      - name: エージェントの顔の同期のテスト
+        run: bash deploy/avatars/test_avatar_sync.sh
 
   # まっさらなマシンに setup.sh で入れる（Tailscale と Hermes は偽物）
   setup:
