@@ -1,16 +1,16 @@
 // アプリの上のバー。左に今いる場所、右に検索・接続の状態・メニュー。
-// メニューのボタン: 押す → Inbox / 長押し（スマホ）・右クリック（PC）→ 二重の円のメニュー。
-// 内側の円はよく使う3つ（Tasks・Memos・Vault）、外側の円は残りすべて。スマホは指を離した項目へ移る、PC は項目を押す。
+// メニューのボタン: 押す → Inbox / 長押し（スマホ）・右クリック（PC）→ 扇形のメニュー。
+// ボタンを中心に、内側の輪（よく使う3つ: Tasks・Memos・Vault）と外側の輪（残りすべて）が、すき間なく扇形で並ぶ。
+// スマホは指を離した項目へ移る、PC は項目を押す。
 import { useEffect, useRef, useState } from "react";
 import { Badge, Icon, MENU, useBadges } from "./ui";
 import { haptic } from "./touch";
 
 const LONG_MS = 380;
-const R_IN = 98; // 内側の円（よく使う項目）
-const R_OUT = 178; // 外側の円（そのほか）
-const SIZE_IN = 52;
-const SIZE_OUT = 46;
-const HIT = 30;
+const R0 = 36; // 内側の輪の内側（中心のボタンの外）
+const R1 = 126; // 内側の輪と外側の輪の境目
+const R2 = 222; // 外側の輪の外側
+const GAP = 3; // 扇どうしのすき間（px）
 
 type Item = (typeof MENU)[number];
 
@@ -30,26 +30,48 @@ function useHash() {
   return h;
 }
 
-/** 円メニューに並べる項目と、その位置。内側＝MENU の main（よく使う）、外側＝そのほか。
- * 中心はボタンそのもの。ボタンが右寄りなら左下へ、左寄りなら右下へ、下向きの扇を開く（画面の外にはみ出さない） */
+/** 扇形メニューの並び。内側の輪＝MENU の main（よく使う）、外側の輪＝そのほか。
+ * 中心はボタンそのもの。ボタンが右寄りなら左下へ、左寄りなら右下へ、下向きの四分円を開く（画面の外にはみ出さない）。
+ * 角度は 90°＝真下、180°＝真横（ボタンから画面の内側へ）。各項目は同じ角度ずつ分け合い、輪のすき間は GAP だけ */
 export function layout(cx: number, cy: number) {
   const right = cx > innerWidth / 2;
   const at = (r: number, deg: number) => {
-    const a = (Math.PI / 180) * deg; // 90°＝真下、180°＝真横
+    const a = (Math.PI / 180) * deg;
     const dx = Math.cos(a) * r;
     return { x: right ? cx + dx : cx - dx, y: cy + Math.sin(a) * r };
   };
-  const inner = MENU.filter((m) => m.main);
-  const outer = MENU.filter((m) => !m.main);
-  const spread = (n: number, from: number, to: number) => (i: number) => (n === 1 ? (from + to) / 2 : from + ((to - from) * i) / (n - 1));
-  const di = spread(inner.length, 98, 164);
-  const dou = spread(outer.length, 88, 168);
-  return [
-    ...inner.map((m, i) => ({ m, size: SIZE_IN, ...at(R_IN, di(i)) })),
-    ...outer.map((m, i) => ({ m, size: SIZE_OUT, ...at(R_OUT, dou(i)) })),
-  ];
+  const f = (n: number) => n.toFixed(1);
+  const ring = (items: Item[], r0: number, r1: number, outer: boolean) =>
+    items.map((m, i) => {
+      const a0 = 90 + (90 * i) / items.length;
+      const a1 = 90 + (90 * (i + 1)) / items.length;
+      // すき間: 角度は半径に合わせて、半径は両側から GAP/2 ずつ縮める
+      const ri0 = r0 + GAP / 2;
+      const ri1 = r1 - GAP / 2;
+      const pa = (r: number) => ((GAP / 2 / r) * 180) / Math.PI;
+      const sweep = right ? 1 : 0;
+      const p1 = at(ri1, a0 + pa(ri1));
+      const p2 = at(ri1, a1 - pa(ri1));
+      const p3 = at(ri0, a1 - pa(ri0));
+      const p4 = at(ri0, a0 + pa(ri0));
+      const path = `M${f(p1.x)} ${f(p1.y)}A${ri1} ${ri1} 0 0 ${sweep} ${f(p2.x)} ${f(p2.y)}L${f(p3.x)} ${f(p3.y)}A${ri0} ${ri0} 0 0 ${1 - sweep} ${f(p4.x)} ${f(p4.y)}Z`;
+      const mid = at((r0 + r1) / 2, (a0 + a1) / 2);
+      return { m, outer, a0, a1, r0, r1, path, x: mid.x, y: mid.y };
+    });
+  return [...ring(MENU.filter((m) => m.main), R0, R1, false), ...ring(MENU.filter((m) => !m.main), R1, R2, true)];
 }
 type Placed = ReturnType<typeof layout>[number];
+
+/** 画面の点 (px, py) が、どの扇の上か（無ければ null）。すき間も含めて、隣どうしに穴を作らない */
+export function hit(cx: number, cy: number, px: number, py: number): number | null {
+  const right = cx > innerWidth / 2;
+  const dx = px - cx;
+  const dy = py - cy;
+  const r = Math.hypot(dx, dy);
+  const deg = (Math.atan2(dy, right ? dx : -dx) * 180) / Math.PI;
+  const i = layout(cx, cy).findIndex((p) => r >= p.r0 && r < p.r1 && deg >= p.a0 && deg < p.a1);
+  return i < 0 ? null : i;
+}
 
 function Radial({ center, hot, sticky, onPick, onClose }: { center: { x: number; y: number }; hot: number | null; sticky: boolean; onPick: (m: Item) => void; onClose: () => void }) {
   const placed = layout(center.x, center.y);
@@ -63,31 +85,50 @@ function Radial({ center, hot, sticky, onPick, onClose }: { center: { x: number;
         <Icon name="close" size={20} />
       </div>
       <nav role="menu" aria-label="Menu">
+        <svg className="absolute left-0 top-0" width={innerWidth} height={innerHeight} aria-hidden="false">
+          {placed.map((p, i) => {
+            const m = p.m;
+            const on = hot === i;
+            const cur = inSection(hash, m);
+            return (
+              <a
+                key={m.href}
+                role="menuitem"
+                aria-label={m.label}
+                href={m.to ?? m.href}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (!sticky) e.preventDefault();
+                  onPick(m);
+                }}
+                draggable={false}
+              >
+                <path
+                  d={p.path}
+                  // 出るときは、ボタンの位置から ふわっと広がる。内側の輪から順に
+                  className={`gh-fan-in cursor-pointer stroke-line/60 transition-[fill] ${on ? "fill-approve" : cur ? "fill-chip" : "fill-panel"}`}
+                  style={{ transformOrigin: `${center.x}px ${center.y}px`, animationDelay: `${i * 26}ms` }}
+                />
+              </a>
+            );
+          })}
+        </svg>
         {placed.map((p, i) => {
           const m = p.m;
           const on = hot === i;
-          const cur = inSection(hash, m);
           return (
-            <a
+            <div
               key={m.href}
-              role="menuitem"
-              href={m.to ?? m.href}
-              onClick={(e) => {
-                e.stopPropagation();
-                if (!sticky) e.preventDefault();
-                onPick(m);
-              }}
-              // 出るときは、ボタンの位置から ふわっと広がる（--dx/--dy＝ボタンまでの差）。内側の円から順に
-              style={{ left: p.x - p.size / 2, top: p.y - p.size / 2, width: p.size, height: p.size, ["--dx" as string]: `${center.x - p.x}px`, ["--dy" as string]: `${center.y - p.y}px`, animationDelay: `${i * 26}ms` }}
-              className={`gh-radial-item absolute flex select-none flex-col items-center justify-center gap-0.5 rounded-full text-[10px] font-semibold no-underline transition-transform [-webkit-touch-callout:none] ${on ? "scale-110 bg-approve text-ink" : cur ? "bg-chip text-ink" : "bg-panel text-ink-2"}`}
-              draggable={false}
+              aria-hidden="true"
+              style={{ left: p.x, top: p.y, ["--dx" as string]: `${center.x - p.x}px`, ["--dy" as string]: `${center.y - p.y}px`, animationDelay: `${i * 26}ms` }}
+              className={`gh-radial-item pointer-events-none absolute flex -translate-x-1/2 -translate-y-1/2 flex-col items-center justify-center gap-0.5 text-[10px] font-semibold ${on ? "text-ink" : inSection(hash, m) ? "text-ink" : "text-ink-2"}`}
             >
               <span className="relative flex">
-                <Icon name={m.icon} size={p.size > 48 ? 20 : 18} />
+                <Icon name={m.icon} size={p.outer ? 18 : 20} />
                 <Badge n={m.badge ? b[m.badge] : 0} />
               </span>
               {m.label}
-            </a>
+            </div>
           );
         })}
       </nav>
@@ -115,15 +156,7 @@ export function TopBar({ online }: { online: boolean }) {
     const r = btn.current!.getBoundingClientRect();
     return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
   };
-  const nearest = (px: number, py: number, c: { x: number; y: number }) => {
-    let best: number | null = null;
-    let d = Infinity;
-    layout(c.x, c.y).forEach((p, i) => {
-      const dd = Math.hypot(p.x - px, p.y - py);
-      if (dd < Math.max(HIT, p.size / 2 + 6) && dd < d) (d = dd), (best = i);
-    });
-    return best;
-  };
+  const nearest = (px: number, py: number, c: { x: number; y: number }) => hit(c.x, c.y, px, py);
   const go = (m: Item) => {
     setRadial(null);
     setHot(null);

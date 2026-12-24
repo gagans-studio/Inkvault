@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Avatar, ago } from "./ui";
 import { useAuthorAgents } from "./author";
+import { type AgentProfile, findProfile } from "../shared/types";
 import { toast } from "./touch";
 import { useConfirm } from "./sheet";
 
@@ -37,31 +38,15 @@ function copy(text: string) {
   );
 }
 
-/** 設定のエージェントの一覧。顔（profile_set で付けた画像。無ければ頭文字）・名前・役割・id */
-export function AgentList() {
-  const agents = useAuthorAgents();
-  if (!agents.length) return null;
-  return (
-    <div className="rounded-xl border border-line bg-panel px-3.5 py-2 text-[13px]">
-      <div className="pb-1 pt-1 font-semibold">エージェント</div>
-      <ul className="m-0 flex list-none flex-col p-0" aria-label="エージェントの一覧">
-        {agents.map((a) => (
-          <li key={a.id} className="flex min-h-14 items-center gap-3 border-b border-line last:border-b-0">
-            <Avatar p={a} size={40} />
-            <span className="flex min-w-0 flex-1 flex-col">
-              <span className="truncate font-semibold">{a.name}</span>
-              <span className="truncate text-[11px] text-mute">{a.role || a.id}</span>
-            </span>
-            <span className="flex-none text-[11px] text-mute">{a.id}</span>
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
+/** トークンの名前に合うエージェント（顔・表示名・役割）。「hermes/reki」なら reki。無ければ頭文字の丸 */
+function agentOf(agents: AgentProfile[], tokenName: string): AgentProfile {
+  const id = tokenName.split("/").filter(Boolean).pop() ?? tokenName;
+  return findProfile(agents, id) ?? { id: tokenName, name: tokenName, initial: ([...tokenName][0] ?? "?").toUpperCase(), color: "var(--color-unknown)" };
 }
 
 export function AgentTokens() {
   const { ask, node: confirmNode } = useConfirm();
+  const agents = useAuthorAgents();
   const [rows, setRows] = useState<Row[] | null>(null);
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
@@ -109,7 +94,6 @@ export function AgentTokens() {
   return (
     <div className="mx-4 mt-2 flex flex-col gap-3">
       {confirmNode}
-      <AgentList />
       <div className="rounded-xl border border-line bg-panel px-3.5 py-3 text-[13px]">
         <div className="font-semibold">エージェントの接続</div>
         <div className="mt-0.5 text-[11px] text-mute">
@@ -162,25 +146,34 @@ export function AgentTokens() {
       )}
 
       <div className="rounded-xl border border-line bg-panel px-3.5 py-2 text-[13px]">
+        <div className="pb-1 pt-1 font-semibold">エージェント</div>
         {rows === null ? (
           <div className="py-2 text-[12px] text-mute">読み込み中…</div>
         ) : rows.length === 0 ? (
-          <div className="py-2 text-[12px] text-mute">まだ発行していません。</div>
+          <div className="py-2 text-[12px] text-mute">まだ接続していません。</div>
         ) : (
-          <ul className="m-0 flex list-none flex-col p-0">
-            {rows.map((r) => (
-              <li key={r.id} className="flex min-h-11 items-center gap-2 border-b border-line last:border-b-0">
-                <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="truncate font-semibold">{r.name}</span>
-                  <span className="text-[11px] text-mute">
-                    {ago(r.createdAt)}に発行 ・ {r.lastUsedAt ? `最後に使った ${ago(r.lastUsedAt)}` : "まだ使っていない"}
+          <ul className="m-0 flex list-none flex-col p-0" aria-label="エージェントの一覧">
+            {rows.map((r) => {
+              const a = agentOf(agents, r.name);
+              return (
+                <li key={r.id} className="flex min-h-14 items-center gap-3 border-b border-line last:border-b-0">
+                  <Avatar p={a} size={40} />
+                  <span className="flex min-w-0 flex-1 flex-col">
+                    <span className="truncate font-semibold">
+                      {a.name}
+                      {a.name !== r.name && <span className="ml-1.5 text-[11px] font-normal text-mute">{r.name}</span>}
+                    </span>
+                    <span className="truncate text-[11px] text-mute">
+                      {a.role ? `${a.role} ・ ` : ""}
+                      {r.lastUsedAt ? `最後に使った ${ago(r.lastUsedAt)}` : "まだ使っていない"}
+                    </span>
                   </span>
-                </span>
-                <button onClick={() => void revoke(r)} className={btn}>
-                  失効
-                </button>
-              </li>
-            ))}
+                  <button onClick={() => void revoke(r)} className={btn}>
+                    失効
+                  </button>
+                </li>
+              );
+            })}
           </ul>
         )}
       </div>
