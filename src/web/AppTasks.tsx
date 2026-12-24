@@ -23,36 +23,6 @@ function listHref(p: URLSearchParams, id?: number | null) {
   return `${id ? `#/todo/${id}` : "#/todos"}${s ? `?${s}` : ""}`;
 }
 
-type SyncInfo = { enabled: boolean; mode?: string; at?: number | null; ok?: boolean; error?: string | null; counts?: Record<string, number> };
-
-/** PR での自動完了に失敗しているときだけ出す。押すと今すぐ確かめる */
-function SyncLine({ onSynced }: { onSynced: () => void }) {
-  const [s, setS] = useState<{ pr: SyncInfo } | null>(null);
-  const [busy, setBusy] = useState(false);
-  useEffect(() => {
-    fetch("/api/apptasks-sync").then((r) => (r.ok ? r.json() : null)).then(setS).catch(() => {});
-  }, []);
-  if (!s?.pr.enabled || s.pr.ok !== false) return null;
-  const run = async () => {
-    setBusy(true);
-    try {
-      await fetch("/api/apptasks-sync", { method: "POST" });
-      setS(await (await fetch("/api/apptasks-sync")).json());
-      onSynced();
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <div className="mx-4 mt-2 flex items-center gap-2 rounded-lg bg-chip/60 px-3 py-1.5 text-[11.5px] text-mute">
-      <span className="min-w-0 flex-1 truncate">
-        <span className="text-orange-ink">PR の確認に失敗</span>
-      </span>
-      <button onClick={() => void run()} disabled={busy} className="flex-none rounded-pill border border-line-2 px-2 py-0.5 text-[11px] text-ink-2 disabled:opacity-40">{busy ? ing("取り込み中…") : "今すぐ"}</button>
-    </div>
-  );
-}
-
 type Scope = "open" | "inbox" | "todo" | "doing" | "done";
 
 /** Undone の中の状態。一覧の絞り込みでは Undone の枠の中に並べて、関係が見えるようにする */
@@ -225,7 +195,6 @@ export function TasksScreen({ snap, id }: { snap: Snapshot | null; id: number | 
           </div>
         )}
         {list && all.length === 0 && <div className="px-6 pt-12 text-center text-sm text-mute">{onlyStale ? "滞留しているタスクはありません" : q || project !== null ? "当てはまるタスクはありません" : `${scope === "open" ? UNDONE_LABEL : STATUS_LABEL[scope]} のタスクはありません`}</div>}
-        <SyncLine onSynced={reload} />
         {groups.map((g) => (
           <section key={g.key} className="pt-3">
             {g.label && (

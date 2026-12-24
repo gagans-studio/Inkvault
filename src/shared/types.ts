@@ -277,7 +277,6 @@ export interface TaskSummaryItem {
 /** 下のメニューの数字 */
 export interface NavBadges {
   home: number;
-  system: number;
   /** 未読の定期報告 */
   watch: number;
 }

@@ -9,7 +9,7 @@ import pkg from "../../../package.json";
 import { getTimeZone } from "../../shared/time";
 
 export function liveRoutes(ctx: RouteContext) {
-  const { app, cfg, hub, rootd, feed } = ctx;
+  const { app, cfg, hub, feed } = ctx;
   // 初回の案内。呼び名を決めてある環境（前から使っている環境）は終わったものとして扱う
   const settings = () => new AppSettings(ctx.store.db);
   const usedBefore = cfg.ownerName !== "オーナー";
@@ -39,8 +39,6 @@ export function liveRoutes(ctx: RouteContext) {
   app.get("/api/setup", (c) =>
     c.json({
       done: setupDone(),
-      github: !!cfg.githubToken,
-      rootd: !!rootd,
       publicUrl: cfg.publicUrl,
     }),
   );
@@ -55,7 +53,6 @@ export function liveRoutes(ctx: RouteContext) {
       version: pkg.version,
       owner: cfg.ownerName,
       ownerIsDefault: cfg.ownerName === "オーナー",
-      github: !!cfg.githubToken,
       setupDone: setupDone(),
       ...ownerCard(),
       developer: cfg.developer,

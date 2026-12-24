@@ -4,7 +4,7 @@ import { reportText } from "../report";
 import { PerfLog } from "../perf";
 import type { RouteContext } from "./context";
 
-export function reportsRoutes({ app, cfg, hub, store, rootd, tasks, memos, habits, cronReports }: RouteContext) {
+export function reportsRoutes({ app, cfg, hub, store, tasks, memos, habits, cronReports }: RouteContext) {
   const nameOf = (id: string) => cfg.profiles.find((p) => p.id === id)?.name ?? (id === "me" ? cfg.ownerName : id);
   // レポート: タスク・自分のタスク・メモ・習慣・Inbox。データから組み立てる
   app.get("/api/report", (c) => {
@@ -61,18 +61,8 @@ export function reportsRoutes({ app, cfg, hub, store, rootd, tasks, memos, habit
 
   app.get("/api/badges", async (c) => {
     const snap = hub.snapshot();
-    let root = 0;
-    if (rootd) {
-      try {
-        const r = (await rootd.call({ op: "list" })) as { requests?: { status: string }[] };
-        root = (r.requests ?? []).filter((x) => x.status === "pending").length;
-      } catch {
-        /* 数字が出ないだけ */
-      }
-    }
     const badges: NavBadges = {
-      home: snap.cards.length + root,
-      system: root,
+      home: snap.cards.length,
       watch: cronReports?.unreadCount() ?? 0,
     };
     return c.json(badges);

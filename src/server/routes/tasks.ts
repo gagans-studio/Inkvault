@@ -5,7 +5,7 @@ import { LEGACY_DISMISSED, statusLabel, type TaskDoneReason } from "../task-mode
 import type { RouteContext } from "./context";
 import { memoIdOf } from "../../shared/memo-ref";
 
-export function tasksRoutes({ app, cfg, hub, memos, tasks, taskSync }: RouteContext) {
+export function tasksRoutes({ app, cfg, hub, memos, tasks }: RouteContext) {
   // ---- 番号のバッジ（TASK-123）: 状態とリンク ----
   app.get("/api/apptasks-badges", (c) => {
     const ids = (c.req.query("ids") ?? "").split(",").map((s) => s.trim()).filter(Boolean).slice(0, 100);
@@ -41,18 +41,6 @@ export function tasksRoutes({ app, cfg, hub, memos, tasks, taskSync }: RouteCont
     const status = (c.req.query("status") ?? "").split(",").map(statusOf).filter((s): s is TaskStatus => !!s);
     const project = c.req.query("project");
     return c.json(tasks.view({ status: status.length ? status : undefined, q: (c.req.query("q") ?? "").slice(0, 200), project: project === undefined ? null : project, tag: c.req.query("tag") || null, hideDoneApprovals: c.req.query("approvals") !== "1", dueFrom: dayParam(c.req.query("dueFrom")), dueTo: dayParam(c.req.query("dueTo")), stale: c.req.query("stale") === "1", staleRule: cfg.staleRule }));
-  });
-  // PR のマージでタスクを閉じる処理の様子。画面のタスクの一覧の下に出す
-  app.get("/api/apptasks-sync", (c) =>
-    c.json({
-      pr: taskSync ? { enabled: !!cfg.githubToken && cfg.taskCloseByPr, ...taskSync.prStatus } : { enabled: false },
-    }),
-  );
-  app.post("/api/apptasks-sync", async (c) => {
-    if (!taskSync) return c.json({ ok: false, error: "取り込みは使えない" }, 404);
-    await taskSync.runAll();
-    hub.changed();
-    return c.json({ ok: true, pr: taskSync.prStatus });
   });
   app.get("/api/apptasks/:id", (c) => {
     try {

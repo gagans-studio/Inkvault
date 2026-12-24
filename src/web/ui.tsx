@@ -191,7 +191,7 @@ const TABS = [
 ] as const;
 
 /** 下のメニューの数字。画面をまたいで1つを共有し、20秒おき（と画面に戻ったとき）に取り直す */
-let badges: NavBadges = { home: 0, system: 0, watch: 0 };
+let badges: NavBadges = { home: 0, watch: 0 };
 const badgeListeners = new Set<() => void>();
 let badgeTimer: ReturnType<typeof setInterval> | null = null;
 export const loadBadges = () =>
@@ -265,13 +265,11 @@ const MENU: { href: string; to?: string; label: string; icon: string; badge?: ke
     href: "#/settings",
     label: "設定",
     icon: "settings",
-    badge: "system",
-    match: ["#/system", "#/root"],
+    match: ["#/system"],
     sub: [
       { href: "#/settings", label: "一般" },
       { href: "#/settings?tab=agents", label: "エージェント" },
       { href: "#/settings?tab=security", label: "セキュリティ" },
-      { href: "#/settings?tab=vps", label: "VPS" },
     ],
   },
 ];
@@ -429,7 +427,7 @@ export function Nav({ current }: { current: string }) {
   return (
     <nav className="flex flex-none justify-around border-t border-line/60 bg-ground pb-[max(env(safe-area-inset-bottom),14px)] pt-3 text-[11px] text-mute lg:fixed lg:inset-y-0 lg:left-0 lg:z-10 lg:w-[88px] lg:flex-col lg:justify-start lg:gap-7 lg:border-r lg:border-t-0 lg:bg-ground lg:pt-[max(env(safe-area-inset-top),28px)]">
       {TABS.map((t) => {
-        const n = badgeOf(b, t.href) + (t.href === "#/" ? b.system + b.watch : 0); // スマホではメニューのボタンが無いので、設定と定期報告の数も Inbox に足す
+        const n = badgeOf(b, t.href) + (t.href === "#/" ? b.watch : 0); // スマホではメニューのボタンが無いので、定期報告の数も Inbox に足す
         return (
           <a
             key={t.href}
@@ -447,10 +445,9 @@ export function Nav({ current }: { current: string }) {
         );
       })}
       {/* スマホは右へなぞって開く。広い画面だけ押して開ける入り口を置く。設定の承認待ちはここに数字 */}
-      <button onClick={() => setDrawer(true)} className={`hidden min-w-16 flex-col items-center gap-1 lg:flex ${TABS.some((t) => t.href === current) ? "" : "text-ink"}`} aria-label={b.system ? `メニュー（設定に ${b.system}）` : "メニュー"}>
+      <button onClick={() => setDrawer(true)} className={`hidden min-w-16 flex-col items-center gap-1 lg:flex ${TABS.some((t) => t.href === current) ? "" : "text-ink"}`} aria-label="メニュー">
         <span className="relative">
           <Icon name="menu" />
-          <Badge n={b.system} />
         </span>
         {tr("メニュー")}
       </button>
