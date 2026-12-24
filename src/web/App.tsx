@@ -27,6 +27,7 @@ const Welcome = lazy(() => loadWelcome().then((m) => ({ default: m.Welcome })));
 const PRELOAD = [loadCardView, loadReport, loadSearch, loadShare, loadSystem, loadWelcome, () => import("./MemoPage"), () => import("./Projects"), () => import("./AppTasks"), () => import("./Memos")];
 const PjScreen = lazy(() => import("./Projects").then((m) => ({ default: m.PjScreen })));
 const TasksScreen = lazy(() => import("./AppTasks").then((m) => ({ default: m.TasksScreen })));
+const VaultPage = lazy(() => import("./Vault").then((m) => ({ default: m.VaultPage })));
 const MemoListPage = lazy(() => import("./Memos").then((m) => ({ default: m.MemoListPage })));
 const PjSettings = lazy(() => import("./Projects").then((m) => ({ default: m.PjSettings })));
 const Calendar = lazy(() => import("./Calendar").then((m) => ({ default: m.Calendar })));
@@ -123,6 +124,8 @@ function Page({ hash, snap, online }: { hash: string; snap: Snapshot | null; onl
   if (hash === "#/memos" || hash.startsWith("#/memos?")) return <Suspense fallback={loading}><MemoListPage /></Suspense>;
   const memo = hash.match(/^#\/memo\/(new|-?[0-9]{1,18})(?:\?|$)/);
   if (memo) return <Suspense fallback={loading}><MemoListPage open={memo[1] === "new" ? "new" : Number(memo[1])} /></Suspense>;
+  const vaultRoute = hash.match(/^#\/vault(?:\/(new|[0-9]{1,15}))?(?:\?(.*))?$/);
+  if (vaultRoute) return <Suspense fallback={loading}><VaultPage open={vaultRoute[1] === undefined ? undefined : vaultRoute[1] === "new" ? "new" : Number(vaultRoute[1])} query={new URLSearchParams(vaultRoute[2] ?? "")} /></Suspense>;
   if (hash === "#/calendar") return <Suspense fallback={loading}><Calendar snap={snap} /></Suspense>;
   if (hash === "#/habits") return <Suspense fallback={loading}><Habits /></Suspense>;
   if (hash === "#/stats") return <Suspense fallback={loading}><Stats /></Suspense>;

@@ -1,4 +1,4 @@
-// 設定の「セキュリティ」: メモの E2EE & Lock（メモパスワード・指紋・顔での開錠）。
+// 設定の「セキュリティ」: vault の鍵（メモパスワード・指紋・顔での開錠）。
 // パスワードはこの端末の中だけで使い、サーバーには送らない。
 import { useEffect, useState } from "react";
 import { ing } from "./dots";
@@ -30,7 +30,7 @@ function Toggle({ label, note, checked, disabled, onChange }: { label: string; n
   );
 }
 
-/** 生体認証（指紋・顔）: この端末の指紋・顔で E2EE & Lock のメモを開けるようにする */
+/** 生体認証（指紋・顔）: この端末の指紋・顔で vault を開けるようにする */
 function Biometrics() {
   const { ask, node: confirmNode } = useConfirm();
   const bio = biometricLabel();
@@ -53,14 +53,14 @@ function Biometrics() {
     ? "この APK は対応していない。APK を新しい版に入れ替える"
     : memoSupport === false
       ? nativeAvailable() || hasNativeBiometric()
-        ? "この端末では使えない。メモはメモパスワードで開く"
-        : "このブラウザはパスキーの PRF（鍵の元になる値を返す機能）に対応していないので使えない。メモはメモパスワードで開く"
+        ? "この端末では使えない。vault はメモパスワードで開く"
+        : "このブラウザはパスキーの PRF（鍵の元になる値を返す機能）に対応していないので使えない。vault はメモパスワードで開く"
       : ring === undefined
         ? "読み込んでいます…"
         : ring === null
-          ? "まだ E2EE & Lock を使っていない（メモの右上のメニューから始める）"
+          ? "まだ vault を使っていない（vault の＋から始める）"
           : null;
-  const memoNote = memoBlock ?? (memoHere ? `E2EE & Lock のメモを、この端末の${bio}で開ける` : "まだ登録していない。チェックして、下のボタンで登録する");
+  const memoNote = memoBlock ?? (memoHere ? `vault を、この端末の${bio}で開ける` : "まだ登録していない。チェックして、下のボタンで登録する");
   const pendingMemo = wantMemo && !memoHere && !memoBlock;
 
   const onMemo = (on: boolean) => {
@@ -69,15 +69,15 @@ function Biometrics() {
     setWantMemo(false);
     if (!memoHere) return;
     const names = memoHereWraps.map((w) => `「${w.label || "パスキー"}」`).join("");
-    ask(`${names}の指紋・顔での開錠をやめます（メモはメモパスワードで開けます）。`, () => void offMemo(), "やめる");
+    ask(`${names}の指紋・顔での開錠をやめます（vault はメモパスワードで開けます）。`, () => void offMemo(), "やめる");
   };
   const offMemo = async () => {
     setBusy("memo-off");
     try {
       for (const w of memoHereWraps) await removeMemoBiometric(w.credId);
-      setMsgs([{ ok: true, text: "E2EE & Lock の指紋・顔での開錠をやめた" }]);
+      setMsgs([{ ok: true, text: "vault の指紋・顔での開錠をやめた" }]);
     } catch (e) {
-      setMsgs([{ ok: false, text: `E2EE & Lock: ${memoErrorText(e)}` }]);
+      setMsgs([{ ok: false, text: `vault: ${memoErrorText(e)}` }]);
     } finally {
       setBusy(null);
       await reloadRing();
@@ -89,9 +89,9 @@ function Biometrics() {
     try {
       await enrollMemoBiometric(memoPw);
       setWantMemo(false);
-      setMsgs([{ ok: true, text: "E2EE & Lock: 登録した。メモを指紋・顔で開ける" }]);
+      setMsgs([{ ok: true, text: "vault: 登録した。メモを指紋・顔で開ける" }]);
     } catch (e) {
-      setMsgs([{ ok: false, text: `E2EE & Lock: ${memoErrorText(e)}` }]);
+      setMsgs([{ ok: false, text: `vault: ${memoErrorText(e)}` }]);
     }
     await reloadRing();
     setMemoPw("");
@@ -104,7 +104,7 @@ function Biometrics() {
     try {
       await removeMemoBiometric(w.credId);
     } catch (e) {
-      setMsgs([{ ok: false, text: `E2EE & Lock: ${memoErrorText(e)}` }]);
+      setMsgs([{ ok: false, text: `vault: ${memoErrorText(e)}` }]);
     } finally {
       setBusy(null);
       await reloadRing();
@@ -114,8 +114,8 @@ function Biometrics() {
   return (
     <section className={card} aria-label={t("生体認証")}>
       {confirmNode}
-      <p className="m-0 text-[11.5px] text-mute">この端末の{bio}で、E2EE &amp; Lock のメモを開けるようにする。端末ごとの設定で、ほかの端末は変わらない</p>
-      <Toggle label={t("E2EE & Lock の開錠に使う")} note={memoNote} checked={memoHere || pendingMemo} disabled={!!memoBlock || !!busy} onChange={onMemo} />
+      <p className="m-0 text-[11.5px] text-mute">この端末の{bio}で、vault を開けるようにする。端末ごとの設定で、ほかの端末は変わらない</p>
+      <Toggle label={t("vault の開錠に使う")} note={memoNote} checked={memoHere || pendingMemo} disabled={!!memoBlock || !!busy} onChange={onMemo} />
       {pendingMemo && (
         <form
           className="flex flex-col gap-2 border-t border-line pt-2.5"
@@ -146,7 +146,7 @@ function Biometrics() {
                     {w.label || "パスキー"}
                     {isNativeCred(w.credId) && prfUsable(w.credId) && <span className="ml-1.5 rounded-pill bg-lime-soft px-1.5 py-0.5 text-[10.5px] text-lime-ink">この端末</span>}
                   </span>
-                  <span className="text-[11px] text-mute">E2EE &amp; Lock の開錠 · {isNativeCred(w.credId) ? "Android の生体認証" : "パスキー（PRF）"}{prfUsable(w.credId) ? "" : " · この端末では使えない"}</span>
+                  <span className="text-[11px] text-mute">vault の開錠 · {isNativeCred(w.credId) ? "Android の生体認証" : "パスキー（PRF）"}{prfUsable(w.credId) ? "" : " · この端末では使えない"}</span>
                 </span>
                 <button type="button" disabled={!!busy} onClick={() => removeMemo(w)} className="min-h-9 rounded-pill border border-line-2 px-3 text-[12px] text-ink-2 disabled:opacity-40">
                   {busy === w.credId ? ing("…") : "外す"}
@@ -166,10 +166,10 @@ export function Security() {
       <H>生体認証</H>
       <Biometrics />
       <H>メモパスワード</H>
-      <p className="m-0 mx-5 mb-2 mt-1 text-[11.5px] text-mute">E2EE &amp; Lock の鍵。この端末の中だけで使い、サーバーには送らない</p>
+      <p className="m-0 mx-5 mb-2 mt-1 text-[11.5px] text-mute">vault の鍵。この端末の中だけで使い、サーバーには送らない</p>
       <div className="flex flex-col gap-2">
         <details className={card}>
-          <summary className="min-h-7 cursor-pointer font-semibold">{t("メモパスワード（E2EE & Lock）")}</summary>
+          <summary className="min-h-7 cursor-pointer font-semibold">{t("メモパスワード（vault の鍵）")}</summary>
           <KeySettings />
         </details>
       </div>

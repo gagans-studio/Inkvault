@@ -265,6 +265,7 @@ export function BodyEditor({
   minClass = "min-h-[50vh]",
   hint = "書きはじめる…",
   makeTask = null,
+  vaultLinks = false,
 }: {
   initial: string;
   onChange: (t: string) => void;
@@ -275,6 +276,8 @@ export function BodyEditor({
   hint?: string;
   /** チェックの行（- [ ] …）をタスクにする。作ったタスクの番号を返す */
   makeTask?: ((title: string) => Promise<string | null>) | null;
+  /** vault の中: [[VAULT-3]] で別の項目に繋げる */
+  vaultLinks?: boolean;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const changeRef = useRef(onChange);
@@ -284,7 +287,7 @@ export function BodyEditor({
   useEffect(() => {
     const view = new EditorView({
       parent: host.current!,
-      state: EditorState.create({ doc: initial, extensions: [memoExtensions((t) => changeRef.current(t), hint, makeTask ? (title) => makeRef.current?.(title) ?? Promise.resolve(null) : null), EditorView.editable.of(!readOnly)] }),
+      state: EditorState.create({ doc: initial, extensions: [memoExtensions((t) => changeRef.current(t), hint, makeTask ? (title) => makeRef.current?.(title) ?? Promise.resolve(null) : null, vaultLinks), EditorView.editable.of(!readOnly)] }),
     });
     viewRef.current = view;
     if (autoFocus) view.focus();
