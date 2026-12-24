@@ -4,7 +4,7 @@ import { reportText } from "../report";
 import { PerfLog } from "../perf";
 import type { RouteContext } from "./context";
 
-export function reportsRoutes({ app, cfg, hub, store, tasks, memos, habits, cronReports }: RouteContext) {
+export function reportsRoutes({ app, cfg, hub, store, tasks, memos, habits }: RouteContext) {
   const nameOf = (id: string) => cfg.profiles.find((p) => p.id === id)?.name ?? (id === "me" ? cfg.ownerName : id);
   // レポート: タスク・自分のタスク・メモ・習慣・Inbox。データから組み立てる
   app.get("/api/report", (c) => {
@@ -18,16 +18,6 @@ export function reportsRoutes({ app, cfg, hub, store, tasks, memos, habits, cron
     if (recent.length) slides.push({ kind: "memos", items: recent.map((m) => ({ id: m.id, title: m.title, project: m.project, excerpt: m.excerpt, at: m.updatedAt })) });
     const hs = habits?.overview().habits ?? [];
     if (hs.length) slides.push({ kind: "habits", items: hs });
-    if (cronReports) {
-      const unread = cronReports.list({ unread: true, limit: 6 });
-      if (unread.length)
-        slides.unshift({
-          kind: "watch",
-          unread: cronReports.unreadCount(),
-          alerts: cronReports.jobs().reduce((n, j) => n + j.alerts, 0),
-          items: unread.map((r) => ({ id: r.id, job: r.job, title: r.title, status: r.status, runAt: r.runAt })),
-        });
-    }
     const inbox = hub.cards();
     slides.push({ kind: "waiting", items: inbox.slice(0, 4).map((x) => ({ key: x.key, agent: nameOf(x.agent), label: x.statusLabel, title: x.title })) });
     const now = Date.now();
@@ -63,7 +53,6 @@ export function reportsRoutes({ app, cfg, hub, store, tasks, memos, habits, cron
     const snap = hub.snapshot();
     const badges: NavBadges = {
       home: snap.cards.length,
-      watch: cronReports?.unreadCount() ?? 0,
     };
     return c.json(badges);
   });

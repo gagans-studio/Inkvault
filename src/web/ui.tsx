@@ -198,7 +198,7 @@ const TABS = [
 ] as const;
 
 /** 下のメニューの数字。画面をまたいで1つを共有し、20秒おき（と画面に戻ったとき）に取り直す */
-let badges: NavBadges = { home: 0, watch: 0 };
+let badges: NavBadges = { home: 0 };
 const badgeListeners = new Set<() => void>();
 let badgeTimer: ReturnType<typeof setInterval> | null = null;
 export const loadBadges = () =>
@@ -224,7 +224,7 @@ function useBadges(): NavBadges {
     () => badges,
   );
 }
-const badgeOf = (b: NavBadges, href: string) => (href === "#/" ? b.home : href === "#/watch" ? b.watch : 0);
+const badgeOf = (b: NavBadges, href: string) => (href === "#/" ? b.home : 0);
 
 function Badge({ n }: { n: number }) {
   if (n <= 0) return null;
@@ -268,7 +268,7 @@ const MENU: { href: string; to?: string; label: string; icon: string; badge?: ke
   { href: "#/habits", label: "習慣", icon: "habit" },
   { href: "#/stats", label: "統計", icon: "insights" },
   { href: "#/pj", label: "プロジェクト", icon: "pj" },
-  { href: "#/watch", label: "定期報告", icon: "watch", badge: "watch", match: ["#/report"], sub: [{ href: "#/watch", label: "未読・一覧", badge: "watch" }, { href: "#/report", label: "今日のレポート" }] },
+  { href: "#/report", label: "今日のレポート", icon: "watch" },
   {
     href: "#/settings",
     label: "設定",
@@ -435,7 +435,7 @@ export function Nav({ current }: { current: string }) {
   return (
     <nav className="flex flex-none justify-around border-t border-line/60 bg-ground pb-[max(env(safe-area-inset-bottom),14px)] pt-3 text-[11px] text-mute lg:fixed lg:inset-y-0 lg:left-0 lg:z-10 lg:w-[88px] lg:flex-col lg:justify-start lg:gap-7 lg:border-r lg:border-t-0 lg:bg-ground lg:pt-[max(env(safe-area-inset-top),28px)]">
       {TABS.map((t) => {
-        const n = badgeOf(b, t.href) + (t.href === "#/" ? b.watch : 0); // スマホではメニューのボタンが無いので、定期報告の数も Inbox に足す
+        const n = badgeOf(b, t.href);
         return (
           <a
             key={t.href}

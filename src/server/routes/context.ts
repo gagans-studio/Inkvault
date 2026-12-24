@@ -1,6 +1,5 @@
 // ルートの部品が受け取るもの
 import type { Hono } from "hono";
-import type { CronReportStore } from "../cron-reports";
 import type { HabitStore } from "../habits";
 import type { WebPush } from "../webpush";
 import type { AgentTokenStore } from "../agent-tokens";
@@ -24,7 +23,6 @@ export interface AppServices {
   tasks?: TaskStore;
   projects?: ProjectStore;
   habits?: HabitStore;
-  cronReports?: CronReportStore;
   webPush?: WebPush;
   feed?: NotifyFeed;
   /** エージェントの書き込み（受け渡しフォルダと HTTP の窓口が共通で使う）。op・引数・書き手の名前 */

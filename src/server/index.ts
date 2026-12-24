@@ -1,3 +1,4 @@
+import { syncAgentAvatars } from "./agent-avatars";
 import { join, relative } from "node:path";
 import { createApp } from "./app";
 import { tailscaleEnv } from "./auth";
@@ -11,7 +12,6 @@ import { MemoStore, moveSecretMemosToVault } from "./memos";
 import { TaskStore } from "./tasks";
 import { ProjectStore } from "./projects";
 import { WebPush } from "./webpush";
-import { CronReportStore } from "./cron-reports";
 import { HabitStore } from "./habits";
 import { agentUids, MemoSpool } from "./memo-spool";
 import { chmodSync, readFileSync, rmSync } from "node:fs";
@@ -42,6 +42,8 @@ const webRoot = relative(process.cwd(), join(import.meta.dir, "../../dist/web"))
 config.ownerName = new AppSettings(store.db).get("owner") ?? config.ownerName;
 const shares = new ShareStore(join(config.dataDir, "shares"));
 setInterval(() => shares.sweep(), 3600_000);
+// Hermes で顔を替えたら、開いている画面にも反映する（30 秒ごとに見る）
+setInterval(() => syncAgentAvatars(config.profiles, config.hermesHome) && hub.changed(), 30_000);
 const memos = new MemoStore(store.db);
 const vault = new MemoStore(store.db, "vault");
 // 前の版の E2EE のメモ（memos の secret = 1）を vault へ移す
@@ -54,8 +56,7 @@ const projects = new ProjectStore(store.db, memos, tasks);
 const habits = new HabitStore(store.db);
 hub.setTasks(tasks);
 const memoAgents = config.memoSpool ? agentUids(config.memoAgents, readFileSync("/etc/passwd", "utf8")) : new Map<number, string>();
-const cronReports = new CronReportStore(store.db);
-const spool = new MemoSpool(memos, config.memoSpool || "/nonexistent", memoAgents, tasks, () => hub.changed(), habits, cronReports);
+const spool = new MemoSpool(memos, config.memoSpool || "/nonexistent", memoAgents, tasks, () => hub.changed(), habits);
 if (config.memoSpool) {
   spool.start();
   console.log(`メモの受け渡し: ${config.memoSpool}（${[...memoAgents.values()].join(", ") || "使えるユーザーなし"}）`);
@@ -66,7 +67,7 @@ const assignRefs = () => {
 };
 setTimeout(assignRefs, 15_000);
 setInterval(assignRefs, 10 * 60_000);
-const app = createApp(config, hub, store, webRoot, { shares, agentRun: (op, args, author) => spool.run(op, args, author), memos, vault, tasks, habits, cronReports, webPush, projects, feed });
+const app = createApp(config, hub, store, webRoot, { shares, agentRun: (op, args, author) => spool.run(op, args, author), memos, vault, tasks, habits, webPush, projects, feed });
 
 export default {
   hostname: config.host,

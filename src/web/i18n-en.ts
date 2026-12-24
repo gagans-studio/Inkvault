@@ -23,7 +23,6 @@ export const EN: Record<string, string> = {
   セッション: "Sessions",
   レポート: "Report",
   今日のレポート: "Today's report",
-  定期報告: "Scheduled reports",
   設定: "Settings",
   一般: "General",
   エージェント: "Agents",

@@ -205,8 +205,6 @@ export type ReportSlide =
   | { kind: "tasks"; today: TaskSummaryItem[]; week: TaskSummaryItem[]; doing: TaskSummaryItem[]; error?: string }
   /** 自分で持っているタスク（Todo）。埋もれないよう全件出す */
   | { kind: "mine"; items: TaskSummaryItem[] }
-  /** 未読の定期報告（cron などの見回りの結果）。件数は全体、items は新しい順の一部 */
-  | { kind: "watch"; unread: number; alerts: number; items: { id: number; job: string; title: string; status: CronReportStatus; runAt: number }[] };
 
 /** 習慣 */
 export interface Habit {
@@ -277,40 +275,6 @@ export interface TaskSummaryItem {
 /** 下のメニューの数字 */
 export interface NavBadges {
   home: number;
-  /** 未読の定期報告 */
-  watch: number;
-}
-
-/** 定期報告（cron などの見回りの結果）。ok=異常なし・warn=要確認・fail=失敗・silent=報告なし（動いた記録だけ） */
-export type CronReportStatus = "ok" | "warn" | "fail" | "silent";
-
-export interface CronReportSummary {
-  id: number;
-  job: string;
-  title: string;
-  status: CronReportStatus;
-  /** 書き手（エージェント名。hermes/reki のような名乗りを含む） */
-  author: string;
-  runAt: number;
-  readAt: number | null;
-  excerpt: string;
-}
-
-export interface CronReport extends CronReportSummary {
-  body: string;
-}
-
-/** ジョブごとの様子 */
-export interface CronJobStat {
-  job: string;
-  author: string;
-  lastStatus: CronReportStatus;
-  lastAt: number;
-  lastReadAt: number | null;
-  total: number;
-  unread: number;
-  /** 未読の warn・fail の数 */
-  alerts: number;
 }
 
 export interface Report {

@@ -13,8 +13,6 @@ export function reportText(r: Report): string {
           return s.items.map((m) => m.title).join("\n");
         case "habits":
           return s.items.map((h) => `${h.name} ${h.streak}日`).join("\n");
-        case "watch":
-          return `未読の定期報告 ${s.unread} 件\n${s.items.map((i) => `${i.job}: ${i.title}`).join("\n")}`;
         case "waiting":
           return `Inbox ${s.items.length} 件\n${s.items.map((i) => `${i.agent} ${i.label}: ${i.title}`).join("\n")}`;
       }

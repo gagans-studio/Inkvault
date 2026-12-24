@@ -1,4 +1,5 @@
 // 状態の持ち主: Inbox のカードの組み立て、判断の実行、通知、画面への配信。
+import { syncAgentAvatars } from "./agent-avatars";
 import type { Card, SnoozeKind, SearchHit, Snapshot } from "../shared/types";
 import { choiceIndex } from "../shared/choices";
 import type { Config } from "./config";
@@ -34,6 +35,7 @@ export class Hub {
   }
 
   snapshot(): Snapshot {
+    syncAgentAvatars(this.cfg.profiles, this.cfg.hermesHome);
     return { cards: this.cards(), snoozed: this.cards("only"), agents: this.cfg.profiles };
   }
 
