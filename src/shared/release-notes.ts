@@ -19,6 +19,7 @@ export const RELEASE_NOTES: ReleaseNote[] = [
       "定期報告: cron などの見回りの結果を、1枚ずつ読んで既読にする。未読はバッジに数え、レポートの先頭にも出る。投稿は inkvault-report（MCP は report_add）",
       "メニューを分けた: タスク・メモ・習慣を別のメニューに。下のタブは Inbox・タスク・メモ・習慣。「ルーティーン」は「習慣」に改名",
       "レポート: 長い文字で横にはみ出さないように。自動送りは既定でオフ（右上で入れられる）",
+      "英語モードをやめた（設定・はじめの言語の切り替えと、英語の辞書）。メニューの項目名だけ、日本語の画面でも英語で出す（Inbox・Tasks・Memos・Vault・Habits・Stats・Projects・Report・Settings と小項目）",
       "定期報告をやめた（画面・API・MCP の report_add/report_list・inkvault-report・メニューのバッジ）。DB の表と過去の投稿は残してある。「今日のレポート」はそのまま",
       "vault: 一覧と詳細から鍵・E2EE のマークを外した（vault にある時点で自明）。項目を作る前に鍵（パスワード）を開く。テンプレートは平文で、鍵なしで作る・直せる。「テンプレから」は＋に統合（＋を押すと、空から・テンプレートを選んで作る）",
       "エージェントの顔は、Hermes（hermes agents）で設定した画像（assets/avatar.*）をそのまま使い、替えたら30秒ほどで反映する。置き場所は INKVAULT_HERMES_HOME（既定は ~/.hermes）",

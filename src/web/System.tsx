@@ -4,7 +4,7 @@ import type { Snapshot } from "../shared/types";
 import { type LookPref, type ThemePref, useLook, useTheme } from "./theme";
 import { Page } from "./ui";
 import { getAbout } from "./identity";
-import { lang, setLang, t, t as tr } from "./i18n";
+import { t, t as tr } from "./i18n";
 import { BubbleSection, PushSection } from "./webpush";
 import { RELEASE_NOTES, versionName } from "../shared/release-notes";
 import { ProfileCard } from "./ProfileCard";
@@ -18,21 +18,6 @@ const THEMES: { id: ThemePref; label: string }[] = [
   { id: "light", label: "白" },
   { id: "dark", label: "黒" },
 ];
-
-function LangPicker() {
-  return (
-    <div className="mx-4 mb-3 flex min-h-11 items-center gap-2 rounded-xl border border-line bg-panel px-3.5 text-[13px]">
-      <span>{t("言語")}</span>
-      <div className="ml-auto flex gap-1" role="radiogroup" aria-label={t("言語")}>
-        {(["ja", "en"] as const).map((l) => (
-          <button key={l} role="radio" aria-checked={lang === l} onClick={() => lang !== l && setLang(l)} className={`min-h-8 rounded-pill px-3 text-[12px] ${lang === l ? "bg-ink font-bold text-paper" : "border border-line-2 text-ink-2"}`}>
-            {l === "ja" ? "日本語" : "English"}
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-}
 
 function ThemePicker() {
   const [pref, setPref] = useTheme();
@@ -89,8 +74,8 @@ function AboutApp() {
     <section aria-label="このアプリについて" className="mx-4 divide-y divide-line rounded-xl border border-line text-[13px]">
       <div className="flex flex-col gap-2 px-3.5 py-3">
         <span className="font-bold">{a.name}</span>
-        <blockquote className="m-0 font-serif text-[15px] leading-relaxed text-ink">{lang === "ja" ? "わたくしといふ現象は" : "I contain multitudes."}</blockquote>
-        <cite className="font-mono text-[10.5px] not-italic text-mute">{lang === "ja" ? "宮沢賢治『春と修羅』" : "Walt Whitman, Song of Myself"}</cite>
+        <blockquote className="m-0 font-serif text-[15px] leading-relaxed text-ink">わたくしといふ現象は</blockquote>
+        <cite className="font-mono text-[10.5px] not-italic text-mute">宮沢賢治『春と修羅』</cite>
       </div>
       <div className={row}>
         <span className="text-mute">バージョン</span>
@@ -145,7 +130,6 @@ function General() {
       <ProfileCard />
       <LookPicker />
       <ThemePicker />
-      <LangPicker />
       <PushSection />
       <BubbleSection />
       <AboutApp />

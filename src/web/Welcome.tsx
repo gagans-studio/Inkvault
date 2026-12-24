@@ -1,6 +1,6 @@
 // 初回の案内。呼び名、通知とアプリを順に確かめる。あとからすべて設定で変えられる。
 import { useEffect, useState } from "react";
-import { t, lang, setLang } from "./i18n";
+import { t } from "./i18n";
 import { finishSetup, getAbout, saveOwner } from "./identity";
 
 interface SetupInfo {
@@ -60,13 +60,6 @@ export function Welcome() {
             {t("あなたの呼び名")}
             <input autoFocus value={name} maxLength={40} onChange={(e) => setName(e.target.value)} className="h-12 rounded-xl border border-line-2 bg-panel px-3.5 text-[16px] text-ink outline-none focus:border-ink" />
           </label>
-          <div className="flex gap-1.5" role="radiogroup" aria-label={t("言語")}>
-            {(["ja", "en"] as const).map((l) => (
-              <button key={l} role="radio" aria-checked={lang === l} onClick={() => lang !== l && setLang(l)} className={`min-h-10 flex-1 rounded-pill text-[13px] ${lang === l ? "bg-ink font-bold text-paper" : "border border-line-2 text-ink-2"}`}>
-                {l === "ja" ? "日本語" : "English"}
-              </button>
-            ))}
-          </div>
         </div>
       )}
 
