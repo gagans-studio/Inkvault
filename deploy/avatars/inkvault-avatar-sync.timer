@@ -1,0 +1,9 @@
+[Unit]
+Description=エージェントの顔を1分おきに写す
+
+[Timer]
+OnBootSec=30s
+OnUnitInactiveSec=1min
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,54 @@
+#!/bin/bash
+# エージェントの顔（Hermes のプロフィール画像）だけを、Inkvault が読める場所に写す。root の systemd timer から1分おきに呼ばれる。
+# Inkvault は専用ユーザー（inkvault）で動き、/home/hermes/.hermes（認証情報も入っている）は読めない。
+# なので assets/avatar.* だけを、同じ並びで写す: <DEST>/assets/avatar.*（default）、<DEST>/profiles/<id>/assets/avatar.*。
+# 画面は更新時刻（mtime）で顔の替わりを見分けるので、写すときも mtime を保つ。元から無くなったものは写しの側からも消す（元の顔にもどる）。
+# 使うのは通常のファイルだけ（リンク・大きすぎる・拡張子違い・変わった id は写さない）。DEST は root のもの（inkvault は書けない）。
+set -euo pipefail
+SRC=${SRC:-/home/hermes/.hermes}
+DEST=${DEST:-/var/lib/inkvault-avatars}
+OWNER=${OWNER:-root:root}
+MAX=${MAX:-5000000}
+exts="png jpg jpeg webp"
+
+ok_file() { # 通常のファイル・リンクでない・空でない・上限以下
+  [ -f "$1" ] && [ ! -L "$1" ] && [ -s "$1" ] && [ "$(stat -c %s "$1")" -le "$MAX" ]
+}
+sync_dir() { # 元の assets ディレクトリ, 写し先の assets ディレクトリ
+  local from=$1 to=$2 e src
+  mkdir -p "$to"
+  local keep=""
+  for e in $exts; do
+    src="$from/avatar.$e"
+    if ok_file "$src"; then
+      keep="avatar.$e"
+      if ! cmp -s "$src" "$to/avatar.$e" || [ "$(stat -c %Y "$src")" != "$(stat -c %Y "$to/avatar.$e")" ]; then
+        install -o "${OWNER%%:*}" -g "${OWNER##*:}" -m 644 -p "$src" "$to/.avatar.$e.tmp" && mv -f "$to/.avatar.$e.tmp" "$to/avatar.$e"
+      fi
+      break
+    fi
+  done
+  # 元に無いものは写しからも消す（残すのは今の1枚だけ）
+  for e in $exts; do [ "avatar.$e" = "$keep" ] || rm -f "$to/avatar.$e"; done
+  [ -n "$keep" ] || rmdir "$to" 2>/dev/null || true
+}
+
+[ -d "$SRC" ] && [ ! -L "$SRC" ] || { echo "元が無い: $SRC" >&2; exit 1; }
+mkdir -p "$DEST"
+chmod 755 "$DEST"
+[ -d "$SRC/assets" ] && [ ! -L "$SRC/assets" ] && sync_dir "$SRC/assets" "$DEST/assets" || rm -rf "$DEST/assets"
+mkdir -p "$DEST/profiles"
+for d in "$SRC"/profiles/*/; do
+  [ -d "$d" ] && [ ! -L "${d%/}" ] || continue
+  id=$(basename "$d")
+  [[ "$id" =~ ^[A-Za-z0-9_-]{1,64}$ ]] || continue
+  if [ -d "$d/assets" ] && [ ! -L "$d/assets" ]; then sync_dir "$d/assets" "$DEST/profiles/$id/assets"; fi
+done
+# プロファイルごと無くなったものを片付ける
+for d in "$DEST"/profiles/*/; do
+  [ -d "$d" ] || continue
+  [ -d "$SRC/profiles/$(basename "$d")" ] || rm -rf "$d"
+done
+find "$DEST/profiles" -mindepth 1 -type d -empty -delete
+chown -R "$OWNER" "$DEST" 2>/dev/null || true
+chmod -R u=rwX,go=rX "$DEST"
