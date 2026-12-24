@@ -9,26 +9,6 @@ import { localDay } from "../shared/time";
 
 const RING = { permission: "var(--color-ring-orange)", blocked: "var(--color-ring-orange)", review: "var(--color-ring-lime)", triage: "#8FB8FF", note: "#8FB8FF", confirm: "#B8A1FF", reply: "#B8A1FF", todo: "#B8A1FF" } as const;
 
-/** 承認待ちの root 作業の依頼（inkvault-rootd）。カードと同じ列に並べる */
-function useRootPending() {
-  const [items, setItems] = useState<{ id: string; title: string; requester?: string }[]>([]);
-  useEffect(() => {
-    let alive = true;
-    const load = () =>
-      fetch("/api/root/requests")
-        .then((r) => r.json())
-        .then((b: { requests?: { id: string; title: string; status: string; requester?: string }[] }) => alive && setItems((b.requests ?? []).filter((r) => r.status === "pending")))
-        .catch(() => {});
-    void load();
-    const t = setInterval(load, 10_000);
-    return () => {
-      alive = false;
-      clearInterval(t);
-    };
-  }, []);
-  return items;
-}
-
 /** 右の列の「今日・期限切れ」の1行。長押しでタスクのメニュー（一覧の行と同じ） */
 function DueRow({ t, today, onChanged }: { t: AppTask; today: string; onChanged: () => void }) {
   const press = useLongPress(() => openTaskMenu(t, onChanged));
@@ -120,7 +100,6 @@ const SHORT = "max-w-[68px] truncate text-[10.5px] leading-tight text-ink-2";
 
 
 export function Home({ snap, online }: { snap: Snapshot | null; online: boolean }) {
-  const roots = useRootPending();
   return (
     <div className={`h-full ${RAIL}`}>
       <div className={`${COL} flex h-full flex-col`}>
@@ -135,15 +114,6 @@ export function Home({ snap, online }: { snap: Snapshot | null; online: boolean 
               </span>
               <span className="text-[11px]">レポート</span>
             </a>
-            {/* root の承認はいちばん左（カードより先） */}
-            {snap &&
-              roots.map((r) => (
-                <a key={r.id} href={`#/root/${r.id}`} className="flex w-[68px] flex-none flex-col items-center gap-1" role="listitem" title={r.title}>
-                  <Avatar p={profileOf(snap.agents, r.requester ?? "root")} size={64} ring="var(--color-red-ink)" />
-                  <span className={SHORT}>{shortTitle(r.title)}</span>
-                  <span className="max-w-[68px] truncate text-[11px] font-semibold text-red-ink">root 承認</span>
-                </a>
-              ))}
             {snap?.cards.map((c) => {
               const p = profileOf(snap.agents, c.agent);
               const h = staleHours(c);
@@ -171,7 +141,7 @@ export function Home({ snap, online }: { snap: Snapshot | null; online: boolean 
                 </a>
               );
             })}
-            {snap && snap.cards.length === 0 && !snap.snoozed?.length && roots.length === 0 && (
+            {snap && snap.cards.length === 0 && !snap.snoozed?.length && (
               <div className="flex items-center text-xs text-mute">Inbox はありません</div>
             )}
           </div>

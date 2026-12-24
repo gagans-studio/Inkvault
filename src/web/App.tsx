@@ -4,7 +4,6 @@ import { TaskMenu } from "./taskmenu";
 import { MemoMenu, ProjectMenu } from "./pjmenus";
 import { Drawer } from "./ui";
 import { useStale } from "./version";
-import { HeldBar } from "./HeldBar";
 import { Home } from "./Home";
 import { Toaster } from "./touch";
 import { AmoebaLoader } from "./loading";
@@ -17,8 +16,6 @@ const loadCardView = () => import("./CardView");
 const CardView = lazy(() => loadCardView().then((m) => ({ default: m.CardView })));
 const loadReport = () => import("./Report");
 const Report = lazy(() => loadReport().then((m) => ({ default: m.Report })));
-const loadRoot = () => import("./Root");
-const Root = lazy(() => loadRoot().then((m) => ({ default: m.Root })));
 const loadSearch = () => import("./Search");
 const Search = lazy(() => loadSearch().then((m) => ({ default: m.Search })));
 const loadShare = () => import("./Share");
@@ -27,7 +24,7 @@ const loadSystem = () => import("./System");
 const System = lazy(() => loadSystem().then((m) => ({ default: m.System })));
 const loadWelcome = () => import("./Welcome");
 const Welcome = lazy(() => loadWelcome().then((m) => ({ default: m.Welcome })));
-const PRELOAD = [loadCardView, loadReport, loadRoot, loadSearch, loadShare, loadSystem, loadWelcome, () => import("./MemoPage"), () => import("./Projects"), () => import("./AppTasks"), () => import("./Memos")];
+const PRELOAD = [loadCardView, loadReport, loadSearch, loadShare, loadSystem, loadWelcome, () => import("./MemoPage"), () => import("./Projects"), () => import("./AppTasks"), () => import("./Memos")];
 const PjScreen = lazy(() => import("./Projects").then((m) => ({ default: m.PjScreen })));
 const TasksScreen = lazy(() => import("./AppTasks").then((m) => ({ default: m.TasksScreen })));
 const MemoListPage = lazy(() => import("./Memos").then((m) => ({ default: m.MemoListPage })));
@@ -60,12 +57,11 @@ function UpdateBar() {
   );
 }
 
-/** 上に出す帯（新しい版・root での反映待ち）。重なったら縦に並べる */
+/** 上に出す帯（新しい版）。重なったら縦に並べる */
 function TopBars() {
   return (
     <div className="pointer-events-none fixed left-1/2 top-[max(env(safe-area-inset-top),8px)] z-50 flex -translate-x-1/2 flex-col items-center gap-1.5 [&>*]:pointer-events-auto">
       <UpdateBar />
-      <HeldBar />
     </div>
   );
 }
@@ -117,8 +113,6 @@ function Page({ hash, snap, online }: { hash: string; snap: Snapshot | null; onl
   const share = hash.match(/^#\/share\/([0-9a-f]{24}|error)/);
   if (share) return <Share id={share[1]} />;
   if (hash.startsWith("#/search")) return <Search snap={snap} />;
-  const root = hash.match(/^#\/root(?:\/([0-9]{14}-[0-9a-f]{6}))?$/);
-  if (root) return <Root id={root[1] ?? null} />;
   if (hash === "#/pj" || hash.startsWith("#/pj?")) return <Suspense fallback={loading}><PjScreen snap={snap} /></Suspense>;
   if (hash === "#/pj/settings") return <Suspense fallback={loading}><PjSettings /></Suspense>;
   const pj = hash.match(/^#\/pj\/([0-9]{1,15})(?:\?|$)/);

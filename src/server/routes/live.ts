@@ -39,7 +39,6 @@ export function liveRoutes(ctx: RouteContext) {
   app.get("/api/setup", (c) =>
     c.json({
       done: setupDone(),
-      github: !!cfg.githubToken,
       rootd: !!rootd,
       publicUrl: cfg.publicUrl,
     }),
@@ -55,7 +54,6 @@ export function liveRoutes(ctx: RouteContext) {
       version: pkg.version,
       owner: cfg.ownerName,
       ownerIsDefault: cfg.ownerName === "オーナー",
-      github: !!cfg.githubToken,
       setupDone: setupDone(),
       ...ownerCard(),
       developer: cfg.developer,

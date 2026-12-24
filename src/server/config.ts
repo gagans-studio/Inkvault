@@ -62,10 +62,6 @@ export const config = {
   profiles: profiles(),
   /** チーム。TeamStore が保存した内容に入れ替える */
   teams: [...DEFAULT_TEAMS] as Team[],
-  /** GitHub の読み取り専用トークンと対象の org（マージ済み PR の「Closes TASK-N」でタスクを閉じる） */
-  githubToken: env("INKVAULT_GITHUB_TOKEN"),
-  githubOwner: env("INKVAULT_GITHUB_OWNER"),
-  githubApi: env("INKVAULT_GITHUB_API", "https://api.github.com"),
   /** タスクの番号の頭（TASK-123 の TASK） */
   taskRefPrefix: env("INKVAULT_TASK_PREFIX", "TASK"),
   /** root 作業の承認（inkvault-rootd）の承認用ソケット */
@@ -76,8 +72,6 @@ export const config = {
   memoAgents: env("INKVAULT_MEMO_AGENTS", "cc=dev,hermes=hermes"),
   /** HTTP で書くエージェントの鍵。「名前=トークンの SHA-256（16進）,…」。トークン本体は置かない（例: printf %s "$TOKEN" | sha256sum） */
   agentTokens: env("INKVAULT_AGENT_TOKENS"),
-  /** マージされた PR の「Closes TASK-N」で、取り込んだタスクを済みにする（INKVAULT_GITHUB_TOKEN があるときだけ）。止めるなら 0 */
-  taskCloseByPr: env("INKVAULT_TASK_CLOSE_BY_PR", "1") === "1",
   /** タスクの滞留とみなす日数（最後に動いてから）。例: doing=1,todo=14,inbox=7（書かない状態は既定、0 で見ない） */
   staleRule: parseStaleRule(env("INKVAULT_STALE_DAYS")),
 };

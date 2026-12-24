@@ -24,6 +24,6 @@ describe("レポートと下のメニューの数字", () => {
   test("数字: ホーム＝Inbox のカード", async () => {
     const n = (await (await setup().request("/api/badges")).json()) as NavBadges;
     expect(n.home).toBe(1);
-    expect(n).toMatchObject({ system: 0 });
+    expect(n).toEqual({ home: 1, watch: 0 });
   });
 });

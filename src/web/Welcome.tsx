@@ -4,8 +4,6 @@ import { t, lang, setLang } from "./i18n";
 import { finishSetup, getAbout, saveOwner } from "./identity";
 
 interface SetupInfo {
-  github: boolean;
-  rootd: boolean;
   publicUrl: string;
 }
 
@@ -76,8 +74,6 @@ export function Welcome() {
         <div className="flex flex-col gap-3">
           <ul className="m-0 flex list-none flex-col gap-2 p-0">
             <Row ok={info ? !!info.publicUrl : null} title={t("アプリの住所")} note={info?.publicUrl || t("未設定（INKVAULT_PUBLIC_URL）")} />
-            <Row ok={info?.rootd ?? null} title={t("root 作業の承認")} note={t("エージェントの root の依頼を、パスワードで承認します")} />
-            <Row ok={info?.github ?? null} title="GitHub" note={info?.github ? t("マージ済みの PR でタスクを閉じます") : t("任意。設定すると、マージ済みの PR（Closes TASK-N）でタスクを閉じます")} />
           </ul>
           <p className="m-0 text-[13px] leading-relaxed text-ink-2">{t("Android では、GitHub の Releases からアプリを入れて、最初の画面に上の住所を入れてください。通知もアプリで受け取ります。スマホの Tailscale をオンにしておいてください。")}</p>
         </div>

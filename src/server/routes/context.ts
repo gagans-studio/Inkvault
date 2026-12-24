@@ -14,18 +14,14 @@ import type { ProjectStore } from "../projects";
 import type { RootClient } from "../root";
 import type { ShareStore } from "../share";
 import type { Store } from "../store";
-import type { TaskSync } from "../task-sync";
 import type { TaskStore } from "../tasks";
 
 /** アプリにつなぐ部品。無いものは、その機能だけ使えない */
-import type { HeldDeploy } from "../deploy-held";
-
 export interface AppServices {
   shares?: ShareStore;
   rootd?: RootClient;
   memos?: MemoStore;
   tasks?: TaskStore;
-  taskSync?: TaskSync;
   projects?: ProjectStore;
   habits?: HabitStore;
   cronReports?: CronReportStore;
@@ -33,8 +29,6 @@ export interface AppServices {
   feed?: NotifyFeed;
   /** エージェントの書き込み（受け渡しフォルダと HTTP の窓口が共通で使う）。op・引数・書き手の名前 */
   agentRun?: (op: string, args: Record<string, unknown>, author: string) => unknown;
-  /** 自動デプロイが root の手作業待ちで止めている変更（無ければ null）。自動デプロイの無い環境では無い */
-  deployHeld?: () => Promise<HeldDeploy | null>;
 }
 
 export interface RouteContext extends AppServices {

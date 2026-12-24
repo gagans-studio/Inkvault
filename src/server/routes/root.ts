@@ -1,15 +1,10 @@
-// root 作業の承認（inkvault-rootd）
+// 本人確認の設定（設定の「セキュリティ」）。inkvault-rootd への中継
 import { type Context } from "hono";
 import { requireRootLogin } from "../auth";
-import { AllowlistError, cleanLogins, loginsScript } from "../allowlists";
-import { ownerAuth, rootStatus, validRootId } from "../root";
-import { applyHeldCommand } from "../deploy-held";
+import { ownerAuth, rootStatus } from "../root";
 import type { RouteContext } from "./context";
 
-/** アプリから再起動できる unit（Hermes のゲートウェイ・ダッシュボード）。inkvault 自身や rootd は含まない */
-
-export function rootRoutes({ app, cfg, store, rootd, deployHeld }: RouteContext) {
-  // ---- root 作業の承認（inkvault-rootd）----
+export function rootRoutes({ app, cfg, rootd }: RouteContext) {
   // Tailscale の入口から来た VPS の外の本人が必須。パスワードは inkvault-rootd（root）が照合する。ここでは保存もログもしない。
   app.use("/api/root/*", requireRootLogin(cfg));
   app.use("/api/root/*", async (c, next) => {
@@ -18,114 +13,6 @@ export function rootRoutes({ app, cfg, store, rootd, deployHeld }: RouteContext)
   });
   const rootFail = (c: Context, e: unknown) => c.json({ ok: false, error: e instanceof Error ? e.message : String(e) }, 500);
   const by = (c: Context) => String(c.get("loginName" as never) ?? "");
-  app.get("/api/root/requests", async (c) => {
-    if (!rootd) return c.json({ ok: false, error: "inkvault-rootd は使えない" }, 404);
-    try {
-      return c.json(await rootd.call({ op: "list" }));
-    } catch (e) {
-      return rootFail(c, e);
-    }
-  });
-  app.get("/api/root/requests/:id", async (c) => {
-    if (!rootd) return c.json({ ok: false, error: "inkvault-rootd は使えない" }, 404);
-    if (!validRootId(c.req.param("id"))) return c.json({ ok: false, error: "ID が不正" }, 400);
-    try {
-      const r = await rootd.call({ op: "get", id: c.req.param("id") });
-      return c.json(r, r.ok ? 200 : rootStatus(r));
-    } catch (e) {
-      return rootFail(c, e);
-    }
-  });
-  app.post("/api/root/requests/:id/approve", async (c) => {
-    if (!rootd) return c.json({ ok: false, error: "inkvault-rootd は使えない" }, 404);
-    if (!validRootId(c.req.param("id"))) return c.json({ ok: false, error: "ID が不正" }, 400);
-    const body = await c.req.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>);
-    const auth = ownerAuth(body);
-    if (typeof body.digest !== "string" || !auth) return c.json({ ok: false, error: "digest と本人確認が要る" }, 400);
-    try {
-      const r = await rootd.call({ op: "approve", id: c.req.param("id"), digest: body.digest, ...auth, by: by(c) });
-      return c.json(r, r.ok ? 200 : rootStatus(r));
-    } catch (e) {
-      return rootFail(c, e);
-    }
-  });
-  // 部品の依頼を「元に戻す」: inkvault-rootd が戻す依頼を作り、同じパスワードで承認する（照合は root 側）
-  app.post("/api/root/requests/:id/undo", async (c) => {
-    if (!rootd) return c.json({ ok: false, error: "inkvault-rootd は使えない" }, 404);
-    if (!validRootId(c.req.param("id"))) return c.json({ ok: false, error: "ID が不正" }, 400);
-    const auth = ownerAuth(await c.req.json<Record<string, unknown>>().catch(() => ({})));
-    if (!auth) return c.json({ ok: false, error: "本人確認が要る" }, 400);
-    try {
-      const r = await rootd.call({ op: "undo", id: c.req.param("id"), ...auth, by: by(c) });
-      return c.json(r, r.ok ? 200 : rootStatus(r));
-    } catch (e) {
-      return rootFail(c, e);
-    }
-  });
-  // オーナーが打ったコマンド: 依頼を作って、同じパスワードで承認する（照合は inkvault-rootd）。本文はログに出さない
-  // 許可リストを見る。ログインは今動いているアプリの設定、
-  app.get("/api/root/allowlists", async (c) => {
-    return c.json({ logins: cfg.allowedLogins, me: cfg.devNoAuth ? "" : String(c.get("loginName" as never) ?? "").replace(/（Tailscale）$/, ""), rootd: !!rootd });
-  });
-  // 許可リスト（ログイン）の書き換え。決まった形のスクリプトにして、持ち主のパスワードで実行する
-  app.post("/api/root/allowlist/:kind", async (c) => {
-    if (!rootd) return c.json({ ok: false, error: "inkvault-rootd は使えない" }, 404);
-    const body = await c.req.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>);
-    const auth = ownerAuth(body);
-    if (!auth) return c.json({ ok: false, error: "本人確認が要る" }, 400);
-    let command: string;
-    try {
-      if (c.req.param("kind") === "logins") command = loginsScript(cleanLogins(body.logins, cfg.devNoAuth ? "" : by(c).replace(/（Tailscale）$/, "")));
-      else return c.json({ ok: false, error: "知らない種類" }, 404);
-    } catch (e) {
-      if (e instanceof AllowlistError) return c.json({ ok: false, error: e.message }, 400);
-      throw e;
-    }
-    try {
-      const r = await rootd.call({ op: "run", command, ...auth, by: by(c) });
-      return c.json(r, r.ok ? 200 : rootStatus(r));
-    } catch (e) {
-      return rootFail(c, e);
-    }
-  });
-  app.post("/api/root/run", async (c) => {
-    if (!rootd) return c.json({ ok: false, error: "inkvault-rootd は使えない" }, 404);
-    const body = await c.req.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>);
-    const auth = ownerAuth(body);
-    if (typeof body.command !== "string" || !body.command.trim()) return c.json({ ok: false, error: "コマンドが要る" }, 400);
-    if (!auth) return c.json({ ok: false, error: "本人確認が要る" }, 400);
-    try {
-      const r = await rootd.call({ op: "run", command: body.command, ...auth, by: by(c) });
-      return c.json(r, r.ok ? 200 : rootStatus(r));
-    } catch (e) {
-      return rootFail(c, e);
-    }
-  });
-  // 自動デプロイが root の手作業待ちで止めている変更。あれば画面の上に帯を出し、パスワードでその場で反映する
-  app.get("/api/root/deploy-held", async (c) => {
-    if (!rootd || !deployHeld) return c.json({ ok: true, held: null });
-    try {
-      return c.json({ ok: true, held: await deployHeld() });
-    } catch (e) {
-      return rootFail(c, e);
-    }
-  });
-  app.post("/api/root/deploy-held", async (c) => {
-    if (!rootd || !deployHeld) return c.json({ ok: false, error: "inkvault-rootd は使えない" }, 404);
-    const body = await c.req.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>);
-    const auth = ownerAuth(body);
-    if (!auth) return c.json({ ok: false, error: "本人確認が要る" }, 400);
-    try {
-      const held = await deployHeld();
-      if (!held) return c.json({ ok: false, error: "反映待ちの変更は無い" }, 409);
-      // 画面で見た内容と今の main が違えば入れない（見ていない変更まで入れない）
-      if (typeof body.commit === "string" && body.commit !== held.commit) return c.json({ ok: false, code: "changed", error: "main が進んだ。内容を見直してから入れる", held }, 409);
-      const r = await rootd.call({ op: "run", command: applyHeldCommand(held), ...auth, by: by(c) });
-      return c.json(r, r.ok ? 200 : rootStatus(r));
-    } catch (e) {
-      return rootFail(c, e);
-    }
-  });
   // ---- 本人確認の設定（設定の「セキュリティ」）----
   // パスワードの変更・方式の切り替え・指紋の登録と削除。inkvault-rootd は依頼（表）にしないので、表にもエージェントにも出ない。
   // 新しいパスワードも指紋の返事も、ここでは保存もログもしない
@@ -152,16 +39,6 @@ export function rootRoutes({ app, cfg, store, rootd, deployHeld }: RouteContext)
     else return c.json({ ok: false, error: "知らない操作" }, 404);
     try {
       const r = await rootd.call({ ...req, by: by(c) });
-      return c.json(r, r.ok ? 200 : rootStatus(r));
-    } catch (e) {
-      return rootFail(c, e);
-    }
-  });
-  app.post("/api/root/requests/:id/reject", async (c) => {
-    if (!rootd) return c.json({ ok: false, error: "inkvault-rootd は使えない" }, 404);
-    if (!validRootId(c.req.param("id"))) return c.json({ ok: false, error: "ID が不正" }, 400);
-    try {
-      const r = await rootd.call({ op: "reject", id: c.req.param("id"), by: by(c) });
       return c.json(r, r.ok ? 200 : rootStatus(r));
     } catch (e) {
       return rootFail(c, e);

@@ -49,9 +49,6 @@ export class RootClient {
   }
 }
 
-const ID_RE = /^[0-9]{14}-[0-9a-f]{6}$/;
-export const validRootId = (id: string) => ID_RE.test(id);
-
 /** 本人確認: パスワードか指紋の返事（どちらを使うかは inkvault-rootd が決める）。中身はここでは見ない・残さない */
 export function ownerAuth(body: Record<string, unknown>) {
   const password = typeof body.password === "string" && body.password ? body.password : undefined;

@@ -1,4 +1,4 @@
-// 設定: 一般（表示・呼び名・このアプリ） / セキュリティ / VPS（root 作業・ログイン許可）
+// 設定: 一般（表示・呼び名・このアプリ） / セキュリティ / エージェント
 import { useEffect, useState } from "react";
 import type { Snapshot } from "../shared/types";
 import { type LookPref, type ThemePref, useLook, useTheme } from "./theme";
@@ -8,7 +8,6 @@ import { lang, setLang, t, t as tr } from "./i18n";
 import { BubbleSection, PushSection } from "./webpush";
 import { RELEASE_NOTES, versionName } from "../shared/release-notes";
 import { ProfileCard } from "./ProfileCard";
-import { Allowlists } from "./Allowlists";
 import { Security } from "./Security";
 import { AgentTokens } from "./AgentTokens";
 
@@ -75,12 +74,11 @@ function LookPicker() {
   );
 }
 
-type Tab = "general" | "security" | "agents" | "vps";
+type Tab = "general" | "security" | "agents";
 export const SETTINGS_TABS: { id: Tab; label: string }[] = [
   { id: "general", label: "一般" },
   { id: "security", label: "セキュリティ" },
   { id: "agents", label: "エージェント" },
-  { id: "vps", label: "VPS" },
 ];
 
 /** このアプリについて: 版・開発者・ライセンス */
@@ -155,28 +153,6 @@ function General() {
   );
 }
 
-function Section({ title }: { title: string }) {
-  return <h2 className="m-0 mx-5 mt-5 text-[12px] font-semibold text-mute">{title}</h2>;
-}
-
-/** VPS: root 作業・ログイン許可 */
-function VpsTab() {
-  return (
-    <>
-      <Section title="root 作業" />
-      <a href="#/root" className="mx-4 mt-2 flex min-h-11 items-center justify-between rounded-xl border border-line bg-panel px-3.5 text-[13px] text-ink no-underline">
-        <span className="flex flex-col">
-          <span>root 作業の承認</span>
-          <span className="text-[11px] text-mute">エージェントが頼んだ VPS の root 作業を見て、パスワードで通す</span>
-        </span>
-        <span className="text-mute">›</span>
-      </a>
-      <Section title="ログイン許可" />
-      <Allowlists />
-    </>
-  );
-}
-
 export function System({ snap }: { snap: Snapshot | null }) {
   // 左のメニューから #/settings?tab=agents のように直接開ける
   const fromHash = (): Tab => {
@@ -206,8 +182,6 @@ export function System({ snap }: { snap: Snapshot | null }) {
         <Security />
       ) : tab === "agents" ? (
         <AgentTokens />
-      ) : tab === "vps" ? (
-        <VpsTab />
       ) : (
         <General />
       )}

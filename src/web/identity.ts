@@ -10,8 +10,6 @@ export interface About {
   /** PR の依頼先の名前 */
   /** Claude Code のエージェントの名前（入れていなければ null） */
   claudeAgent?: string | null;
-  /** GitHub を設定しているか（開発の画面を出すか） */
-  github?: boolean;
   /** 持ち主のカード */
   ownerTitle?: string;
   ownerColor?: string;

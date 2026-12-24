@@ -5,7 +5,6 @@ import { config } from "./config";
 import { Hub } from "./hub";
 import { Notifier } from "./notify";
 import { NotifyFeed } from "./notify-feed";
-import { GitHub } from "./github";
 import { AppSettings } from "./settings";
 import { ShareStore } from "./share";
 import { MemoStore } from "./memos";
@@ -14,10 +13,8 @@ import { ProjectStore } from "./projects";
 import { WebPush } from "./webpush";
 import { CronReportStore } from "./cron-reports";
 import { HabitStore } from "./habits";
-import { TaskSync } from "./task-sync";
 import { agentUids, MemoSpool } from "./memo-spool";
 import { chmodSync, readFileSync, rmSync } from "node:fs";
-import { findHeldDeploy } from "./deploy-held";
 import { RootClient } from "./root";
 import { Store } from "./store";
 
@@ -59,13 +56,13 @@ if (config.memoSpool) {
   spool.start();
   console.log(`メモの受け渡し: ${config.memoSpool}（${[...memoAgents.values()].join(", ") || "使えるユーザーなし"}）`);
 }
-const taskSync = new TaskSync(tasks, config.githubToken ? new GitHub(config.githubToken, fetch, config.githubApi) : null, {
-  owner: config.githubOwner,
-  teamKey: config.taskRefPrefix,
-  closeByPr: config.taskCloseByPr,
-});
-taskSync.start(() => hub.changed());
-const app = createApp(config, hub, store, webRoot, { shares, rootd, agentRun: (op, args, author) => spool.run(op, args, author), memos, tasks, habits, cronReports, webPush, taskSync, projects, feed, deployHeld: () => findHeldDeploy() });
+// 番号の無いタスク（番号を付ける仕組みの前に作られたもの）に番号を付ける
+const assignRefs = () => {
+  if (tasks.assignRefs() > 0) hub.changed();
+};
+setTimeout(assignRefs, 15_000);
+setInterval(assignRefs, 10 * 60_000);
+const app = createApp(config, hub, store, webRoot, { shares, rootd, agentRun: (op, args, author) => spool.run(op, args, author), memos, tasks, habits, cronReports, webPush, projects, feed });
 
 export default {
   hostname: config.host,
