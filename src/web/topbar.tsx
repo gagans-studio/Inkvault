@@ -6,8 +6,9 @@ import { Badge, Icon, MENU, useBadges } from "./ui";
 import { haptic } from "./touch";
 
 const LONG_MS = 380;
-const RADIUS = 104;
-const HIT = 40;
+const RADIUS = 150;
+const HIT = 34;
+const SIZE = 54;
 
 type Item = (typeof MENU)[number];
 
@@ -24,22 +25,25 @@ function useHash() {
   return h;
 }
 
-/** 半円の項目の位置。中心の真下に、左から右へ半円を描く */
+/** 半円の項目の位置。中心はボタンそのもの。ボタンが右寄りなら左下へ、左寄りなら右下へ、下向きの扇を開く（画面の外にはみ出さない） */
 function placeItems(cx: number, cy: number, n: number) {
+  const right = cx > innerWidth / 2;
   return Array.from({ length: n }, (_, i) => {
-    const a = Math.PI * ((i + 0.5) / n); // 0=右 → π=左
-    return { x: cx - Math.cos(a) * RADIUS, y: cy + Math.sin(a) * RADIUS };
+    const t = n === 1 ? 0.5 : i / (n - 1);
+    const a = (Math.PI / 180) * (90 + 90 * t); // 真下 → 真横
+    const dx = Math.cos(a) * RADIUS; // 0 → -R（右寄りなら、そのまま左へ）
+    return { x: right ? cx + dx : cx - dx, y: cy + Math.sin(a) * RADIUS };
   });
 }
 
 function Radial({ center, hot, items, sticky, onPick, onClose }: { center: { x: number; y: number }; hot: number | null; items: Item[]; sticky: boolean; onPick: (m: Item) => void; onClose: () => void }) {
   const pos = placeItems(center.x, center.y, items.length);
+  const opened = useRef(performance.now()); // 出した直後の指の離し・長押しの contextmenu で閉じないように
   const b = useBadges();
   const hash = useHash();
   return (
-    <div className="fixed inset-0 z-[60]" onClick={onClose} onContextMenu={(e) => (e.preventDefault(), onClose())} role="presentation">
-      <div className="absolute inset-0 bg-black/25" />
-      <div className="absolute rounded-full bg-ground/90 shadow-lg" style={{ left: center.x - RADIUS - 44, top: center.y - 22, width: (RADIUS + 44) * 2, height: RADIUS + 66, clipPath: "inset(0 0 0 0 round 0 0 999px 999px)" }} aria-hidden="true" />
+    <div className="fixed inset-0 z-[60]" onClick={() => performance.now() - opened.current > 450 && onClose()} onContextMenu={(e) => e.preventDefault()} role="presentation">
+      <div className="absolute inset-0 bg-black/40" />
       <div className="absolute flex size-11 items-center justify-center rounded-full bg-ink text-paper" style={{ left: center.x - 22, top: center.y - 22 }} aria-hidden="true">
         <Icon name="close" size={20} />
       </div>
@@ -57,8 +61,8 @@ function Radial({ center, hot, items, sticky, onPick, onClose }: { center: { x: 
                 if (!sticky) e.preventDefault();
                 onPick(m);
               }}
-              style={{ left: pos[i].x - 34, top: pos[i].y - 34 }}
-              className={`absolute flex size-[68px] flex-col items-center justify-center gap-0.5 rounded-full text-[10.5px] font-semibold no-underline transition-transform ${on ? "scale-110 bg-approve text-ink" : cur ? "bg-chip text-ink" : "bg-panel text-ink-2"}`}
+              style={{ left: pos[i].x - SIZE / 2, top: pos[i].y - SIZE / 2, width: SIZE, height: SIZE }}
+              className={`absolute flex flex-col items-center justify-center gap-0.5 rounded-full text-[10.5px] font-semibold no-underline transition-transform ${on ? "scale-110 bg-approve text-ink" : cur ? "bg-chip text-ink" : "bg-panel text-ink-2"}`}
             >
               <span className="relative flex">
                 <Icon name={m.icon} size={20} />
@@ -135,9 +139,7 @@ export function TopBar({ online }: { online: boolean }) {
 
   const center = () => {
     const r = btn.current!.getBoundingClientRect();
-    // 半円がはみ出さないよう、中心を画面の内側に寄せる
-    const x = Math.min(Math.max(r.left + r.width / 2, RADIUS + 44), innerWidth - RADIUS - 44);
-    return { x, y: r.top + r.height / 2 };
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
   };
   const nearest = (px: number, py: number, c: { x: number; y: number }) => {
     const pos = placeItems(c.x, c.y, main.length);
@@ -202,13 +204,15 @@ export function TopBar({ online }: { online: boolean }) {
             setHot(null);
           }}
           onPointerCancel={() => {
+            // 長押しの途中で OS が指を取り上げても（contextmenu など）、出した半円は消さない
             if (timer.current) clearTimeout(timer.current);
             timer.current = null;
+            if (longed.current) setRadial((r) => (r ? { ...r, sticky: true } : r));
           }}
           onContextMenu={(e) => {
-            e.preventDefault();
+            e.preventDefault(); // 長押しの OS メニューは出さない
             if (timer.current) clearTimeout(timer.current);
-            if (!longed.current) setRadial({ ...center(), sticky: true });
+            if (!longed.current && !radial) setRadial({ ...center(), sticky: true });
           }}
           onKeyDown={(e) => {
             if (e.key === "Enter" || e.key === " ") {
