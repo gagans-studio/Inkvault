@@ -320,7 +320,7 @@ export function Calendar({ snap }: { snap?: Snapshot | null }) {
       <div className="mx-auto grid w-full max-w-[1280px] grid-cols-1 gap-x-6 gap-y-4 px-4 pb-10 pt-2 md:px-6 lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start">
         {error && <div className="rounded-lg bg-orange-soft px-3 py-2 text-xs text-orange-ink lg:col-span-2" role="alert">{error}</div>}
 
-        <div className="flex h-[70dvh] min-w-0 flex-col gap-3 lg:h-[calc(100dvh-132px)]">
+        <div className="flex h-[70dvh] min-w-0 flex-col gap-3 lg:h-[calc(100dvh-132px-var(--topbar-h))]">
           <div className="flex flex-none flex-wrap items-center gap-2">
             <h2 className="m-0 mr-auto min-w-0 truncate text-[20px] font-bold tracking-tight md:text-[24px]">{title}</h2>
             <div role="tablist" aria-label="表示" className="flex rounded-pill bg-chip p-0.5">

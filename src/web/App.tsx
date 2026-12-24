@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useState } from "react";
 import { useSnapshot } from "./api";
 import { TaskMenu } from "./taskmenu";
 import { MemoMenu, ProjectMenu } from "./pjmenus";
-import { Drawer } from "./ui";
+import { TopBar } from "./topbar";
 import { useStale } from "./version";
 import { Home } from "./Home";
 import { Toaster } from "./touch";
@@ -90,7 +90,6 @@ export function App() {
       <Suspense fallback={loading}>
         <Routes />
       </Suspense>
-      <Drawer />
       <TaskMenu />
       <MemoMenu />
       <ProjectMenu />
@@ -102,7 +101,17 @@ function Routes() {
   const hash = useHash();
   const { snap, online } = useSnapshot();
   if (useAbout().setupDone === false) return <Welcome />;
-  return <Page hash={hash} snap={snap} online={online} />;
+  // 上のバー + 本文。バーの高さ（--topbar-h）の分だけ本文が縮む。キーボードが開いている間は畳む
+  return (
+    <div className="flex h-dvh flex-col">
+      <div className="kbd-fold flex-none">
+        <TopBar online={online} />
+      </div>
+      <div className="relative min-h-0 flex-1">
+        <Page hash={hash} snap={snap} online={online} />
+      </div>
+    </div>
+  );
 }
 
 function Page({ hash, snap, online }: { hash: string; snap: Snapshot | null; online: boolean }) {

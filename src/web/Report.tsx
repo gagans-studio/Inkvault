@@ -249,7 +249,7 @@ export function Report({ snap }: { snap: Snapshot | null }) {
     // 地の色は画面いっぱい。中身は スマホ 520 / タブレット 900 / PC 1200 まで広げる
     <div className="h-full text-on transition-colors duration-500" style={{ background: bg }}>
     <div className="mx-auto flex h-full max-w-[520px] flex-col md:max-w-[900px] lg:max-w-[1200px]">
-      <div className="flex gap-1 px-3.5 pt-[max(env(safe-area-inset-top),14px)] md:px-6">
+      <div className="flex gap-1 px-3.5 pt-3 md:px-6">
         {Array.from({ length: n }, (_, k) => (
           <div key={k} className="h-[3px] flex-1 overflow-hidden rounded bg-on/20">
             {k < i && <div className="h-full w-full bg-on" />}

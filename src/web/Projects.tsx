@@ -14,7 +14,7 @@ import { MemoLink, openProjectMenu } from "./pjmenus";
 import { AddField } from "./AddField";
 import { createTask, patchTask } from "./task-db";
 import { toast, useLongPress } from "./touch";
-import { Icon, Nav, RAIL, ago } from "./ui";
+import { Icon, ago } from "./ui";
 import { Skeleton } from "./loading";
 import { type TagNode, tagTree } from "./tag-tree";
 
@@ -290,7 +290,7 @@ export function PjScreen({ snap }: { snap: Snapshot | null }) {
     : [];
 
   return (
-    <div className={`h-full ${RAIL}`}>
+    <div className={`h-full`}>
       <div className="mx-auto flex h-full w-full max-w-[520px] flex-col md:max-w-none 2xl:max-w-[1760px]">
         <PageHead title="プロジェクト" onPlus={() => setNewName("")} plusLabel="新しいプロジェクト" settings />
         {newName !== null && (
@@ -327,7 +327,6 @@ export function PjScreen({ snap }: { snap: Snapshot | null }) {
           )}
           {ov && <Masonry items={cards} />}
         </main>
-        <Nav current="#/pj" />
       </div>
     </div>
   );
@@ -384,7 +383,7 @@ export function ProjectPage({ snap, id }: { snap: Snapshot | null; id: number })
   const p = d?.project;
   return (
     <div className="flex h-full flex-col bg-ground">
-      <div className="flex items-center gap-1 px-2 pb-1 pt-[max(env(safe-area-inset-top),10px)]">
+      <div className="flex items-center gap-1 px-2 pb-1 pt-2">
         <a href="#/pj" aria-label="プロジェクトへ" className="flex size-11 items-center justify-center text-ink-2">
           <svg width={20} height={20} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>
         </a>
@@ -535,7 +534,7 @@ export function PjSettings() {
 
   return (
     <div className="flex h-full flex-col bg-ground">
-      <div className="flex items-center gap-1 px-2 pb-1 pt-[max(env(safe-area-inset-top),10px)]">
+      <div className="flex items-center gap-1 px-2 pb-1 pt-2">
         <a href="#/pj" aria-label="プロジェクトへ" className="flex size-11 items-center justify-center text-ink-2">
           <svg width={20} height={20} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>
         </a>

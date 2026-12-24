@@ -8,7 +8,7 @@ import { FolderIcon, json } from "./memo-light";
 import { PageHead } from "./pagehead";
 import { AddField } from "./AddField";
 import { createTask, fetchTaskList, patchTask, taskSync, TaskSyncBadge } from "./task-db";
-import { Icon, Nav, RAIL } from "./ui";
+import { Icon } from "./ui";
 import { BUCKETS, BUCKET_CLS, STATUS_LABEL, UNDONE_LABEL, OPEN, STATUS_DOT, dueBucket, topLevel, TaskNode } from "./TaskRow";
 import { TaskDetail } from "./TaskDetail";
 import { Skeleton } from "./loading";
@@ -216,7 +216,7 @@ export function TasksScreen({ snap, id }: { snap: Snapshot | null; id: number | 
   );
 
   return (
-    <div className={`h-full ${RAIL}`}>
+    <div className={`h-full`}>
       <div className="mx-auto flex h-full w-full max-w-[520px] flex-col md:max-w-none 2xl:max-w-[1760px]">
         <div className="flex min-h-0 flex-1">
           {listPane}
@@ -226,7 +226,6 @@ export function TasksScreen({ snap, id }: { snap: Snapshot | null; id: number | 
             <div className="hidden flex-1 items-center justify-center text-sm text-mute lg:flex">タスクを選ぶと、ここに中身が出ます</div>
           )}
         </div>
-        <div className={id ? "hidden lg:block" : ""}><Nav current="#/todos" /></div>
       </div>
     </div>
   );

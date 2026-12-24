@@ -344,7 +344,7 @@ export function TaskDetail({ id, snap, onChanged, onBack }: { id: number; snap: 
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-ground">
-      <div className="flex items-center gap-1 px-2 pb-1 pt-[max(env(safe-area-inset-top),10px)]">
+      <div className="flex items-center gap-1 px-2 pb-1 pt-2">
         <button onClick={onBack} aria-label="一覧へ" className="flex size-11 flex-none items-center justify-center text-ink-2 lg:hidden">
           <svg width={20} height={20} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>
         </button>

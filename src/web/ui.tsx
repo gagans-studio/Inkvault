@@ -1,5 +1,4 @@
 import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { AmoebaBurst } from "./amoeba";
 import { type AgentProfile, findProfile, type NavBadges } from "../shared/types";
 import { getAbout, ownerName } from "./identity";
 
@@ -185,17 +184,6 @@ export function Icon({ name, size = 22 }: { name: keyof typeof icons; size?: num
 
 /** 画面の列の幅。スマホは 520px。タブレット・PC は画面いっぱいに使い（中は各画面が段組みにする）、とても広い画面だけ 1760px で止める */
 export const COL = "mx-auto w-full max-w-[520px] md:max-w-none md:px-2 lg:px-4 2xl:max-w-[1760px]";
-/** 広い画面（lg 以上）では、下のメニューを左の縦並びにする。その幅だけ中身を右にずらす */
-export const RAIL = "lg:pl-[88px]";
-
-// 下のメニューは4つ（Inbox・タスク・メモ・習慣）と「メニュー」。ほかの画面は左から出るメニューから開く
-const TABS = [
-  { href: "#/", label: "Inbox", icon: "chat" },
-  { href: "#/todos", label: "Tasks", icon: "todo" },
-  { href: "#/memos", label: "Memos", icon: "memo" },
-  { href: "#/habits", label: "Habits", icon: "habit" },
-] as const;
-
 /** 下のメニューの数字。画面をまたいで1つを共有し、20秒おき（と画面に戻ったとき）に取り直す */
 let badges: NavBadges = { home: 0 };
 const badgeListeners = new Set<() => void>();
@@ -209,7 +197,7 @@ export const loadBadges = () =>
       for (const fn of badgeListeners) fn();
     })
     .catch(() => {});
-function useBadges(): NavBadges {
+export function useBadges(): NavBadges {
   return useSyncExternalStore(
     (fn) => {
       badgeListeners.add(fn);
@@ -223,9 +211,7 @@ function useBadges(): NavBadges {
     () => badges,
   );
 }
-const badgeOf = (b: NavBadges, href: string) => (href === "#/" ? b.home : 0);
-
-function Badge({ n }: { n: number }) {
+export function Badge({ n }: { n: number }) {
   if (n <= 0) return null;
   return (
     <span className="absolute -right-2.5 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-pill bg-orange px-1 text-[10px] font-bold leading-none text-white tabular-nums">
@@ -234,37 +220,21 @@ function Badge({ n }: { n: number }) {
   );
 }
 
-// 左から出るメニュー。開いているかどうかは画面をまたいで1つ
-let drawerOpen = false;
-const drawerListeners = new Set<() => void>();
-export function setDrawer(open: boolean) {
-  if (drawerOpen === open) return;
-  drawerOpen = open;
-  for (const fn of drawerListeners) fn();
-}
-const useDrawerOpen = () =>
-  useSyncExternalStore(
-    (fn) => {
-      drawerListeners.add(fn);
-      return () => void drawerListeners.delete(fn);
-    },
-    () => drawerOpen,
-  );
-
-// 小項目は普段は畳んでいて、右の ˅ で開く（開いたものは覚えておく）
-const MENU: { href: string; to?: string; label: string; icon: string; badge?: keyof NavBadges; match?: string[]; sub?: { href: string; label: string; match?: string; badge?: keyof NavBadges }[] }[] = [
+/** メニューの項目。名前は英語。上のバーの長押し（半円）には main のものだけ出す */
+export const MENU: { href: string; to?: string; label: string; icon: string; main?: boolean; badge?: keyof NavBadges; match?: string[]; sub?: { href: string; label: string; match?: string; badge?: keyof NavBadges }[] }[] = [
   {
     href: "#/",
+    main: true,
     label: "Inbox",
     icon: "chat",
     badge: "home",
     match: ["#/search"],
     sub: [{ href: "#/search", label: "Search", match: "#/search" }],
   },
-  { href: "#/todos", label: "Tasks", icon: "todo", match: ["#/todo/", "#/calendar"], sub: [{ href: "#/todos", label: "List" }, { href: "#/calendar", label: "Calendar" }] },
-  { href: "#/memos", label: "Memos", icon: "memo", match: ["#/memo/"] },
-  { href: "#/vault", label: "Vault", icon: "vault" },
-  { href: "#/habits", label: "Habits", icon: "habit" },
+  { href: "#/todos", main: true, label: "Tasks", icon: "todo", match: ["#/todo/", "#/calendar"], sub: [{ href: "#/todos", label: "List" }, { href: "#/calendar", label: "Calendar" }] },
+  { href: "#/memos", main: true, label: "Memos", icon: "memo", match: ["#/memo/"] },
+  { href: "#/vault", main: true, label: "Vault", icon: "vault" },
+  { href: "#/habits", main: true, label: "Habits", icon: "habit" },
   { href: "#/stats", label: "Stats", icon: "insights" },
   { href: "#/pj", label: "Projects", icon: "pj" },
   { href: "#/report", label: "Report", icon: "watch" },
@@ -281,197 +251,15 @@ const MENU: { href: string; to?: string; label: string; icon: string; badge?: ke
   },
 ];
 
-const menuItems = () => MENU;
-
-// 2026-10-29: 既定を「畳む」に変えたので、覚えるものも「開いたもの」にした（前の gh-menu-folded は使わない）
-const OPEN_KEY = "gh-menu-open";
-function readOpened(): string[] {
-  try {
-    const v = JSON.parse(localStorage.getItem(OPEN_KEY) ?? `["#/"]`); // 初めはチャットの小項目（カンバンなど）を出しておく;
-    return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
-  } catch {
-    return [];
-  }
-}
-
-/** メニューの文字の下に敷く、地の色の小さな座布団（左下のアメーバと重なっても読める） */
-const HALO = "-mx-1.5 rounded-md bg-ground/85 px-1.5 py-0.5";
-/** 選んでいる行は地が chip なので、座布団も chip に */
-const HALO_ON = "-mx-1.5 rounded-md bg-chip/85 px-1.5 py-0.5";
-
-const inSection = (hash: string, m: (typeof MENU)[number]) =>
-  (m.href === "#/" ? hash === "#/" || hash === "" : hash === m.href || hash.startsWith(`${m.href}?`) || hash.startsWith(`${m.href}/`)) || (m.match ?? []).some((x) => hash.startsWith(x) && !(x === "#/watch" && hash.startsWith("#/watching")));
-
-/** 右へなぞってもメニューを開かないところ: 入力欄・エディタと、横に動かせるもの */
-export function swipeBlocked(target: EventTarget | null): boolean {
-  for (let el = target instanceof Element ? target : null; el && el !== document.body; el = el.parentElement) {
-    if (el.matches("input, textarea, select, pre, table, .cm-editor, [data-noswipe]")) return true;
-    if (el.scrollWidth > el.clientWidth + 1 && ["auto", "scroll"].includes(getComputedStyle(el).overflowX)) return true;
-  }
-  return false;
-}
-
-/** 左から出るメニュー（App に1つ）。画面の左端から右へなぞる・下の「メニュー」で開く。左へなぞる・外を押す・Esc で閉じる */
-export function Drawer() {
-  const open = useDrawerOpen();
-  const b = useBadges();
-  const hash = location.hash || "#/";
-  const panel = useRef<HTMLDivElement>(null);
-  const [opened, setOpened] = useState<string[]>(readOpened);
-  const fold = (href: string) =>
-    setOpened((f) => {
-      const next = f.includes(href) ? f.filter((x) => x !== href) : [...f, href];
-      try {
-        localStorage.setItem(OPEN_KEY, JSON.stringify(next));
-      } catch {
-        /* 覚えられないだけ */
-      }
-      return next;
-    });
-
-  // 左端（20px）から右へなぞったら開く。横に流れる一覧の邪魔をしないよう、端から始めたときだけ
-  useEffect(() => {
-    let start: { x: number; y: number } | null = null;
-    const down = (e: TouchEvent) => {
-      const t = e.touches[0];
-      start = !drawerOpen && e.touches.length === 1 && !swipeBlocked(e.target) ? { x: t.clientX, y: t.clientY } : null;
-    };
-    const move = (e: TouchEvent) => {
-      if (!start) return;
-      const t = e.touches[0];
-      const dx = t.clientX - start.x;
-      if (Math.abs(t.clientY - start.y) > 30 || dx < -10) start = null;
-      else if (dx > 70) {
-        start = null;
-        setDrawer(true);
-      }
-    };
-    addEventListener("touchstart", down, { passive: true });
-    addEventListener("touchmove", move, { passive: true });
-    const key = (e: KeyboardEvent) => e.key === "Escape" && setDrawer(false);
-    addEventListener("keydown", key);
-    const close = () => setDrawer(false);
-    addEventListener("hashchange", close);
-    return () => {
-      removeEventListener("touchstart", down);
-      removeEventListener("touchmove", move);
-      removeEventListener("keydown", key);
-      removeEventListener("hashchange", close);
-    };
-  }, []);
-
-  // 開いているときは、左へなぞると閉じる
-  const swipe = useRef<number | null>(null);
-  useEffect(() => {
-    if (open) panel.current?.querySelector<HTMLElement>("a")?.focus({ preventScroll: true });
-  }, [open]);
-
-  return (
-    <div className={`fixed inset-0 z-40 ${open ? "" : "pointer-events-none"}`} aria-hidden={!open}>
-      <div onClick={() => setDrawer(false)} className={`absolute inset-0 bg-black/30 transition-opacity duration-200 ${open ? "opacity-100" : "opacity-0"}`} />
-      <div
-        ref={panel}
-        role="dialog"
-        aria-modal="true"
-        aria-label="メニュー"
-        onTouchStart={(e) => (swipe.current = e.touches[0].clientX)}
-        onTouchMove={(e) => {
-          if (swipe.current !== null && swipe.current - e.touches[0].clientX > 48) {
-            swipe.current = null;
-            setDrawer(false);
-          }
-        }}
-        className={`absolute inset-y-0 left-0 flex w-[min(300px,82vw)] flex-col overflow-y-auto bg-ground pb-[max(env(safe-area-inset-bottom),16px)] pt-[max(env(safe-area-inset-top),20px)] transition-transform duration-200 ease-[cubic-bezier(.2,.8,.2,1)] ${open ? "translate-x-0 shadow-xl" : "-translate-x-full"}`}
-      >
-        <div className="flex items-center px-5 pb-3">
-          <span className="text-[17px] font-bold">Inkvault</span>
-          <button onClick={() => setDrawer(false)} aria-label="メニューを閉じる" tabIndex={open ? 0 : -1} className="ml-auto flex size-10 items-center justify-center text-ink-2"><Icon name="close" size={20} /></button>
-        </div>
-        <nav className="relative z-10 flex flex-col px-2">
-          {menuItems().map((m) => {
-            const on = inSection(hash, m);
-            const n = m.badge ? b[m.badge] : 0;
-            return (
-              <div key={m.href} className="flex flex-col">
-                <div className={`flex items-center rounded-xl ${on ? "bg-chip" : "hover:bg-chip/60"}`}>
-                  <a href={m.to ?? m.href} tabIndex={open ? 0 : -1} aria-current={on ? "page" : undefined} className={`flex min-h-11 flex-1 items-center gap-3 px-3 text-[14.5px] no-underline ${on ? "font-semibold text-ink" : "text-ink-2"}`}>
-                    <span className={`${on ? HALO_ON : HALO} flex items-center gap-3`}>
-                      <span className="relative flex"><Icon name={m.icon} size={20} /><Badge n={n} /></span>
-                      {m.label}
-                    </span>
-                  </a>
-                  {m.sub && (
-                    <button onClick={() => fold(m.href)} tabIndex={open ? 0 : -1} aria-expanded={opened.includes(m.href)} aria-label={`${m.label}の小項目を${opened.includes(m.href) ? "畳む" : "開く"}`} className="mr-1 flex size-9 items-center justify-center rounded-lg text-mute hover:text-ink">
-                      <svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} aria-hidden="true" className={`transition-transform duration-200 ${opened.includes(m.href) ? "" : "-rotate-90"}`}><path d="M6 9l6 6 6-6" /></svg>
-                    </button>
-                  )}
-                </div>
-                {m.sub && opened.includes(m.href) && (
-                  <div className="flex flex-col pb-1 pl-11">
-                    {m.sub.map((x) => (
-                      <a key={x.href} href={x.href} tabIndex={open ? 0 : -1} className={`flex min-h-9 items-center rounded-lg px-2 text-[13px] no-underline ${hash === x.href || (x.match && hash.startsWith(x.match)) || (x.href === "#/settings" && hash === "#/system") ? "font-semibold text-ink" : "text-mute hover:text-ink"}`}>
-                        <span className={HALO}>{x.label}</span>
-                        {x.badge && b[x.badge] > 0 && <span className="ml-auto rounded-pill bg-orange px-1.5 text-[11px] font-bold leading-[18px] text-paper">{b[x.badge]}</span>}
-                      </a>
-                    ))}
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </nav>
-        {/* 左下の角から、アイコンのアメーバが放射状に広がる（開いているときだけ動く）。文字の後ろには回らない高さに */}
-        <div className="pointer-events-none absolute bottom-0 left-0 h-[min(300px,40vh)] w-full" aria-hidden="true">
-          <AmoebaBurst active={open} />
-        </div>
-      </div>
-    </div>
-  );
-}
-
-export function Nav({ current }: { current: string }) {
-  const b = useBadges();
-  return (
-    <nav className="flex flex-none justify-around border-t border-line/60 bg-ground pb-[max(env(safe-area-inset-bottom),14px)] pt-3 text-[11px] text-mute lg:fixed lg:inset-y-0 lg:left-0 lg:z-10 lg:w-[88px] lg:flex-col lg:justify-start lg:gap-7 lg:border-r lg:border-t-0 lg:bg-ground lg:pt-[max(env(safe-area-inset-top),28px)]">
-      {TABS.map((t) => {
-        const n = badgeOf(b, t.href);
-        return (
-          <a
-            key={t.href}
-            href={t.href}
-            className={`flex min-w-16 flex-col items-center gap-1 ${current === t.href ? "text-ink" : ""}`}
-            aria-current={current === t.href ? "page" : undefined}
-            aria-label={n ? `${t.label}（${n}）` : undefined}
-          >
-            <span className="relative">
-              <Icon name={t.icon} />
-              <Badge n={n} />
-            </span>
-            {t.label}
-          </a>
-        );
-      })}
-      {/* スマホは右へなぞって開く。広い画面だけ押して開ける入り口を置く。設定の承認待ちはここに数字 */}
-      <button onClick={() => setDrawer(true)} className={`hidden min-w-16 flex-col items-center gap-1 lg:flex ${TABS.some((t) => t.href === current) ? "" : "text-ink"}`} aria-label="メニュー">
-        <span className="relative">
-          <Icon name="menu" />
-        </span>
-        Menu
-      </button>
-    </nav>
-  );
-}
-
 export function Page({ title, right, children, current }: { title: string; right?: ReactNode; children: ReactNode; current: string }) {
   return (
-    <div className={`h-dvh overflow-hidden ${RAIL}`}>
+    <div className="h-full overflow-hidden">
       <div className={`${COL} flex h-full flex-col`}>
-        <header className="flex items-center justify-between px-5 pb-1 pt-[max(env(safe-area-inset-top),18px)]">
+        <header className="flex items-center justify-between px-5 pb-1 pt-3">
           <h1 className="m-0 text-[22px] font-bold">{title}</h1>
           {right}
         </header>
         <main className="min-h-0 flex-1 overflow-y-auto overscroll-contain">{children}</main>
-        <Nav current={current} />
       </div>
     </div>
   );
