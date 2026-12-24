@@ -33,6 +33,18 @@ export function projectsRoutes({ app, hub, projects }: RouteContext) {
       return pjFail(c, e);
     }
   });
+  // 束ごとの名前の付け替え（仕事 → 会社 で、仕事/A社 → 会社/A社）
+  app.patch("/api/project-bundles", async (c) => {
+    try {
+      if (!projects) throw new ProjectError("プロジェクトは使えない", 404);
+      const b = await c.req.json<{ from?: string; to?: string }>().catch(() => ({}) as { from?: string; to?: string });
+      const list = projects.renameBundle(b.from ?? "", b.to ?? "");
+      hub.changed();
+      return c.json({ ok: true, projects: list });
+    } catch (e) {
+      return pjFail(c, e);
+    }
+  });
   app.delete("/api/projects/:id", (c) => {
     try {
       if (!projects) throw new ProjectError("プロジェクトは使えない", 404);

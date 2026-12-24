@@ -186,6 +186,31 @@ export class ProjectStore {
     this.db.query("DELETE FROM memo_projects WHERE id = ?").run(id);
   }
 
+  /**
+   * 束ごとの名前の付け替え。from と from/… の全部を to と to/… に変える（仕事 → 会社 なら、仕事/A社 → 会社/A社）。
+   * プロジェクトは同じ名前を持てないので、付け替え先にもう名前があれば 409（まとめるときは「まとめる」を使う）
+   */
+  renameBundle(from: string, to: string, now = Date.now()): Project[] {
+    const a = clean(from);
+    const b = clean(to).replace(new RegExp(`${TAG_SEP}+$`), "");
+    if (!a || !b) throw new ProjectError("名前が要る", 400);
+    if (a === b) return this.all();
+    if (b.startsWith(a + TAG_SEP)) throw new ProjectError("束を自分の中へは移せない", 400);
+    const rows = (this.db.query("SELECT * FROM memo_projects").all() as Row[]).filter((r) => r.name === a || r.name.startsWith(a + TAG_SEP));
+    if (!rows.length) throw new ProjectError("このプロジェクトは無い", 404);
+    const moved = rows.map((r) => ({ r, name: b + r.name.slice(a.length) }));
+    const ids = new Set(rows.map((r) => r.id));
+    for (const { name } of moved) {
+      if (name.length > 60) throw new ProjectError("名前が長すぎる（60 文字まで）", 400);
+      const hit = this.byName(name);
+      if (hit && !ids.has(hit.id)) throw new ProjectError(`「${name}」はもうある`, 409);
+    }
+    this.db.transaction(() => {
+      for (const { r, name } of moved) this.db.query("UPDATE memo_projects SET name = ?, updated_at = ? WHERE id = ?").run(name, Math.max(now, (r.updated_at ?? r.created_at) + 1), r.id);
+    })();
+    return this.all();
+  }
+
   /** 設定の画面用: すべてのプロジェクト（完了・空のものも） */
   all(): Project[] {
     return (this.db.query("SELECT * FROM memo_projects ORDER BY name").all() as Row[]).map((r) => this.toProject(r));

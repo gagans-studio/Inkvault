@@ -1,7 +1,7 @@
 // プロジェクト: 各プロジェクトのタスク（期日順の先頭）と最近のメモを、上に詰めたカードで見る画面。
 // 期限順の一覧はタスクの画面にある（#/todos?sort=due）。
 // プロジェクトを開くと、説明（Markdown）・状態・絵文字・名前と、そのプロジェクトのタスクとメモ。
-import { Glyph } from "./sheet";
+import { Glyph, useConfirm } from "./sheet";
 import { ing } from "./dots";
 import type { EditorView } from "@codemirror/view";
 import { Fragment, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
@@ -13,7 +13,7 @@ import { PageHead } from "./pagehead";
 import { MemoLink, openProjectMenu } from "./pjmenus";
 import { AddField } from "./AddField";
 import { createTask, patchTask } from "./task-db";
-import { useLongPress } from "./touch";
+import { toast, useLongPress } from "./touch";
 import { Icon, Nav, RAIL, ago } from "./ui";
 import { Skeleton } from "./loading";
 import { type TagNode, tagTree } from "./tag-tree";
@@ -528,6 +528,8 @@ export function PjSettings() {
       else n.add(path);
       return n;
     });
+  const { ask, node: confirmNode } = useConfirm();
+  const pp: ProjectTreeProps = { byName: new Map(data?.projects.map((p) => [p.name, p])), all: data?.projects ?? [], run, patchProject, ask, closed, toggle };
   const stats = new Map(data?.tags.map((t) => [t.name, t]));
   const names = new Set(data?.tags.map((t) => t.name));
 
@@ -560,17 +562,99 @@ export function PjSettings() {
             </div>
           )}
           <section aria-label="プロジェクト" className={`min-w-0 ${tab === "projects" ? "" : "hidden lg:block"}`}>
-            <SettingsHead title="プロジェクト" note="名前・絵文字・状態を変える／ほかにまとめる／空なら消す" count={data?.projects.length} />
+            <SettingsHead title="プロジェクト" note="名前・絵文字・状態を変える／ほかにまとめる／空なら消す。「/」で区切ると束になる（仕事/A社）" count={data?.projects.length} />
             <div className="pl-card flex flex-col divide-y divide-line overflow-hidden rounded-2xl border border-line bg-panel">
               {data?.projects.length === 0 && <div className="px-4 py-4 text-[13px] text-mute">まだありません</div>}
-              {data?.projects.map((p) => {
-                const empty = p.openTasks === 0 && p.memos === 0;
-                const others = data.projects.filter((x) => x.id !== p.id);
-                return (
-                  <div key={p.id} className="flex min-w-0 flex-col gap-2 px-3 py-3">
+              {data && tagTree(data.projects.map((p) => p.name)).map((n) => <ProjectBranch key={n.path} n={n} depth={0} {...pp} />)}
+            </div>
+          </section>
+          <section aria-label="タグ" className={`min-w-0 ${tab === "tags" ? "" : "hidden lg:block"}`}>
+            <SettingsHead title="タグ" note="メモとタスクで共通。「/」で区切ると束になる" count={data?.tags.length} />
+            <div className="pl-card flex flex-col divide-y divide-line overflow-hidden rounded-2xl border border-line bg-panel">
+              {data?.tags.length === 0 && <div className="px-4 py-4 text-[13px] text-mute">まだありません</div>}
+              {data && tagTree(data.tags.map((t) => t.name)).map((n) => <TagBranch key={n.path} n={n} depth={0} ask={ask} stats={stats} names={names} run={run} closed={closed} toggle={toggle} />)}
+            </div>
+            <p className="mt-2.5 flex items-start gap-1.5 px-1 text-[11.5px] leading-relaxed text-mute">
+              <span aria-hidden="true">💡</span>
+              <span>
+                名前を、すでにあるタグと同じにすると、まとめられます。「email/仕事」のように「/」で区切ると「email」の束に入ります。束の名前を変えると、中のタグもまとめて付け替わります。
+              </span>
+            </p>
+          </section>
+        </div>
+      </div>
+      {confirmNode}
+    </div>
+  );
+}
+
+interface ProjectTreeProps {
+  byName: Map<string, Project>;
+  all: Project[];
+  run: (label: string, f: () => Promise<Response>) => Promise<void>;
+  patchProject: (p: Project, body: Record<string, unknown>, label: string) => Promise<void>;
+  ask: (text: string, run: () => void, label?: string) => void;
+  closed: ReadonlySet<string>;
+  toggle: (path: string) => void;
+}
+
+const patchBundle = (from: string, to: string) => () =>
+  fetch("/api/project-bundles", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ from, to }) });
+
+/** プロジェクトの木の1つの節。子が無ければプロジェクトの行、子があれば束（開閉・名前を変えると中ごと付け替え） */
+function ProjectBranch({ n, depth, ...pp }: ProjectTreeProps & { n: TagNode; depth: number }) {
+  const own = pp.byName.get(n.path);
+  if (n.children.length === 0 && own) return <ProjectRow p={own} label={n.label} depth={depth} {...pp} />;
+  const open = !pp.closed.has(n.path);
+  const total = n.count + (n.isTag ? 1 : 0);
+  return (
+    <div className="flex min-w-0 flex-col divide-y divide-line">
+      <div className="flex min-w-0 items-center gap-2 py-2 pl-3 pr-1.5">
+        <Indent depth={depth} />
+        <button onClick={() => pp.toggle(n.path)} aria-expanded={open} aria-label={`束 ${n.path} を${open ? "閉じる" : "開く"}`} className="flex size-7 flex-none items-center justify-center rounded-lg bg-chip text-ink-2 hover:bg-line">
+          <FolderIcon size={15} />
+        </button>
+        <input
+          defaultValue={n.label}
+          onFocus={(e) => (e.target.value = n.path)}
+          onBlur={(e) => {
+            const to = e.target.value.trim().replace(/\/+$/, "");
+            e.target.value = n.label;
+            if (!to || to === n.path) return;
+            if (to.startsWith(n.path + "/")) return void toast("束を自分の中へは移せません", "error");
+            pp.ask(`「${n.path}」の束（プロジェクト ${total} 個）を「${to}」に付け替えます。\n同じ名前のプロジェクトがあるときは、付け替えられません（先に「まとめる」を使います）。`, () => void pp.run(`束を「${to}」に付け替えた`, patchBundle(n.path, to)), "付け替える");
+          }}
+          aria-label={`束 ${n.path} の名前`}
+          className="min-h-8 min-w-0 flex-1 rounded-lg bg-transparent px-1.5 text-[14px] font-semibold text-ink outline-none hover:bg-chip/60 focus:bg-chip"
+        />
+        <span className="flex-none rounded-md bg-chip px-1.5 py-px text-[11px] text-ink-2">{total} 個</span>
+        <button onClick={() => pp.toggle(n.path)} aria-hidden="true" tabIndex={-1} className="flex size-8 flex-none items-center justify-center rounded-lg text-mute hover:bg-chip">
+          <span className={`transition-transform ${open ? "rotate-90" : ""}`}>
+            <MiniIcon d="M9 6l6 6-6 6" />
+          </span>
+        </button>
+      </div>
+      {open && (
+        <div className="flex min-w-0 flex-col divide-y divide-line bg-chip/25">
+          {own && <ProjectRow p={own} label={n.label} depth={depth + 1} self {...pp} />}
+          {n.children.map((c) => <ProjectBranch key={c.path} n={c} depth={depth + 1} {...pp} />)}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** プロジェクトの1行（名前・絵文字・状態・まとめる・消す）。入力は今の階層での名前を見せ、触ると「/」込みの全体を直せる */
+function ProjectRow({ p, label, depth, all, run, patchProject, ask }: ProjectTreeProps & { p: Project; label: string; depth: number; self?: boolean }) {
+  const empty = p.openTasks === 0 && p.memos === 0;
+  const others = all.filter((x) => x.id !== p.id);
+  const data = { projects: all };
+  return (
+                  <div className="flex min-w-0 flex-col gap-2 py-3 pl-3 pr-3">
                     <div className="flex min-w-0 items-center gap-2.5">
+                      <Indent depth={depth} />
                       <input defaultValue={p.emoji ?? ""} onBlur={(e) => e.target.value !== (p.emoji ?? "") && void patchProject(p, { emoji: e.target.value || null }, "絵文字を変えた")} placeholder="📁" aria-label={`${p.name} の絵文字`} className="size-10 flex-none rounded-xl bg-chip text-center text-[19px] outline-none transition-shadow focus:ring-2 focus:ring-line-2" />
-                      <input defaultValue={p.name} onBlur={(e) => e.target.value.trim() && e.target.value !== p.name && void patchProject(p, { name: e.target.value }, `「${e.target.value}」に変えた`)} aria-label={`${p.name} の名前`} className="min-h-9 min-w-0 flex-1 rounded-lg bg-transparent px-2 text-[14.5px] font-bold tracking-tight text-ink outline-none hover:bg-chip/60 focus:bg-chip" />
+                      <input defaultValue={label} onFocus={(e) => (e.target.value = p.name)} onBlur={(e) => { const to = e.target.value.trim(); e.target.value = label; if (to && to !== p.name) void patchProject(p, { name: to }, `「${to}」に変えた`); }} title={p.name} aria-label={`${p.name} の名前`} className="min-h-9 min-w-0 flex-1 rounded-lg bg-transparent px-2 text-[14.5px] font-bold tracking-tight text-ink outline-none hover:bg-chip/60 focus:bg-chip" />
                       <span className="hidden flex-none gap-1 sm:flex">
                         <Stat>タスク {p.openTasks}<Done n={p.doneTasks} /></Stat>
                         <Stat>メモ {p.memos}</Stat>
@@ -580,7 +664,7 @@ export function PjSettings() {
                       </a>
                     </div>
                     {/* 状態・まとめる・消す・開くを1列に */}
-                    <div className="flex min-w-0 items-center gap-1 text-[12px] sm:pl-[50px]">
+                    <div className="flex min-w-0 items-center gap-1 text-[12px] sm:pl-[50px]" style={{ marginLeft: depth * 20 }}>
                       <div role="group" aria-label={`${p.name} の状態`} className="flex flex-none rounded-lg bg-chip p-0.5">
                         {(Object.keys(STATUS) as ProjectStatus[]).map((s) => (
                           <button key={s} aria-pressed={p.status === s} onClick={() => p.status !== s && void patchProject(p, { status: s }, `${p.name} を${STATUS[s].label}にした`)} className={`flex min-h-7 items-center gap-1.5 rounded-md px-2.5 transition-colors ${p.status === s ? "bg-panel font-semibold text-ink shadow-sm" : "text-mute hover:text-ink-2"}`}>
@@ -599,8 +683,8 @@ export function PjSettings() {
                             onChange={(e) => {
                               const into = Number(e.target.value);
                               const target = data.projects.find((x) => x.id === into);
-                              if (target && confirm(`「${p.name}」のメモ・タスクを「${target.name}」にまとめて、「${p.name}」を消します。よいですか？`))
-                                void run(`「${target.name}」にまとめた`, () => fetch(`/api/projects/${p.id}/merge`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ into }) }));
+                              if (target)
+                                ask(`「${p.name}」のメモ・タスクを「${target.name}」にまとめて、「${p.name}」を消します。\nメモ ${p.memos} 件・タスク ${p.openTasks + p.doneTasks} 件が「${target.name}」に移ります。元には戻せません。`, () => void run(`「${target.name}」にまとめた`, () => fetch(`/api/projects/${p.id}/merge`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ into }) })), "まとめる");
                             }}
                             aria-label={`${p.name} をまとめる先`}
                             className="absolute inset-0 cursor-pointer opacity-0"
@@ -613,7 +697,7 @@ export function PjSettings() {
                       <button
                         disabled={!empty}
                         title={empty ? undefined : "タスクとメモが無いときだけ消せます（先にまとめる）"}
-                        onClick={() => confirm(`「${p.name}」を消しますか？`) && void run(`「${p.name}」を消した`, () => fetch(`/api/projects/${p.id}`, { method: "DELETE" }))}
+                        onClick={() => ask(`「${p.name}」を消します。メモもタスクも入っていないプロジェクトなので、ほかには影響しません。`, () => void run(`「${p.name}」を消した`, () => fetch(`/api/projects/${p.id}`, { method: "DELETE" })), "消す")}
                         className="flex min-h-8 flex-none items-center gap-1 rounded-lg px-2 text-red-ink hover:bg-red-soft disabled:text-mute disabled:opacity-40 disabled:hover:bg-transparent"
                       >
                         <MiniIcon d={TRASH} />
@@ -621,26 +705,6 @@ export function PjSettings() {
                       </button>
                     </div>
                   </div>
-                );
-              })}
-            </div>
-          </section>
-          <section aria-label="タグ" className={`min-w-0 ${tab === "tags" ? "" : "hidden lg:block"}`}>
-            <SettingsHead title="タグ" note="メモとタスクで共通。「/」で区切ると束になる" count={data?.tags.length} />
-            <div className="pl-card flex flex-col divide-y divide-line overflow-hidden rounded-2xl border border-line bg-panel">
-              {data?.tags.length === 0 && <div className="px-4 py-4 text-[13px] text-mute">まだありません</div>}
-              {data && tagTree(data.tags.map((t) => t.name)).map((n) => <TagBranch key={n.path} n={n} depth={0} stats={stats} names={names} run={run} closed={closed} toggle={toggle} />)}
-            </div>
-            <p className="mt-2.5 flex items-start gap-1.5 px-1 text-[11.5px] leading-relaxed text-mute">
-              <span aria-hidden="true">💡</span>
-              <span>
-                名前を、すでにあるタグと同じにすると、まとめられます。「email/仕事」のように「/」で区切ると「email」の束に入ります。束の名前を変えると、中のタグもまとめて付け替わります。
-              </span>
-            </p>
-          </section>
-        </div>
-      </div>
-    </div>
   );
 }
 
@@ -649,6 +713,7 @@ const TAB_KEY = "gh-pj-settings-tab";
 
 type TagStat = { name: string; memos: number; tasks: number; doneTasks: number };
 interface TagTreeProps {
+  ask: (text: string, run: () => void, label?: string) => void;
   stats: Map<string, TagStat>;
   names: Set<string>;
   run: (label: string, f: () => Promise<Response>) => Promise<void>;
@@ -696,9 +761,8 @@ function TagBranch({ n, depth, ...p }: TagTreeProps & { n: TagNode; depth: numbe
             const to = e.target.value.trim().replace(/\/+$/, "");
             e.target.value = n.label;
             if (!to || to === n.path) return;
-            if (to.startsWith(n.path + "/")) return alert("束を自分の中へは移せません");
-            if (!confirm(`「${n.path}」の束（タグ ${total} 個）を「${to}」に付け替えますか？\n同じ名前のタグがあれば、まとめられます。`)) return;
-            void p.run(`束を「${to}」に付け替えた`, patchTag(n.path, to, true));
+            if (to.startsWith(n.path + "/")) return void toast("束を自分の中へは移せません", "error");
+            p.ask(`「${n.path}」の束（タグ ${total} 個）を「${to}」に付け替えます。\n同じ名前のタグがあれば、まとめられます。`, () => void p.run(`束を「${to}」に付け替えた`, patchTag(n.path, to, true)), "付け替える");
           }}
           aria-label={`束 ${n.path} の名前`}
           className="min-h-8 min-w-0 flex-1 rounded-lg bg-transparent px-1.5 text-[14px] font-semibold text-ink outline-none hover:bg-chip/60 focus:bg-chip"
@@ -724,7 +788,7 @@ function TagBranch({ n, depth, ...p }: TagTreeProps & { n: TagNode; depth: numbe
 }
 
 /** タグの1行。入力は今の階層での名前を見せ、触ると「/」込みの全体を直せる（束を移せる） */
-function TagLeaf({ path, label, depth, self, stats, names, run }: TagTreeProps & { path: string; label: string; depth: number; self?: boolean }) {
+function TagLeaf({ path, label, depth, self, stats, names, run, ask }: TagTreeProps & { path: string; label: string; depth: number; self?: boolean }) {
   const t = stats.get(path) ?? { name: path, memos: 0, tasks: 0, doneTasks: 0 };
   return (
     <div className="group flex min-w-0 items-center gap-2 py-2 pl-3 pr-1.5">
@@ -738,8 +802,9 @@ function TagLeaf({ path, label, depth, self, stats, names, run }: TagTreeProps &
           e.target.value = label;
           if (!to || to === path) return;
           const exists = names.has(to);
-          if (exists && !confirm(`「#${to}」はもうあります。「#${path}」をまとめますか？`)) return;
-          void run(exists ? `#${to} にまとめた` : `#${to} に変えた`, patchTag(path, to));
+          const go = () => void run(exists ? `#${to} にまとめた` : `#${to} に変えた`, patchTag(path, to));
+          if (exists) ask(`「#${to}」はもうあります。「#${path}」を「#${to}」にまとめます。\nメモ・タスクのタグが付け替わります。`, go, "まとめる");
+          else go();
         }}
         aria-label={`タグ ${path} の名前`}
         title={self ? `束の名前「${path}」そのもののタグ` : path}
@@ -748,7 +813,7 @@ function TagLeaf({ path, label, depth, self, stats, names, run }: TagTreeProps &
       {self && <span className="hidden flex-none text-[10.5px] text-mute min-[420px]:inline">束そのもの</span>}
       <a href={`#/memos?tag=${encodeURIComponent(path)}`} className="flex-none rounded-md bg-chip px-1.5 py-px text-[11px] tabular-nums text-ink-2 no-underline hover:bg-line">メモ {t.memos}</a>
       <a href={`#/todos?tag=${encodeURIComponent(path)}`} className="flex-none rounded-md bg-chip px-1.5 py-px text-[11px] tabular-nums text-ink-2 no-underline hover:bg-line">タスク {t.tasks}<Done n={t.doneTasks} /></a>
-      <button onClick={() => confirm(`「#${path}」をメモ・タスクから外しますか？`) && void run(`#${path} を外した`, () => fetch(`/api/tags?name=${encodeURIComponent(path)}`, { method: "DELETE" }))} aria-label={`タグ ${path} を外す`} title="外す" className="flex size-8 flex-none items-center justify-center rounded-lg text-mute hover:bg-red-soft hover:text-red-ink">
+      <button onClick={() => ask(`「#${path}」を、メモ・タスクのすべてから外します（メモ ${t.memos} 件・タスク ${t.tasks + t.doneTasks} 件）。元には戻せません。`, () => void run(`#${path} を外した`, () => fetch(`/api/tags?name=${encodeURIComponent(path)}`, { method: "DELETE" })), "外す")} aria-label={`タグ ${path} を外す`} title="外す" className="flex size-8 flex-none items-center justify-center rounded-lg text-mute hover:bg-red-soft hover:text-red-ink">
         <MiniIcon d={TRASH} />
       </button>
     </div>

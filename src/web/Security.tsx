@@ -8,6 +8,7 @@
 import { useEffect, useState } from "react";
 import { ing } from "./dots";
 import { ago } from "./ui";
+import { useConfirm, usePrompt } from "./sheet";
 import { t } from "./i18n";
 import { KeySettings, enrollMemoBiometric, memoErrorText, removeMemoBiometric } from "./SecretMemo";
 import { biometricUnlockSupport, isNativeCred, nativeAvailable, nativeOutdated, prfUsable } from "./memo-prf";
@@ -156,6 +157,8 @@ function Toggle({ label, note, checked, disabled, onChange }: { label: string; n
  * info が無い（rootd から読めない）ときは、メモの側だけ選べる。
  */
 function Biometrics({ info, method, mine }: { info: SecurityInfo | null; method: AuthMethod; mine: string[] }) {
+  const { ask, node: confirmNode } = useConfirm();
+  const { ask: askText, node: promptNode } = usePrompt();
   const chosen = useDeviceMethod();
   const bio = biometricLabel();
   const nativeOk = hasNativeBiometric();
@@ -227,7 +230,9 @@ function Biometrics({ info, method, mine }: { info: SecurityInfo | null; method:
     setWantMemo(false);
     if (!memoHere) return;
     const names = memoHereWraps.map((w) => `「${w.label || "パスキー"}」`).join("");
-    if (!confirm(`${names}の指紋・顔での開錠をやめます（メモはメモパスワードで開けます）。よいですか？`)) return;
+    ask(`${names}の指紋・顔での開錠をやめます（メモはメモパスワードで開けます）。`, () => void offMemo(), "やめる");
+  };
+  const offMemo = async () => {
     setBusy("memo-off");
     try {
       for (const w of memoHereWraps) await removeMemoBiometric(w.credId);
@@ -287,22 +292,21 @@ function Biometrics({ info, method, mine }: { info: SecurityInfo | null; method:
     setBusy(null);
   };
 
-  const removeRoot = async (id: string, label: string) => {
-    if (!confirm(`「${label}」の鍵を消しますか？`)) return;
+  const removeRoot = (id: string, label: string) =>
+    ask(`「${label}」の鍵を消します。`, () => (method === "password" ? askText("いまのパスワードを入れてください。", (pw) => void doRemoveRoot(id, pw), { label: "消す", secret: true }) : void doRemoveRoot(id, "")), "消す");
+  const doRemoveRoot = async (id: string, pw: string) => {
     setBusy(id);
     setMsgs([]);
     try {
-      const pw = method === "password" ? prompt("いまのパスワード") : "";
-      if (method === "password" && !pw) return;
-      await postSecurity("passkey-delete", { key_id: id, ...(await ownerProof(method, pw ?? "", "生体認証の鍵を消す")) });
+      await postSecurity("passkey-delete", { key_id: id, ...(await ownerProof(method, pw, "生体認証の鍵を消す")) });
     } catch (e) {
       setMsgs([{ ok: false, text: msgOf(e) }]);
     } finally {
       setBusy(null);
     }
   };
-  const removeMemo = async (w: PrfWrap) => {
-    if (!confirm(`「${w.label || "パスキー"}」の指紋・顔での開錠をやめます。よいですか？`)) return;
+  const removeMemo = (w: PrfWrap) => ask(`「${w.label || "パスキー"}」の指紋・顔での開錠をやめます。`, () => void doRemoveMemo(w), "やめる");
+  const doRemoveMemo = async (w: PrfWrap) => {
     setBusy(w.credId);
     setMsgs([]);
     try {
@@ -319,6 +323,8 @@ function Biometrics({ info, method, mine }: { info: SecurityInfo | null; method:
   const count = (pendingRoot ? 1 : 0) + (pendingMemo ? 1 : 0);
   return (
     <section className={card} aria-label={t("生体認証")}>
+      {confirmNode}
+      {promptNode}
       <p className="m-0 text-[11.5px] text-mute">この端末の{bio}を、どこで使うかを選ぶ。端末ごとの設定で、ほかの端末は変わらない</p>
       <Toggle label={t("root 承認に使う")} note={rootNote} checked={rootOn || pendingRoot} disabled={!!rootBlock || !!busy} onChange={onRoot} />
       {chosen === "passkey" && method === "password" && !onlyBio && rootHere && <p className="m-0 pl-7 text-[11.5px] text-mute">この端末では生体認証が使えないので、パスワードで確かめます</p>}

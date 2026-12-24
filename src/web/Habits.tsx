@@ -5,6 +5,7 @@ import type { Habit, HabitOverview } from "../shared/types";
 import { Skeleton } from "./loading";
 import { json } from "./memo-light";
 import { postOrQueue } from "./offline-queue";
+import { useConfirm } from "./sheet";
 import { Page } from "./ui";
 
 /** チェックを付ける・外す。結果の習慣が返る */
@@ -182,6 +183,7 @@ function EditRow({ h, dragging, offset, onHandle, onRename, onRemove, rowRef }: 
 }
 
 export function Habits() {
+  const { ask, node: confirmNode } = useConfirm();
   const [ov, setOv] = useState<HabitOverview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [name, setName] = useState("");
@@ -228,12 +230,12 @@ export function Habits() {
       setError(String(e instanceof Error ? e.message : e));
     }
   };
-  const remove = async (h: Habit) => {
-    if (!confirm(`「${h.name}」を消しますか？（これまでの記録は草に残ります）`)) return;
+  const doRemove = async (h: Habit) => {
     const r = await fetch(`/api/habits/${h.id}`, { method: "DELETE" });
     if (!r.ok) setError(`消せませんでした: HTTP ${r.status}`);
     await load();
   };
+  const remove = (h: Habit) => ask(`「${h.name}」を消します。これまでの記録は草に残ります。`, () => void doRemove(h), "消す");
   const rename = async (h: Habit, next: string) => {
     try {
       await json<Habit>(await fetch(`/api/habits/${h.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: next }) }));
@@ -351,6 +353,7 @@ export function Habits() {
           </div>
         )}
       </div>
+      {confirmNode}
     </Page>
   );
 }
