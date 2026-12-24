@@ -1,5 +1,4 @@
 // 状態の持ち主: Inbox のカードの組み立て、判断の実行、通知、画面への配信。
-import { syncAgentAvatars } from "./agent-avatars";
 import type { AgentProfiles } from "./agent-profiles";
 import { mcpAgents, writerNames } from "./mcp-agents";
 import type { Card, SnoozeKind, SearchHit, Snapshot } from "../shared/types";
@@ -43,24 +42,22 @@ export class Hub {
   }
 
   snapshot(): Snapshot {
-    syncAgentAvatars(this.cfg.profiles, this.cfg.hermesHome);
     return { cards: this.cards(), snoozed: this.cards("only"), agents: this.agents() };
   }
 
-  /** 手で書いた一覧（INKVAULT_PROFILES）＋ MCP でつないで書き込んでいるもの。顔は Hermes の同じ id のもの */
+  /** エージェントの一覧。MCP でつないで書き込んでいるもの（トークンの名前・タスクの作成者・メモの書き手）と、プロフィールを付けたもの。
+   * 表示名・役割・色・顔は、エージェント自身が MCP（profile_set）で付けたものを重ねる */
   agents() {
     const now = Date.now();
     if (!this.mcpCache || now - this.mcpCache.at > 5_000) this.mcpCache = { at: now, names: writerNames(this.store.db) };
-    const extra = mcpAgents(this.cfg.profiles, [...this.mcpCache.names, ...(this.profiles?.ids() ?? [])]);
-    syncAgentAvatars(extra, this.cfg.hermesHome);
-    const all = extra.length ? [...this.cfg.profiles, ...extra] : this.cfg.profiles;
-    return this.profiles ? this.profiles.overlay(all) : all;
+    const list = mcpAgents([], [...this.mcpCache.names, ...(this.profiles?.ids() ?? [])]);
+    return this.profiles ? this.profiles.overlay(list) : list;
   }
 
   /** Inbox のカード。snoozed="only" で「あとで」で伏せているものだけ */
   cards(snoozed: "hide" | "only" = "hide"): Card[] {
     const cards = deriveCards(
-      this.cfg.profiles,
+      this.agents(),
       { snoozedUntil: this.store.snoozedUntil(), decidedAt: this.store.decidedAt(), snoozed },
       this.tasks?.inbox() ?? [],
     );

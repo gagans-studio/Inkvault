@@ -1,14 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { Store } from "../src/server/store";
 import { TaskStore } from "../src/server/tasks";
 import { MemoStore } from "../src/server/memos";
 import { AgentTokenStore } from "../src/server/agent-tokens";
-import { Hub } from "../src/server/hub";
 import { mcpAgents, writerId, writerNames } from "../src/server/mcp-agents";
-import { syncAgentAvatars } from "../src/server/agent-avatars";
 import { type AgentProfile, CLAUDE_AGENT } from "../src/shared/types";
 
 const known: AgentProfile[] = [
@@ -44,22 +39,5 @@ describe("MCP でつないだエージェントを一覧に足す", () => {
 
   test("表がまだ無いデータベースでも壊れない", () => {
     expect(writerNames(new Store(":memory:").db)).toEqual([]);
-  });
-
-  test("顔は Hermes の同じ id のものを使う（無ければ頭文字のまま）。Hub のスナップショットに出る", () => {
-    const home = mkdtempSync(join(tmpdir(), "hh-"));
-    mkdirSync(join(home, "profiles", "yomosugara", "assets"), { recursive: true });
-    writeFileSync(join(home, "profiles", "yomosugara", "assets", "avatar.png"), "x");
-    const extra = mcpAgents(known, ["yomosugara", "reki"]);
-    syncAgentAvatars(extra, home);
-    expect(extra.find((p) => p.id === "yomosugara")?.avatar).toMatch(/^\/api\/agent-avatar\/yomosugara\?v=\d+$/);
-    expect(extra.find((p) => p.id === "reki")?.avatar).toBeUndefined();
-
-    const st = new Store(":memory:");
-    new AgentTokenStore(st.db).create("yomosugara");
-    const hub = new Hub({ profiles: known.map((p) => ({ ...p })), hermesHome: home } as never, st, null);
-    const ids = hub.snapshot().agents.map((p) => p.id);
-    expect(ids).toEqual(["default", "dev", "yomosugara"]);
-    expect(hub.snapshot().agents.at(-1)?.avatar).toContain("/api/agent-avatar/yomosugara");
   });
 });

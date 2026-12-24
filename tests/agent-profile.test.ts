@@ -5,10 +5,9 @@ import { join } from "node:path";
 import { AgentProfiles } from "../src/server/agent-profiles";
 import { Hub } from "../src/server/hub";
 import { MemoStore } from "../src/server/memos";
-import { MemoSpool } from "../src/server/memo-spool";
+import { AgentOps } from "../src/server/agent-ops";
 import { TOOLS } from "../src/server/routes/mcp";
 import { Store } from "../src/server/store";
-import type { AgentProfile } from "../src/shared/types";
 
 // 1x1 の PNG / JPEG / GIF（GIF は受け付けない）
 const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
@@ -75,26 +74,24 @@ describe("エージェントが自分のプロフィールを付ける（MCP の
     expect((profiles.run("get", {}, "reki") as { name?: string }).name).toBeUndefined();
   });
 
-  test("MemoSpool.run（MCP の入口）から呼べ、変わったら画面に知らせる", () => {
+  test("AgentOps.run（MCP の入口）から呼べ、変わったら画面に知らせる", () => {
     const { st, profiles, changed } = setup();
-    const spool = new MemoSpool(new MemoStore(st.db), "/nonexistent", new Map(), null, () => {}, null, profiles);
+    const spool = new AgentOps(new MemoStore(st.db), null, () => {}, null, profiles);
     spool.run("profile.set", { name: "レキ" }, "reki");
     expect(changed()).toBe(1);
     expect((spool.run("profile.get", {}, "reki") as { name: string }).name).toBe("レキ");
   });
 
-  test("一覧（Hub）: 書き込みの履歴が無くても、プロフィールを付けたエージェントは出る。名前・色・顔が重なる", () => {
+  test("一覧（Hub）: 書き込みの履歴が無くても、プロフィールを付けたエージェントは出る。名前・役割・色・顔が重なる", () => {
     const { st, profiles } = setup();
-    const known: AgentProfile[] = [{ id: "default", name: "Mica", initial: "M", color: "#8FB8FF" }];
-    const hub = new Hub({ profiles: known, hermesHome: "" } as never, st, null);
+    const hub = new Hub({} as never, st, null);
     hub.setProfiles(profiles);
     profiles.run("set", { name: "よもすがら", color: "#7BC47F", avatar: PNG }, "yomosugara");
     profiles.run("set", { role: "秘書" }, "default");
     const a = hub.snapshot().agents;
     expect(a.map((p) => p.id)).toEqual(["default", "yomosugara"]);
-    expect(a[0]).toMatchObject({ name: "Mica", role: "秘書" });
+    expect(a[0]).toMatchObject({ name: "default", role: "秘書" });
     expect(a[1]).toMatchObject({ name: "よもすがら", initial: "よ", color: "#7BC47F", role: "MCP" });
     expect(a[1].avatar).toMatch(/^\/api\/avatars\/agent-yomosugara-/);
-    expect(known[0].role).toBeUndefined(); // 設定の一覧は変えない
   });
 });

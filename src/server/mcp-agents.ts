@@ -1,6 +1,6 @@
 // MCP でつながっているエージェントも、エージェントの一覧に出す。
-// INKVAULT_PROFILES は手で書く一覧なので、あとから MCP でつないだもの（トークンの名前・OAuth の書き手）は載らない。
-// 実際に書き込みをしている名前（トークン・タスクの作成者・メモの書き手）から一覧を補い、顔は Hermes の同じ id のものを使う。
+// エージェントの一覧は、実際に書き込みをしている名前（取り消していないトークン・タスクの作成者・メモの書き手）から作る。
+// 表示名・役割・色・顔は、エージェント自身が MCP の profile_set で付ける（agent-profiles.ts）。
 import type { Database } from "bun:sqlite";
 import { type AgentProfile, CLAUDE_AGENT, findProfile } from "../shared/types";
 

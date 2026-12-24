@@ -21,13 +21,12 @@ const field = "min-h-9 min-w-0 rounded-lg border border-line-2 bg-transparent px
 const btn = "min-h-9 flex-none rounded-pill border border-line-2 px-3 text-[12px] text-ink-2 active:bg-chip";
 
 /** 渡す先ごとの設定の書き方（トークンと、いまこの画面を開いている場所の URL を入れた形） */
-export function snippets(origin: string, name: string, token: string) {
+export function snippets(origin: string, _name: string, token: string) {
   const url = `${origin}/mcp`;
   return [
     { label: "Claude Code", text: `claude mcp add --transport http inkvault ${url} --header "Authorization: Bearer ${token}"` },
     { label: "MCP の設定（JSON）", text: JSON.stringify({ mcpServers: { inkvault: { type: "http", url, headers: { Authorization: `Bearer ${token}` } } } }, null, 2) },
-    { label: "inkvault-task / inkvault-memo（別のマシン）", text: `export INKVAULT_URL=${origin}\nexport INKVAULT_TOKEN=${token}` },
-    { label: "curl", text: `curl -sS -X POST ${origin}/api/agent/task.upsert -H "Authorization: Bearer ${token}" -d '{"source":"${name}","key":"k1","title":"確認してよいか？"}'` },
+    { label: "curl（つながるかの確認）", text: `curl -sS ${url} -H "Authorization: Bearer ${token}" -H "Content-Type: application/json" -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'` },
   ];
 }
 

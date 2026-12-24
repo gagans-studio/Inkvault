@@ -1,6 +1,6 @@
 ---
 name: task-report
-description: "Use when タスク報告. Format Inkvault tasks (inkvault-task) digest."
+description: "Use when タスク報告. Format Inkvault tasks (MCP) digest."
 version: 0.2.0
 author: Hermes Agent
 license: MIT
@@ -12,7 +12,7 @@ metadata:
 
 # タスク報告
 
-Inkvault のタスク（`inkvault-task`）の状況を報告用に整える。cron の定時報告は読み取りのみ。
+Inkvault のタスク（MCP の `task_list`）の状況を報告用に整える。cron の定時報告は読み取りのみ。
 
 タスクはすべて Inkvault にある。
 
@@ -22,27 +22,30 @@ Inkvault のタスク（`inkvault-task`）の状況を報告用に整える。cr
 - オーナーが試しのタスク報告を頼む
 - 報告の見た目・項目・絵文字の直し
 
-Don't use for: タスクの登録（見回りの第3部・スキル `inbox-card` の `inkvault-task add`）。GitHub / メール / 他チャンネル向けの報告。
+Don't use for: タスクの登録（見回りの第3部・スキル `inbox-card` の `task_add`）。GitHub / メール / 他チャンネル向けの報告。
 
 ## Prerequisites
 
-- `inkvault-task`（`terminal` から。鍵は要らない。`--as default` で名乗る）
+- Inkvault の MCP（`task_list`）
 - 時刻は JST（`terminal` で `date`）
 - 前回スナップショット: `~/work/タスク報告_前回.md`
 
-## inkvault-task が使えないとき
+## MCP が使えないとき
 
-`inkvault-task` がエラー（「アプリから返事が来ない」など）のときは、そこで作業を止めて「Inkvault のタスクを読めませんでした: <エラーの1行>」とだけ報告する。アプリのデータベースやファイルを直接読む、
+Inkvault の MCP がエラー（「アプリから返事が来ない」など）のときは、そこで作業を止めて「Inkvault のタスクを読めませんでした: <エラーの1行>」とだけ報告する。アプリのデータベースやファイルを直接読む、
 cron では最初の行に `[CRON_FAILURE]` を書き、次の行に上の一文を書いて終える（前回スナップショットから報告を作り直さない。`~/work/タスク報告_前回.md` も更新しない）。
 
 ## Procedure
 
 1. `terminal` で JST の今日 `YYYY-MM-DD` を確認する。
-2. `terminal`（本文は **スクリプトにだけ** 作らせる。手で Markdown を組まない）:
-   `python3 <this-skill>/scripts/tasks_report_json.py --as default | python3 <this-skill>/scripts/format_task_report.py --today YYYY-MM-DD --mode todo|morning|evening`
-   - `tasks_report_json.py` は、開いているタスク（Inbox・やる・任せた・返事待ち）と直近24時間に済み・不要になったタスクを、`format_task_report.py` が読む形（`issues` 配列）にする。状態は Inbox・やる→Todo、任せた→In Progress、返事待ち→In Review、済み→Done、不要→Canceled
-3. stdout をそのまま投稿する。**タスク番号の の番号は本文に出さない**（スクリプトが保証）。
-4. スナップショットは `--snapshot --fetched-at 'YYYY-MM-DD HH:MM JST'` の stdout で `~/work/タスク報告_前回.md` を上書きする（同じく `tasks_report_json.py` の出力を入れる）。ここだけ番号を残す。
+2. MCP の `task_list` を2回呼び、結果の JSON を、そのまま1つのファイルにまとめる（`{"open": <1回目の結果の配列>, "closed": <2回目の結果の配列>}`。中身は手で書き換えない）。
+   - 1回目: `status: ["inbox","todo","doing"]`、`limit: 500`（開いているタスク）
+   - 2回目: `status: ["done"]`、`limit: 200`（済み・不要。直近24時間のものだけはスクリプトが選ぶ）
+3. `terminal`（本文は **スクリプトにだけ** 作らせる。手で Markdown を組まない）:
+   `python3 <this-skill>/scripts/tasks_report_json.py < まとめたファイル | python3 <this-skill>/scripts/format_task_report.py --today YYYY-MM-DD --mode todo|morning|evening`
+   - `tasks_report_json.py` は、そのファイルを `format_task_report.py` が読む形（`issues` 配列）にする。状態は Inbox・やる→Todo、任せた→In Progress、返事待ち→In Review、済み→Done、不要→Canceled
+4. stdout をそのまま投稿する。**タスク番号の の番号は本文に出さない**（スクリプトが保証）。
+5. スナップショットは `--snapshot --fetched-at 'YYYY-MM-DD HH:MM JST'` の stdout で `~/work/タスク報告_前回.md` を上書きする（同じく `tasks_report_json.py` の出力を入れる）。ここだけ番号を残す。
 
 `mode`: 試し・Todo 表示は `todo`。定時朝は `morning`、定時夜は `evening`。cron ではタスクを書き換えない。
 

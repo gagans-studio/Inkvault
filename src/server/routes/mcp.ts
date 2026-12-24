@@ -1,6 +1,6 @@
 // MCP サーバー（Streamable HTTP の、状態を持たない JSON 版）。POST /mcp。
 // Claude や Hermes など MCP に対応したエージェントから、メモとタスクを「ツール」として呼べる。
-// 本人確認と書き手の記録は /api/agent/ と同じ（Authorization: Bearer、X-Inkvault-As）。中身も ctx.agentRun を共用する。
+// 本人確認と書き手の記録は、Authorization: Bearer <トークン>（設定の画面で発行）。中身は ctx.agentRun。
 import type { Context } from "hono";
 import { authorOf } from "./agent";
 import { baseUrl } from "../oauth";
@@ -45,6 +45,8 @@ export const TOOLS: Tool[] = [
         eventAt: str("元の出来事の時刻（ISO 8601）"),
         url: str("元へのリンク"),
         parent: str("親タスクの番号（TASK-123）"),
+        kind: { type: "string", enum: ["reply", "confirm", "todo"], description: "reply＝返信、confirm＝確認（ops も同じ）、todo＝対応（既定）" },
+        agent: str("「任せる」を押されたときの渡し先のエージェントの id"),
       },
       ["source", "key", "title"],
     ),

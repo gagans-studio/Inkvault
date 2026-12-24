@@ -81,7 +81,7 @@ describe("ウィジェット（TASK-249）", () => {
     const hub = { snapshot: () => ({}), subscribe: () => () => {}, cards: () => cards };
     const app = createApp({ ...config, devNoAuth: true }, hub as never, store, "/nonexistent");
     const a = await (await app.request("/api/widget")).json();
-    expect(a).toMatchObject({ count: 2, top: { key: "task:k1", title: "PR をマージしていいか", label: "止まった", agent: "開発くん", path: "#/card/task%3Ak1" } });
+    expect(a).toMatchObject({ count: 2, top: { key: "task:k1", title: "PR をマージしていいか", label: "止まった", agent: "dev", path: "#/card/task%3Ak1" } });
     cards = [];
     expect(await (await app.request("/api/widget")).json()).toMatchObject({ count: 0, top: null });
   });

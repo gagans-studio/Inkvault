@@ -4,7 +4,7 @@ import type { Config } from "./config";
 import type { NotifyFeed } from "./notify-feed";
 import type { Store } from "./store";
 
-const AGENT_LABEL = (cfg: Config, id: string) => cfg.profiles.find((p) => p.id === id)?.name ?? id;
+const AGENT_LABEL = (cfg: Config, id: string) => cfg.nameOf(id);
 
 /** 通知のボタンに出す選択肢: 自由入力が要らず、その場で返すものだけ（あとで・自分でやる・不要はアプリで開いて選ぶ） */
 const quickOptions = (card: Card) => card.options.filter((o) => !o.needsText && o.tone !== "quiet" && o.id !== "later" && o.id !== "mine").slice(0, 2);

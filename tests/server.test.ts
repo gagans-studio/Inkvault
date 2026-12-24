@@ -30,7 +30,7 @@ function setup() {
 describe("model", () => {
   test("Inbox のタスクがカードになる。選択肢はエージェントが付けたもの＋あとで・完了・不要", () => {
     const { tasks, a, b } = setup();
-    const cards = deriveCards(cfg.profiles, NONE, tasks.inbox(), Date.now());
+    const cards = deriveCards([], NONE, tasks.inbox(), Date.now());
     expect(cards.map((c) => c.appTaskId).sort()).toEqual([a.id, b.id].sort());
     const ca = cards.find((c) => c.appTaskId === a.id)!;
     expect(ca.options.map((o) => o.id)).toEqual(["choice-1", "later", "ok", "dismiss"]);
@@ -42,7 +42,7 @@ describe("model", () => {
     const tasks = new TaskStore(new Store(":memory:").db);
     const mk = (k: string, hoursAgo: number) => tasks.upsert(mail({ key: k, title: k }), "hermes/default", NOW - hoursAgo * 3600_000).task;
     for (const [k, h] of [["new", 1], ["old8", 8], ["mid", 2], ["old5", 5]] as const) mk(k, h);
-    const cards = deriveCards(cfg.profiles, NONE, tasks.inbox(), NOW);
+    const cards = deriveCards([], NONE, tasks.inbox(), NOW);
     expect(cards.map((c) => c.title)).toEqual(["old8", "old5", "new", "mid"]);
     expect(staleHours(cards[0], NOW)).toBe(8);
     expect(staleHours(cards[2], NOW)).toBeNull();
@@ -56,12 +56,12 @@ describe("model", () => {
     const now = Date.now();
     const ka = `apptask:${a.id}`, kb = `apptask:${b.id}`;
     const base = { snoozedUntil: new Map([[ka, now + 60_000]]), decidedAt: new Map([[kb, Number.MAX_SAFE_INTEGER]]) };
-    expect(deriveCards(cfg.profiles, base, inbox, now)).toEqual([]);
+    expect(deriveCards([], base, inbox, now)).toEqual([]);
     const later = { ...base, decidedAt: new Map([[kb, 0]]) };
-    expect(deriveCards(cfg.profiles, later, inbox, now).map((c) => c.key)).toEqual([kb]);
-    expect(deriveCards(cfg.profiles, { ...base, snoozed: "only" }, inbox, now).map((c) => [c.key, c.snoozedUntil])).toEqual([[ka, now + 60_000]]);
+    expect(deriveCards([], later, inbox, now).map((c) => c.key)).toEqual([kb]);
+    expect(deriveCards([], { ...base, snoozed: "only" }, inbox, now).map((c) => [c.key, c.snoozedUntil])).toEqual([[ka, now + 60_000]]);
     // 期限が過ぎたら普通のカードに戻る
-    expect(deriveCards(cfg.profiles, { ...base, snoozed: "only" }, inbox, now + 120_000)).toEqual([]);
+    expect(deriveCards([], { ...base, snoozed: "only" }, inbox, now + 120_000)).toEqual([]);
   });
 });
 

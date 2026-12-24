@@ -3,7 +3,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { createApp } from "../src/server/app";
 import { config as base } from "../src/server/config";
 import { Hub } from "../src/server/hub";
-import { MemoSpool } from "../src/server/memo-spool";
+import { AgentOps } from "../src/server/agent-ops";
 import { MemoStore } from "../src/server/memos";
 import { AgentTokenStore } from "../src/server/agent-tokens";
 import { CODE_TTL_MS, isAllowedRedirect, OAuthStore, redirectMatches, tokenBase } from "../src/server/oauth";
@@ -14,12 +14,12 @@ const b64url = (b: Buffer) => b.toString("base64").replace(/\+/g, "-").replace(/
 const REDIRECT = "http://127.0.0.1:27891/callback";
 
 function setup(devNoAuth = true) {
-  const config = { ...base, devNoAuth, agentTokens: "", publicUrl: "https://vps.example.ts.net:8443" };
+  const config = { ...base, devNoAuth, publicUrl: "https://vps.example.ts.net:8443" };
   const store = new Store(":memory:");
   const memos = new MemoStore(store.db);
   const tasks = new TaskStore(store.db, "TASK");
-  const spool = new MemoSpool(memos, "/nonexistent", new Map(), tasks);
-  const app = createApp(config, new Hub(config, store, null), store, ".", { memos, tasks, agentRun: (op, a, w) => spool.run(op, a, w) });
+  const ops = new AgentOps(memos, tasks);
+  const app = createApp(config, new Hub(config, store, null), store, ".", { memos, tasks, agentRun: (op, a, w) => ops.run(op, a, w) });
   const json = (path: string, body: unknown) => app.request(path, { method: "POST", body: JSON.stringify(body), headers: { "Content-Type": "application/json" } });
   const form = (path: string, body: Record<string, string>) => app.request(path, { method: "POST", body: new URLSearchParams(body).toString(), headers: { "Content-Type": "application/x-www-form-urlencoded" } });
   const register = async (name = "Hermes Agent", uris: string[] = [REDIRECT]) => ((await (await json("/oauth/register", { client_name: name, redirect_uris: uris })).json()) as { client_id: string }).client_id;

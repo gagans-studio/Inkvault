@@ -1,126 +1,21 @@
-// AI（開発エージェント・ハブたち）からメモを読み書きする窓口。鍵を増やさないために、受け渡しはファイルで行い、
-// 「誰が書いたか」は依頼ファイルの持ち主（OS のユーザー）で決める。持ち主はカーネルが付けるので偽れない。
-//
-//   <dir>/in/<id>.json   依頼。エージェントが書く（in は 1733: 誰でも置けるが一覧は見られない。知らないユーザーの依頼は捨てる）
-//   <dir>/out/<id>.json  返事。アプリが書く（out は 0711: 一覧は見られず、名前＝依頼のランダムな id を知っている人だけ読める）。2分で消す
+// AI（MCP でつながったエージェント）がメモ・タスク・習慣・プロフィールを読み書きする操作。MCP の窓口（routes/mcp.ts）が呼ぶ。
+// 「誰が書いたか」は、MCP のトークンの名前（書き手）で決まる。
 //
 // できるのは 読む・探す・作る・書き換える・追記する まで。アーカイブ（消す）は画面から、オーナーだけ。
-import { chmodSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
 import type { AgentProfiles } from "./agent-profiles";
 import type { HabitStore } from "./habits";
 import { MemoError, type MemoStore } from "./memos";
 import { TASK_STATUSES, TaskError, type TaskStatus, type TaskStore } from "./tasks";
 
-const ID_RE = /^[0-9a-f-]{8,64}$/;
-const AS_RE = /^[a-z0-9_-]{1,32}$/;
-const MAX_REQUEST = 512 * 1024;
-const OUT_TTL_MS = 120_000;
-
-/** /etc/passwd の中身と「user=名前,…」から、uid → エージェント名 */
-export function agentUids(spec: string, passwd: string): Map<number, string> {
-  const uids = new Map<string, number>();
-  for (const line of passwd.split("\n")) {
-    const f = line.split(":");
-    if (f.length >= 3 && /^\d+$/.test(f[2])) uids.set(f[0], Number(f[2]));
-  }
-  const out = new Map<number, string>();
-  for (const pair of spec.split(",").map((s) => s.trim()).filter(Boolean)) {
-    const [user, name] = pair.split("=").map((s) => s.trim());
-    const uid = uids.get(user);
-    if (uid !== undefined && uid !== 0 && name && AS_RE.test(name)) out.set(uid, name);
-  }
-  return out;
-}
-
-type Req = { op?: unknown; args?: Record<string, unknown>; as?: unknown };
-
-export class MemoSpool {
-  private timer: ReturnType<typeof setInterval> | null = null;
-  readonly inDir: string;
-  readonly outDir: string;
-
+export class AgentOps {
   constructor(
     private memos: MemoStore,
-    dir: string,
-    private agents: Map<number, string>,
     private tasks: TaskStore | null = null,
     /** タスクが変わったら（カードを出し直す） */
     private onTasks: () => void = () => {},
     private habits: HabitStore | null = null,
     private profiles: AgentProfiles | null = null,
-  ) {
-    this.inDir = join(dir, "in");
-    this.outDir = join(dir, "out");
-  }
-
-  start(ms = 250) {
-    mkdirSync(this.inDir, { recursive: true });
-    mkdirSync(this.outDir, { recursive: true });
-    this.timer = setInterval(() => this.tick(), ms);
-  }
-
-  stop() {
-    if (this.timer) clearInterval(this.timer);
-  }
-
-  /** 来ている依頼を全部片付け、古い返事を消す */
-  tick(now = Date.now()) {
-    let names: string[] = [];
-    try {
-      names = readdirSync(this.inDir);
-    } catch {
-      return;
-    }
-    for (const name of names) {
-      if (!name.endsWith(".json")) continue; // 書きかけ（.tmp）は待つ
-      this.handle(name);
-    }
-    try {
-      for (const name of readdirSync(this.outDir)) {
-        const p = join(this.outDir, name);
-        if (now - lstatSync(p).mtimeMs > OUT_TTL_MS) unlinkSync(p);
-      }
-    } catch {
-      /* 次の回に */
-    }
-  }
-
-  private handle(name: string) {
-    const path = join(this.inDir, name);
-    const id = name.slice(0, -".json".length);
-    let st;
-    try {
-      st = lstatSync(path);
-    } catch {
-      return;
-    }
-    const drop = () => {
-      try {
-        unlinkSync(path);
-      } catch {
-        /* もう無い */
-      }
-    };
-    // シンボリックリンク・知らないユーザー・名前の形が違うものは、返事をせずに捨てる
-    const agent = this.agents.get(st.uid);
-    if (!st.isFile() || !agent || !ID_RE.test(id)) return drop();
-    let reply: unknown;
-    try {
-      if (st.size > MAX_REQUEST) throw new MemoError("依頼が大きすぎる", 400);
-      const req = JSON.parse(readFileSync(path, "utf8")) as Req;
-      // hermes は1つのユーザーで何人も動くので、名乗り（as）を添えてよい。記録は「hermes/default」のようになる
-      const as = typeof req.as === "string" && AS_RE.test(req.as) ? req.as : null;
-      reply = { ok: true, result: this.run(String(req.op ?? ""), req.args ?? {}, as ? `${agent}/${as}` : agent) };
-    } catch (e) {
-      reply = { ok: false, error: e instanceof Error ? e.message : String(e), status: e instanceof MemoError || e instanceof TaskError ? e.status : 500 };
-    }
-    drop();
-    const tmp = join(this.outDir, `${id}.tmp`);
-    writeFileSync(tmp, JSON.stringify(reply));
-    chmodSync(tmp, 0o644);
-    renameSync(tmp, join(this.outDir, `${id}.json`));
-  }
+  ) {}
 
   run(op: string, a: Record<string, unknown>, author: string): unknown {
     if (op.startsWith("task.")) return this.runTask(op.slice("task.".length), a, author);

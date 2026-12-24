@@ -1,34 +1,9 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { type AgentProfile, CLAUDE_AGENT, DEFAULT_TEAMS, type Team } from "../shared/types";
+import { DEFAULT_TEAMS, type Team } from "../shared/types";
 import { parseStaleRule } from "../shared/stale";
 
 const env = (k: string, d = "") => process.env[k] ?? d;
-
-// エージェントの名前・並び・顔は INKVAULT_PROFILES で決める（例: deploy/profiles.example.json）。無ければこの2つ
-const DEFAULT_PROFILES: AgentProfile[] = [
-  { id: "default", name: "アシスタント", initial: "ア", color: "#8FB8FF", role: "WINGMAN", osUser: "hermes" },
-  { id: CLAUDE_AGENT, name: "開発", initial: "開", color: "#E8A27C", role: "DEVELOPER", runtime: "claude-code", osUser: "cc" },
-];
-
-/** INKVAULT_PROFILES に別名・顔の画像が書かれていなければ、同じ id の既定のものを足す（別名で来ても同じ名前で出すため） */
-export function withDefaults(list: AgentProfile[]): AgentProfile[] {
-  return list.map((p) => {
-    const d = DEFAULT_PROFILES.find((x) => x.id === p.id);
-    return { ...p, aliases: p.aliases ?? d?.aliases, avatar: p.avatar ?? d?.avatar, team: p.team ?? d?.team, runtime: p.runtime ?? d?.runtime, osUser: p.osUser ?? d?.osUser, role: p.role ?? d?.role };
-  });
-}
-
-function profiles(): AgentProfile[] {
-  const raw = env("INKVAULT_PROFILES");
-  if (!raw) return DEFAULT_PROFILES;
-  try {
-    return withDefaults(JSON.parse(raw) as AgentProfile[]);
-  } catch {
-    console.warn("INKVAULT_PROFILES が JSON として読めないので既定値を使う");
-    return DEFAULT_PROFILES;
-  }
-}
 
 export const config = {
   /** アプリで呼ぶときの持ち主の名前 */
@@ -41,8 +16,6 @@ export const config = {
   port: Number(env("INKVAULT_PORT", "8790")),
   host: env("INKVAULT_HOST", "127.0.0.1"),
   dataDir: env("INKVAULT_DATA_DIR", join(homedir(), ".inkvault")),
-  /** Hermes の置き場。エージェントの顔（assets/avatar.*）をここから読む。空なら読まない */
-  hermesHome: env("INKVAULT_HERMES_HOME", join(homedir(), ".hermes")),
   /** 通してよいログイン（Tailscale のログイン名） */
   allowedLogins: env("INKVAULT_ALLOWED_LOGINS").split(",").map((s) => s.trim()).filter(Boolean),
   /**
@@ -61,17 +34,12 @@ export const config = {
   renotifyMax: Number(env("INKVAULT_RENOTIFY_MAX", "3")),
   /** 「あとで」で隠す時間（分） */
   snoozeMin: Number(env("INKVAULT_SNOOZE_MIN", "180")),
-  profiles: profiles(),
+  /** エージェントの表示名（id → 名前）。MCP でつながったものの名前を、index.ts が Hub から引くように差し替える */
+  nameOf: ((id: string) => id) as (id: string) => string,
   /** チーム。TeamStore が保存した内容に入れ替える */
   teams: [...DEFAULT_TEAMS] as Team[],
   /** タスクの番号の頭（TASK-123 の TASK） */
   taskRefPrefix: env("INKVAULT_TASK_PREFIX", "TASK"),
-  /** AI からメモを読み書きする受け渡しのフォルダ（空なら使わない）。例: /var/lib/inkvault-spool/memo */
-  memoSpool: env("INKVAULT_MEMO_SPOOL"),
-  /** 受け渡しを使ってよい OS のユーザーと、記録に残す名前（user=名前,…） */
-  memoAgents: env("INKVAULT_MEMO_AGENTS", "cc=dev,hermes=hermes"),
-  /** HTTP で書くエージェントの鍵。「名前=トークンの SHA-256（16進）,…」。トークン本体は置かない（例: printf %s "$TOKEN" | sha256sum） */
-  agentTokens: env("INKVAULT_AGENT_TOKENS"),
   /** タスクの滞留とみなす日数（最後に動いてから）。例: doing=1,todo=14,inbox=7（書かない状態は既定、0 で見ない） */
   staleRule: parseStaleRule(env("INKVAULT_STALE_DAYS")),
 };
