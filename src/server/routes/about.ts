@@ -76,7 +76,7 @@ export function aboutRoutes({ app, cfg, hub, store }: RouteContext) {
   // エージェントの顔（Hermes で設定したもの）。URL の v= が更新時刻なので、変わるたびに取り直される
   app.get("/api/agent-avatar/:id", async (c) => {
     const f = hermesAvatarFile(cfg.hermesHome, c.req.param("id"));
-    if (!f || !cfg.profiles.some((p) => p.id === c.req.param("id"))) return c.text("not found", 404);
+    if (!f || !hub.agents().some((p) => p.id === c.req.param("id"))) return c.text("not found", 404);
     return new Response(Bun.file(f.path), { headers: { "Content-Type": f.type, "X-Content-Type-Options": "nosniff", "Cache-Control": "public, max-age=31536000, immutable" } });
   });
 
