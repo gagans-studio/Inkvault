@@ -110,6 +110,13 @@ const icons: Record<string, ReactNode> = {
       <path d="M7.5 9.5l1.6 1.6 3-3M7.5 15.5l1.6 1.6 3-3M14.5 10h3M14.5 16h3" />
     </>
   ),
+  vault: (
+    <>
+      <path d="M12 3l7 3v5.5c0 4.2-2.9 7.6-7 9.5-4.1-1.9-7-5.3-7-9.5V6z" />
+      <rect x="9" y="10.5" width="6" height="5" rx="1" />
+      <path d="M10.5 10.5V9a1.5 1.5 0 013 0v1.5" />
+    </>
+  ),
   memo: (
     <>
       <path d="M6 3h9l4 4v14H6z" />
@@ -257,6 +264,7 @@ const MENU: { href: string; to?: string; label: string; icon: string; badge?: ke
   },
   { href: "#/todos", label: "タスク", icon: "todo", match: ["#/todo/", "#/calendar"], sub: [{ href: "#/todos", label: "一覧" }, { href: "#/calendar", label: "タスクカレンダー" }] },
   { href: "#/memos", label: "メモ", icon: "memo", match: ["#/memo/"] },
+  { href: "#/vault", label: "vault", icon: "vault" },
   { href: "#/habits", label: "習慣", icon: "habit" },
   { href: "#/stats", label: "統計", icon: "insights" },
   { href: "#/pj", label: "プロジェクト", icon: "pj" },

@@ -348,8 +348,10 @@ export interface Memo {
   pinnedAt?: number | null;
   /** ヘッダー画像のリンク。本文の上と一覧の背景に出す */
   headerImage?: string | null;
-  /** 秘密（E2EE）。true のとき body は暗号文（plasmod-e2e:v1:…）で、サーバーは中身を知らない */
+  /** vault の項目。true のとき body は暗号文（plasmod-e2e:v1:…）で、サーバーは中身を知らない */
   secret?: boolean;
+  /** vault だけ: 項目（item）かテンプレート（template）か */
+  kind?: "item" | "template";
 }
 
 export interface MemoSummary {
@@ -367,8 +369,10 @@ export interface MemoSummary {
   headerImage?: string | null;
   /** 最初に書いた人（app=オーナー） */
   author?: string;
-  /** 秘密のメモ（excerpt は空） */
+  /** vault の項目（excerpt は空） */
   secret?: boolean;
+  /** vault だけ: 項目（item）かテンプレート（template）か */
+  kind?: "item" | "template";
 }
 
 export interface MemoList {

@@ -5,21 +5,15 @@ import { memoRef } from "../shared/memo-ref";
 import type { MemoList, MemoSummary } from "../shared/types";
 import { PageHead } from "./pagehead";
 import { Icon, Nav, RAIL, ago } from "./ui";
-import { E2eeIcon, SecretBadges } from "./memo-badge";
 import { FolderIcon, json, ProjectGlyph, TagIcon, useProjectEmojis } from "./memo-light";
 import { type TagNode, tagTree } from "./tag-tree";
 import { AmoebaLoader, Skeleton } from "./loading";
-import { Glyph, useConfirm } from "./sheet";
+import { Glyph } from "./sheet";
 import { DEFAULT_SORT, filterCount, filterMemos, isMemoSort, type MemoFilter, type MemoSort, NO_FILTER, SORTS, sortMemos } from "./memo-order";
 import { MemoLink } from "./pjmenus";
-import { localMemoList, memoList, memoSync, SyncBadge, useMemoSyncStatus } from "./memo-db";
+import { localMemoList, memoList, SyncBadge, useMemoSyncStatus } from "./memo-db";
 import { CopyRef } from "./touch";
 import { Author } from "./author";
-import { BusyVeil } from "./dots";
-import { SetupSheet, Sheet, UnlockPanel, secretWarning } from "./SecretMemo";
-import * as vault from "./memo-vault";
-import { bulkEncrypt } from "./memo-bulk";
-import { toast } from "./touch";
 import { MAX_FACET_VALUES, type TagMode } from "../shared/memo-filter";
 
 /** #/memos?project=..&tag=..&archived=1 の絞り込み */
@@ -45,41 +39,17 @@ function bucket(ms: number, now = Date.now()): string {
   return `${d.getFullYear()}年${d.getMonth() + 1}月`;
 }
 
-/** まとめて E2EE 化できるメモ（まだ暗号化していない・アーカイブしていない） */
-const canPick = (m: MemoSummary) => !m.secret && !m.archived;
-
-/** メモの1行。子があれば右に数を出し、押すと下に開く。選ぶモードでは、押すと選ぶ（開かない） */
-function MemoNode({ m, kids, onChanged, depth = 0, currentId, pick }: { m: MemoSummary; kids: Map<number, MemoSummary[]>; onChanged: () => void; depth?: number; currentId: number | null; pick?: { picked: Set<number>; toggle: (id: number) => void } }) {
+/** メモの1行。子があれば右に数を出し、押すと下に開く */
+function MemoNode({ m, kids, onChanged, depth = 0, currentId }: { m: MemoSummary; kids: Map<number, MemoSummary[]>; onChanged: () => void; depth?: number; currentId: number | null }) {
   const [open, setOpen] = useState(false);
   const emojis = useProjectEmojis();
   const children = kids.get(m.id) ?? [];
   return (
     <>
       <div className="flex items-start" style={depth ? { paddingLeft: Math.min(depth, 4) * 16 } : undefined}>
-        {pick ? (
-          <button
-            type="button"
-            role="checkbox"
-            aria-checked={pick.picked.has(m.id)}
-            aria-disabled={!canPick(m)}
-            onClick={() => canPick(m) && pick.toggle(m.id)}
-            className={`mx-2 flex min-w-0 flex-1 items-start gap-3 rounded-lg px-3 py-2.5 text-left text-ink hover:bg-chip/70 ${pick.picked.has(m.id) ? "bg-chip" : ""} ${canPick(m) ? "" : "opacity-50"}`}
-          >
-            <span aria-hidden="true" className={`mt-0.5 flex size-[18px] flex-none items-center justify-center rounded-md border ${pick.picked.has(m.id) ? "border-ink bg-ink text-paper" : "border-line-2 bg-panel"}`}>
-              {pick.picked.has(m.id) && <Glyph name="check" size={13} />}
-            </span>
-            <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-              <span className="flex items-baseline gap-3">
-                <span className="min-w-0 flex-1 truncate text-[13.5px] font-semibold">{m.secret && <><SecretBadges size={13} /> </>}{m.title}</span>
-                <span className="flex-none text-[11px] tabular-nums text-mute">{m.secret ? "暗号化ずみ" : ago(m.updatedAt)}</span>
-              </span>
-              {m.excerpt && m.excerpt !== m.title && <span className="line-clamp-1 text-[12px] leading-relaxed text-mute">{m.excerpt}</span>}
-            </span>
-          </button>
-        ) : (
           <MemoLink m={m} onChanged={onChanged} current={m.id === currentId} className={`mx-2 flex min-w-0 flex-1 flex-col gap-0.5 rounded-lg px-3 py-2.5 text-ink no-underline hover:bg-chip/70 active:bg-chip ${m.id === currentId ? "bg-chip" : ""}`}>
             <span className="flex items-baseline gap-3">
-              <span className="min-w-0 flex-1 truncate text-[13.5px] font-semibold">{m.secret && <><SecretBadges size={13} /> </>}{m.title}</span>
+              <span className="min-w-0 flex-1 truncate text-[13.5px] font-semibold">{m.title}</span>
               {memoRef(m.id) && <CopyRef text={memoRef(m.id)!} className="flex-none font-mono text-[10.5px] text-mute" />}
               <span className="flex flex-none items-center gap-1.5 text-[11px] tabular-nums text-mute">{m.author && <Author a={m.author} size={16} />}{ago(m.updatedAt)}</span>
             </span>
@@ -93,14 +63,13 @@ function MemoNode({ m, kids, onChanged, depth = 0, currentId, pick }: { m: MemoS
               </span>
             )}
           </MemoLink>
-        )}
         {children.length > 0 && (
           <button onClick={() => setOpen(!open)} aria-expanded={open} aria-label={`子のメモ ${children.length} 件を${open ? "たたむ" : "開く"}`} className="mr-2 mt-1 flex min-h-10 min-w-10 flex-none items-center justify-center gap-0.5 rounded-lg text-[12px] font-semibold tabular-nums text-ink-2 hover:bg-chip">
             {children.length}<span aria-hidden="true">{open ? "▴" : "▾"}</span>
           </button>
         )}
       </div>
-      {open && children.map((c) => <MemoNode key={c.id} m={c} kids={kids} onChanged={onChanged} depth={depth + 1} currentId={currentId} pick={pick} />)}
+      {open && children.map((c) => <MemoNode key={c.id} m={c} kids={kids} onChanged={onChanged} depth={depth + 1} currentId={currentId} />)}
     </>
   );
 }
@@ -394,77 +363,11 @@ export function MemoListPage({ open }: { open?: number | "new" }) {
     return s ? `#/memo/new?${s}` : "#/memo/new";
   })();
 
-  // ── まとめて E2EE 化（選ぶモード） ──
-  const { ask, node: confirmNode } = useConfirm();
   const [facetTab, setFacetTab] = useState<"basic" | "project" | "tag" | "author">("basic");
-  const [selecting, setSelecting] = useState(false);
-  const [picked, setPicked] = useState<Set<number>>(new Set());
-  const [busy, setBusy] = useState<string | null>(null);
-  const [sheet, setSheet] = useState<null | "setup" | "unlock">(null);
-  const leaveSelect = () => {
-    setSelecting(false);
-    setPicked(new Set());
-  };
-  const startSelect = () => {
-    if (selecting) return leaveSelect();
-    setSelecting(true);
-    // 開いているメモは閉じる（暗号化の途中で、開いたエディタの保存とぶつからないように）。絞り込みはアドレスに移して残す
-    if (route !== undefined) location.hash = listHref(params);
-  };
-
-  const pickedIds = () => memosRef.current.filter((m) => canPick(m) && picked.has(m.id)).map((m) => m.id);
-  const BULK_WARN = (n: number) => `選んだ ${n} 件のメモの本文を暗号化します。\n・題・ヘッダー画像・タグ・プロジェクト・日時は暗号化されません\n・いまの本文は、サーバーの履歴・検索の索引からも消えます（元に戻せません）\n・メモパスワードと回復コードの両方を失うと、本文は戻せません\n・AI（エージェント）には本文を読ませません`;
-  const confirmBulk = () => {
-    const ids = pickedIds();
-    if (!ids.length) return;
-    ask(BULK_WARN(ids.length), () => void runBulk(ids), `${ids.length} 件を暗号化する`, "approve");
-  };
-  /** 鍵の用意（初回はメモパスワードと回復コード → 開錠）→ 確認 → 1件ずつ暗号化 */
-  const startBulk = async () => {
-    if (!pickedIds().length) return;
-    setBusy("保存を確かめています…");
-    let next: "setup" | "unlock" | "confirm" = "confirm";
-    try {
-      await memoSync.run();
-      if (memoSync.status.offline) return void toast("E2EE & Lock は、つながっているときにかけられる", "error");
-      setBusy("鍵を確かめています…");
-      const ks = await vault.loadKeyring();
-      next = !ks.keyring ? "setup" : !vault.isUnlocked() ? "unlock" : "confirm";
-    } catch (e) {
-      return void toast(e instanceof Error ? e.message : String(e), "error");
-    } finally {
-      setBusy(null);
-    }
-    if (next === "confirm") confirmBulk();
-    else setSheet(next);
-  };
-  const runBulk = async (ids: number[]) => {
-    setBusy(`暗号化しています… 0/${ids.length}`);
-    try {
-      const res = await bulkEncrypt(ids, (i, total) => setBusy(`暗号化しています… ${i}/${total}`));
-      setBump((x) => x + 1);
-      if (res.failed.length === 0) {
-        toast(`${res.done.length} 件を暗号化した`);
-        leaveSelect();
-      } else {
-        // できなかったものは選んだままにして、やり直せるようにする
-        setPicked(new Set(res.failed.map((f) => f.id)));
-        toast(`${res.done.length} 件を暗号化した。${res.failed.length} 件はできなかった（${res.failed[0].reason}）`, "error");
-      }
-    } catch (e) {
-      toast(e instanceof Error ? e.message : String(e), "error");
-    } finally {
-      setBusy(null);
-    }
-  };
 
   // 親が一覧にあるメモは親の下にたたむ。ただしピン留めしたメモは子でもたたまず、一覧の一番上に出す。探しているときは全部そのまま並べる
   const memos = filterMemos(list?.memos ?? [], filter);
-  const flat = !!q.trim() || selecting;
-  const memosRef = useRef(memos);
-  memosRef.current = memos;
-  const selectable = memos.filter(canPick);
-  const pickedNow = selectable.filter((m) => picked.has(m.id));
+  const flat = !!q.trim();
   const kids = new Map<number, MemoSummary[]>();
   const shown = new Set(memos.map((m) => m.id));
   for (const m of sortMemos(memos, sort)) if (!flat && !m.pinned && m.parentId && shown.has(m.parentId)) kids.set(m.parentId, [...(kids.get(m.parentId) ?? []), m]);
@@ -503,7 +406,7 @@ export function MemoListPage({ open }: { open?: number | "new" }) {
                 {() => {
                   // 項目が多いので、最初に分類（基本・プロジェクト・タグ・書き手）を選び、その分類の中身だけを出す
                   const tabs = [
-                    { id: "basic" as const, label: "基本", n: Number(filter.pinned) + Number(filter.secret) + Number(archived) },
+                    { id: "basic" as const, label: "基本", n: Number(filter.pinned) + Number(archived) },
                     ...(list && (list.projects.length > 0 || projects.length > 0) ? [{ id: "project" as const, label: "プロジェクト", n: projects.length }] : []),
                     ...(list && (list.tags.length > 0 || tags.length > 0) ? [{ id: "tag" as const, label: "タグ", n: tags.length }] : []),
                     ...(authors.length > 1 ? [{ id: "author" as const, label: "書き手", n: filter.author ? 1 : 0 }] : []),
@@ -526,11 +429,6 @@ export function MemoListPage({ open }: { open?: number | "new" }) {
                               <Glyph name="pin" size={16} />
                               <span className="flex-1">ピン留め</span>
                               {filter.pinned && <Glyph name="check" size={16} />}
-                            </button>
-                            <button role="menuitemcheckbox" aria-checked={filter.secret} onClick={() => setFilter({ ...filter, secret: !filter.secret })} className={ROW}>
-                              <E2eeIcon size={16} />
-                              <span className="flex-1">E2EE</span>
-                              {filter.secret && <Glyph name="check" size={16} />}
                             </button>
                             <button role="menuitemcheckbox" aria-checked={archived} onClick={toggleArchived} className={ROW}>
                               <Glyph name="archive" size={16} />
@@ -560,17 +458,6 @@ export function MemoListPage({ open }: { open?: number | "new" }) {
                   );
                 }}
               </PopButton>
-              {/* まとめて操作（E2EE 化）: 押すと選ぶモード */}
-              <button
-                type="button"
-                onClick={startSelect}
-                aria-pressed={selecting}
-                aria-label={selecting ? "選ぶのをやめる" : "メモを選ぶ"}
-                title={selecting ? "選ぶのをやめる" : "メモを選ぶ"}
-                className={`flex h-9 w-9 flex-none items-center justify-center rounded-lg ${selecting ? "bg-ink text-paper" : "bg-chip text-mute"}`}
-              >
-                <Glyph name="select" size={17} />
-              </button>
             </div>
             <div className="relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden pb-6">
               {error && <div className="mx-4 mt-2 rounded-lg bg-orange-soft px-3 py-2 text-xs text-orange-ink" role="alert">{error}</div>}
@@ -589,28 +476,13 @@ export function MemoListPage({ open }: { open?: number | "new" }) {
                     <ul className="m-0 list-none p-0">
                       {items.map((m) => (
                         <li key={m.id}>
-                          <MemoNode m={m} kids={kids} onChanged={() => setBump((x) => x + 1)} currentId={currentId} pick={selecting ? { picked, toggle: (id) => setPicked((cur) => { const n = new Set(cur); if (n.has(id)) n.delete(id); else n.add(id); return n; }) } : undefined} />
+                          <MemoNode m={m} kids={kids} onChanged={() => setBump((x) => x + 1)} currentId={currentId} />
                         </li>
                       ))}
                     </ul>
                   </section>
                 ))}
             </div>
-            {selecting && (
-              <div className="flex items-center gap-2 border-t border-line bg-panel px-3 py-2.5" role="toolbar" aria-label="選んだメモの操作">
-                <button type="button" onClick={leaveSelect} aria-label="選ぶのをやめる" title="選ぶのをやめる" className="flex size-9 flex-none items-center justify-center rounded-lg text-ink-2 hover:bg-chip">
-                  <Glyph name="close" size={17} />
-                </button>
-                <span className="min-w-0 flex-1 truncate text-[13px] tabular-nums" role="status" aria-live="polite">{pickedNow.length} 件を選択</span>
-                <button type="button" disabled={selectable.length === 0} onClick={() => setPicked(pickedNow.length === selectable.length ? new Set() : new Set(selectable.map((m) => m.id)))} className="flex-none text-[12px] text-ink-2 underline disabled:opacity-40">
-                  {selectable.length > 0 && pickedNow.length === selectable.length ? "選びなおす" : "すべて選ぶ"}
-                </button>
-                <button type="button" disabled={pickedNow.length === 0} onClick={() => void startBulk()} className="flex h-9 flex-none items-center gap-1.5 rounded-pill bg-approve px-4 text-[13px] font-semibold text-on-approve disabled:opacity-40">
-                  <E2eeIcon size={15} />
-                  E2EE化
-                </button>
-              </div>
-            )}
           </main>
 
           {/* 広い画面: 右にメモの中（開いていなければ案内）。狭い画面は、開いているときだけ全画面 */}
@@ -631,28 +503,6 @@ export function MemoListPage({ open }: { open?: number | "new" }) {
           <Nav current="#/memos" />
         </div>
       </div>
-      {busy && <BusyVeil label={busy} />}
-      {confirmNode}
-      {sheet === "setup" && (
-        <SetupSheet
-          onClose={() => setSheet(null)}
-          onDone={() => {
-            setSheet(null);
-            confirmBulk();
-          }}
-        />
-      )}
-      {sheet === "unlock" && (
-        <Sheet title="メモの鍵を開く" onClose={() => setSheet(null)}>
-          {secretWarning}
-          <UnlockPanel
-            onUnlocked={() => {
-              setSheet(null);
-              confirmBulk();
-            }}
-          />
-        </Sheet>
-      )}
     </div>
   );
 }

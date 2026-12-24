@@ -5,8 +5,8 @@ import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirro
 import { ensureSyntaxTree } from "@codemirror/language";
 import { EditorSelection, type EditorState, type Extension, Facet, type Range, StateEffect, StateField } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, keymap, placeholder, WidgetType } from "@codemirror/view";
-import { memoIdOf } from "../shared/memo-ref";
-import { lookupIssue } from "./badges";
+import { memoIdOf, vaultIdOf } from "../shared/memo-ref";
+import { lookupIssue, lookupVault } from "./badges";
 import { type Attribution, humanRanges, nextVersion } from "./memo-authorship";
 import { parseBlocks } from "./markdown";
 import { writeClipboard } from "./touch";
@@ -16,6 +16,9 @@ import { jsonBoxTheme, renderJsonBox } from "./json-box";
 const makeTaskFacet = Facet.define<((title: string) => Promise<string | null>) | null, ((title: string) => Promise<string | null>) | null>({
   combine: (v) => v.find((x) => !!x) ?? null,
 });
+
+/** vault の中のエディタだけ true。[[VAULT-3]] をチップにする（メモのエディタでは、vault への繋がりは解かず、ただの文字のまま） */
+const vaultLinksFacet = Facet.define<boolean, boolean>({ combine: (v) => v.some(Boolean) });
 
 const TASK_REF = /\[\[([A-Z][A-Z0-9]{1,9}-\d{1,6})\]\]/g;
 const STATE_CLS: Record<string, string> = { completed: "is-done", canceled: "is-done", started: "is-doing" };
@@ -36,7 +39,7 @@ class TaskRefWidget extends WidgetType {
     const a = document.createElement("a");
     a.className = "cm-lp-taskref";
     a.textContent = this.ref;
-    void lookupIssue(this.ref).then((i) => {
+    void (vaultIdOf(this.ref) !== null ? lookupVault(this.ref) : lookupIssue(this.ref)).then((i) => {
       if (!i) return a.classList.add("is-missing");
       a.href = i.url;
       a.title = `${i.title}（${i.state}）`;
@@ -621,8 +624,10 @@ function build(state: EditorState): DecorationSet {
     const isActive = active.has(n);
     let hasRef = false;
     for (const m of l.text.matchAll(TASK_REF)) {
+      // vault への繋がりは、vault の中のエディタだけで解く（メモの本文から vault の存在が見えないように）
+      if (vaultIdOf(m[1]) !== null && !state.facet(vaultLinksFacet)) continue;
       // メモへのつながりは、その行がタスクになっている印ではない。チェックの行でもメモの題は見せる
-      const isMemo = memoIdOf(m[1]) !== null;
+      const isMemo = memoIdOf(m[1]) !== null || vaultIdOf(m[1]) !== null;
       if (!isMemo) hasRef = true;
       const from = l.from + (m.index ?? 0);
       if (!isActive) deco.push(Decoration.replace({ widget: new TaskRefWidget(m[1], !isMemo && /^\s*[-*+]\s+\[[ xX]\]\s+/.test(l.text)) }).range(from, from + m[0].length));
@@ -772,9 +777,10 @@ function continueList(view: EditorView): boolean {
   return true;
 }
 
-export function memoExtensions(onChange: (text: string) => void, hint: string, makeTask: ((title: string) => Promise<string | null>) | null = null): Extension[] {
+export function memoExtensions(onChange: (text: string) => void, hint: string, makeTask: ((title: string) => Promise<string | null>) | null = null, vaultLinks = false): Extension[] {
   return [
     makeTaskFacet.of(makeTask),
+    vaultLinksFacet.of(vaultLinks),
     history(),
     keymap.of([{ key: "Enter", run: continueList }, indentWithTab, ...defaultKeymap, ...historyKeymap]),
     markdown({ base: markdownLanguage }),

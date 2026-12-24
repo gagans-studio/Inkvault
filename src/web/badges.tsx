@@ -61,6 +61,25 @@ export function lookupIssue(id: string): Promise<TaskBadge | null> {
   });
 }
 
+/** vault の項目（[[VAULT-3]]）を引く。題だけ（本文は暗号文）。vault のエディタの中だけで使う */
+const vaultCache = new Map<string, TaskBadge | null>();
+export async function lookupVault(ref: string): Promise<TaskBadge | null> {
+  if (vaultCache.has(ref)) return vaultCache.get(ref) ?? null;
+  const id = /^VAULT-(\d+)$/i.exec(ref)?.[1];
+  let badge: TaskBadge | null = null;
+  try {
+    const r = await fetch(`/api/vault/${id}`);
+    if (r.ok) {
+      const m = (await r.json()) as { id: number; title: string; kind?: string };
+      badge = { id: ref, title: m.title || "無題", url: `#/vault/${m.id}`, state: m.kind === "template" ? "テンプレート" : "vault", stateType: "" };
+    }
+  } catch {
+    /* 引けなければ「無い」扱い */
+  }
+  vaultCache.set(ref, badge);
+  return badge;
+}
+
 export function rememberIssue(issue: TaskBadge) {
   cache.set(issue.id, issue);
   for (const fn of listeners) fn();

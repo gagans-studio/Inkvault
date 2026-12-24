@@ -9,5 +9,13 @@ export function memoIdOf(ref: string): number | null {
   return m ? Number(m[1]) : null;
 }
 
+/** vault の項目の番号。表記は VAULT-3。本文に [[VAULT-3]] と書けるのは vault の中だけ（メモの本文からは繋がない: vault の存在を漏らさないため） */
+export const vaultRef = (id: number): string | null => (id > 0 ? `VAULT-${id}` : null);
+
+export function vaultIdOf(ref: string): number | null {
+  const m = /^VAULT-([1-9]\d{0,5})$/i.exec(ref.trim());
+  return m ? Number(m[1]) : null;
+}
+
 /** 本文の中でこのメモに触れている書き方（逆引きの検索語） */
 export const memoLinkText = (id: number) => `[[MEMO-${id}]]`;

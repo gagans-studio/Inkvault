@@ -19,6 +19,8 @@ import type { TaskStore } from "../tasks";
 export interface AppServices {
   shares?: ShareStore;
   memos?: MemoStore;
+  /** E2EE の金庫（本文は端末で暗号化）。エージェントには見えない */
+  vault?: MemoStore;
   tasks?: TaskStore;
   projects?: ProjectStore;
   habits?: HabitStore;
