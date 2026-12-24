@@ -103,6 +103,7 @@ describe("絞り込みメニューのタグ・プロジェクトの選択（メ�
   const tags = [
     { name: "旅", count: 5 },
     { name: "宿/予約", count: 1 },
+    { name: "宿/温泉", count: 2 },
   ];
   test("選んだタグは aria-checked、AND / OR の切り替えが出る。選び肢の件数が出る", () => {
     const html = renderToStaticMarkup(<TagPanel list={{ tags }} tags={["旅"]} mode="and" toggle={() => {}} setMode={() => {}} />);
@@ -113,6 +114,14 @@ describe("絞り込みメニューのタグ・プロジェクトの選択（メ�
     const or = renderToStaticMarkup(<TagPanel list={{ tags }} tags={["旅", "宿/予約"]} mode="or" toggle={() => {}} setMode={() => {}} />);
     expect(or).toContain("どれかを含む");
     expect(or).toMatch(/role="radio" aria-checked="true"[^>]*>どれか/);
+  });
+
+  test("タグは「/」の束にまとまり、束だけのものは件数なしで、閉じると中が消える", () => {
+    const html = renderToStaticMarkup(<TagPanel list={{ tags }} tags={["宿"]} mode="and" toggle={() => {}} setMode={() => {}} />);
+    expect(html).toMatch(/aria-checked="true"[^>]*title="宿"/);
+    expect(html).toContain("束 宿 を閉じる");
+    expect(html).toMatch(/title="宿\/温泉（2）"/);
+    expect(html.indexOf('title="宿"')).toBeLessThan(html.indexOf('title="宿/予約（1）"'));
   });
 
   test("タグがまだ無いときは、そう出す。一覧に無い（選択中の）タグも選択済みで残る", () => {

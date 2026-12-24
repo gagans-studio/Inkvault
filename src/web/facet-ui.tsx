@@ -60,16 +60,42 @@ export function ProjectPanel({ list, projects, toggle }: { list: { projects: { n
   );
 }
 
-/** 絞り込みメニューの中の「タグ」。「すべて含む（AND）」と「どれか（OR）」を切り替える */
+/** 絞り込みメニューの中の「タグ」。「/」で束ねた木。束を選ぶと、その下のタグも入る。「すべて含む（AND）」と「どれか（OR）」を切り替える */
 export function TagPanel({ list, tags, mode, toggle, setMode }: { list: { tags: { name: string; count: number }[] }; tags: string[]; mode: TagMode; toggle: (t: string) => void; setMode: (m: TagMode) => void }) {
-  const maxCount = Math.max(1, ...list.tags.map((t) => t.count));
-  const weight = (n: number) => Math.max(0, Math.min(1, maxCount <= 1 ? 0.5 : Math.log(n) / Math.log(maxCount)));
-  // タグ: 白地に細い線の静かなチップ。よく使うタグほど少し大きく・濃く（件数の対数で w は 0〜1）
-  const tagChip = (on: boolean, w = 0) =>
-    `inline-flex max-w-full items-center gap-1 rounded-lg border px-2 py-[3px] text-left leading-tight transition-colors ${
-      on ? "border-ink bg-ink font-semibold text-paper" : `border-line bg-panel hover:border-line-2 hover:text-ink ${w > 0.6 ? "font-medium text-ink" : "text-ink-2"}`
-    }`;
-  const names = [...list.tags.map((t) => t.name), ...tags.filter((t) => !list.tags.some((x) => x.name === t))];
+  const counts = new Map(list.tags.map((t) => [t.name, t.count]));
+  const names = [...list.tags.map((t) => t.name), ...tags.filter((t) => !counts.has(t))];
+  const [closed, setClosed] = useState<ReadonlySet<string>>(() => new Set());
+  const flip = (path: string) =>
+    setClosed((c) => {
+      const n = new Set(c);
+      if (n.has(path)) n.delete(path);
+      else n.add(path);
+      return n;
+    });
+  const walk = (n: TagNode, depth: number): ReactNode => {
+    const on = tags.includes(n.path);
+    const folder = n.children.length > 0;
+    const open = !closed.has(n.path);
+    const own = counts.get(n.path);
+    return (
+      <div key={n.path}>
+        <div className="flex items-center" style={{ paddingLeft: depth * 14 }}>
+          <button role="menuitemcheckbox" aria-checked={on} title={own === undefined ? n.path : `${n.path}（${own}）`} onClick={() => toggle(n.path)} className={`${ROW} min-w-0 flex-1`}>
+            {folder ? <FolderIcon size={14} /> : <TagIcon size={14} />}
+            <span className="min-w-0 flex-1 truncate">{n.label}</span>
+            {own !== undefined && <span className="flex-none text-[11px] tabular-nums text-mute">{own}</span>}
+            <span className="w-4 flex-none">{on && <Glyph name="check" size={16} />}</span>
+          </button>
+          {folder && (
+            <button type="button" onClick={() => flip(n.path)} aria-expanded={open} aria-label={`束 ${n.path} を${open ? "閉じる" : "開く"}`} className="mr-1 flex size-8 flex-none items-center justify-center rounded-lg text-mute hover:bg-chip">
+              <span className={`transition-transform ${open ? "rotate-90" : ""}`}><Chevron /></span>
+            </button>
+          )}
+        </div>
+        {folder && open && n.children.map((c) => walk(c, depth + 1))}
+      </div>
+    );
+  };
   return (
     <div role="group" aria-label="タグ" className="pb-2">
       <div className="flex items-center gap-1.5 px-4 pb-1 pt-1 text-[11px] text-mute">
@@ -83,21 +109,9 @@ export function TagPanel({ list, tags, mode, toggle, setMode }: { list: { tags: 
           ))}
         </span>
       </div>
+      <div className="px-4 pb-1 text-[11px] text-mute">束を選ぶと、中のタグも入る</div>
       {names.length === 0 && <div className="px-4 py-3 text-[12.5px] text-mute">タグはまだありません</div>}
-      <div className="flex flex-wrap items-center gap-1.5 px-4 pt-1">
-        {names.map((name) => {
-          const on = tags.includes(name);
-          const n = list.tags.find((t) => t.name === name)?.count;
-          const w = n === undefined ? 0 : weight(n);
-          return (
-            <button key={name} role="menuitemcheckbox" aria-checked={on} title={n === undefined ? name : `${name}（${n}）`} className={tagChip(on, w)} style={{ fontSize: 12 + Math.round(w * 3) / 2 }} onClick={() => toggle(name)}>
-              <span aria-hidden="true" className={`flex-none ${on ? "opacity-60" : "text-mute"}`}>#</span>
-              <span className="min-w-0 truncate">{name}</span>
-              {n !== undefined && <span className={`flex-none pl-0.5 text-[10px] font-normal tabular-nums ${on ? "opacity-60" : "text-mute"}`}>{n}</span>}
-            </button>
-          );
-        })}
-      </div>
+      {tagTree(names).map((n) => walk(n, 0))}
     </div>
   );
 }
