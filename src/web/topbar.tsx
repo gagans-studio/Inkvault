@@ -1,4 +1,4 @@
-// アプリの上のバー。左に今いる場所、右に検索・接続の状態・メニュー。
+// アプリの上のバー。左に今いる場所、右に検索・接続の状態。メニューのボタンは画面の右端・縦の中央に浮かせる（扇の中心と同じ位置）。
 // メニューのボタン: 押す → Inbox / 長押し（スマホ）・右クリック（PC）→ 扇形のメニュー。
 // Inbox は扇に入れない（ボタンを押す）。画面の右端・縦の中央を中心に、左向きの半円（180°）で、内側の輪（よく使う3つ: Tasks・Memos・Vault）と外側の輪（残りすべて）が、すき間なく並ぶ。
 // スマホは指を離した項目へ移る（指をそのまま半円までずらして離す）。どこも選ばず離したら、そのまま残して押して選ぶ。PC は項目を押す。
@@ -11,7 +11,7 @@ const R0 = 36; // 内側の輪の内側（中心のボタンの外）
 const R1 = 126; // 内側の輪と外側の輪の境目
 const R2 = 232; // 外側の輪の外側（画面が低い・狭いときは縮める。radii）
 const SPAN = 180; // 扇が開く角度（半円）
-const EDGE = 30; // 中心を画面の右端から離す距離（中心のボタンが半分はみ出さない）
+const EDGE = 30; // 中心を画面の右端から離す距離＝ボタン（right-2.5 の size-10）の中心
 const GAP = 3; // 扇どうしのすき間（px）
 
 type Item = (typeof MENU)[number];
@@ -195,7 +195,7 @@ export function TopBar({ online }: { online: boolean }) {
           aria-haspopup="menu"
           aria-expanded={!!radial}
           title="Inbox（長押し・右クリックでメニュー）"
-          className="relative flex size-10 select-none items-center justify-center rounded-full text-ink hover:bg-chip [-webkit-touch-callout:none] [touch-action:none] [-webkit-user-select:none]"
+          className="fixed right-2.5 top-1/2 z-30 flex size-10 -translate-y-1/2 select-none items-center justify-center rounded-full border border-line bg-panel/90 text-ink shadow-md hover:bg-chip [-webkit-touch-callout:none] [touch-action:none] [-webkit-user-select:none]"
           onPointerDown={(e) => {
             if (e.button !== 0) return;
             longed.current = false;
@@ -247,7 +247,7 @@ export function TopBar({ online }: { online: boolean }) {
           }}
         >
           <Icon name="menu" size={21} />
-          {b.home > 0 && <span className="absolute right-1.5 top-1.5 size-2 rounded-full bg-orange" aria-hidden="true" />}
+          {b.home > 0 && <span className="absolute right-1 top-1 size-2 rounded-full bg-orange" aria-hidden="true" />}
         </button>
       </div>
       {radial && <Radial center={radial} hot={hot} sticky={radial.sticky} onPick={go} onClose={() => (setRadial(null), noSelect(false))} />}
