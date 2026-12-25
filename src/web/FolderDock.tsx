@@ -1,5 +1,5 @@
 // 画面の下に貼り付いた、重なったカード（chat / meta / log）。箱に入ったファイルの束を、付箋（見出し）で開くイメージ。
-// 奥から chat → meta → log の順に、少しずつ縦にずらして重なる。見出しはタップで開閉、指で上下に動かすと好きな高さまで広がる。
+// 奥から chat → meta → log の順に、少しずつ縦にずらして重なる（横は全幅）。見出しの文字は枠線の上に置いて、線を切る。見出しはタップで開閉、指で上下に動かすと好きな高さまで広がる。
 // 3枚は別々に動かせる。ただし手前のカードは、奥のカードより高くならない（奥は必ず見出し1枚ぶん高い）。
 // 手前を高くすると奥が一緒に上がり、奥を低くすると手前が一緒に下がる（奥より高いカードができないように）。
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
@@ -126,13 +126,12 @@ export function FolderDock({ tabs, onOccupy }: { tabs: DockTab[]; onOccupy?: (px
       {tabs.map((t, i) => {
         const front = i + 1 < n ? hs[i + 1] : 0;
         const body = Math.max(0, hs[i] - HEAD - front);
-        const inset = (n - 1 - i) * 8;
         return (
           <section
             key={t.id}
             aria-label={t.label}
-            className={`pointer-events-auto absolute bottom-0 flex flex-col rounded-t-2xl border border-b-0 border-ink bg-ground shadow-[0_-3px_10px_rgb(0_0_0/0.08)] ${dragging ? "" : "transition-[height] duration-200 ease-out motion-reduce:transition-none"}`}
-            style={{ height: hs[i], left: inset, right: inset, zIndex: i + 1 }}
+            className={`pointer-events-auto absolute inset-x-0 bottom-0 flex flex-col rounded-t-2xl border border-b-0 border-ink bg-ground shadow-[0_-3px_10px_rgb(0_0_0/0.08)] ${dragging ? "" : "transition-[height] duration-200 ease-out motion-reduce:transition-none"}`}
+            style={{ height: hs[i], zIndex: i + 1 }}
           >
             {/* 見出し（付箋）。ここを押すと開閉、上下に動かすと高さが変わる */}
             <button
@@ -144,10 +143,11 @@ export function FolderDock({ tabs, onOccupy }: { tabs: DockTab[]; onOccupy?: (px
               onPointerUp={up}
               onPointerCancel={cancel}
               onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), tap(i))}
-              className="flex flex-none touch-none select-none items-center justify-center text-[13px] font-semibold text-ink"
+              className="flex flex-none touch-none select-none items-start justify-center text-[13px] font-semibold text-ink"
               style={{ height: HEAD }}
             >
-              {t.label}
+              {/* 文字は枠線の上に置き、線を切る（fieldset の見出しのように。背景色で線を隠す） */}
+              <span className="-translate-y-1/2 bg-ground px-2.5 leading-none">{t.label}</span>
             </button>
             <div id={`dock-${t.id}`} className="min-h-0 overflow-hidden" style={{ height: body, marginBottom: i === n - 1 ? "env(safe-area-inset-bottom)" : 0 }} inert={body < 8}>
               {seen.has(t.id) && <div className={`h-full ${t.fill ? "px-3 pb-3" : "overflow-y-auto overscroll-contain px-4 pb-4"}`}>{t.node}</div>}
