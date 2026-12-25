@@ -1,5 +1,6 @@
-// タスクの詳細の「話す」欄。タスクごとに、Hermes のエージェントと会話する。
+// タスクの chat カードの中身。タスクごとに、Hermes のエージェントと会話する（普通のチャットの形）。
 // 考え中（thinking）・道具の呼び出し（引数と結果）・承認・本文を、流れるまま見せる。
+// 相手は、上のボタンを押して選ぶ。
 import { useCallback, useEffect, useRef, useState } from "react";
 import { applyChatEvent, isRunning, markApproval, toolSummary, type ChatApproval, type ChatEvent, type ChatItem, type ChatTool } from "../shared/task-chat";
 import { Author } from "./author";
@@ -20,6 +21,7 @@ export function TaskChat({ taskId, preferred }: { taskId: number; preferred?: st
   const [agents, setAgents] = useState<Agent[] | null>(null);
   const [enabled, setEnabled] = useState(true);
   const [agent, setAgent] = useState<string | null>(null);
+  const [picking, setPicking] = useState(false);
 
   useEffect(() => {
     fetch("/api/task-chat/agents")
@@ -29,39 +31,55 @@ export function TaskChat({ taskId, preferred }: { taskId: number; preferred?: st
         setAgents(x.agents);
         const saved = localStorage.getItem(LAST_AGENT);
         const pick = [preferred?.toLowerCase(), saved].find((id) => id && x.agents.some((a) => a.id === id));
-        setAgent(pick ?? x.agents[0]?.id ?? null);
+        setAgent(pick ?? null);
+        // 担当も前回の相手も無ければ、選んでもらう
+        setPicking(!pick);
       })
       .catch(() => setAgents([]));
   }, [preferred]);
 
-  if (agents === null) return null;
+  if (agents === null) return <div className="py-6 text-center text-[12.5px] text-mute">読み込み中…</div>;
   if (!enabled || agents.length === 0)
-    return (
-      <section className="mt-6 border-t border-line pt-4" aria-label="話す">
-        <div className="pb-1 text-[12px] font-semibold text-mute">話す</div>
-        <div className="text-[12.5px] text-mute">エージェントと話すには、サーバーに Hermes の鍵を設定してください（mica は INKVAULT_HERMES_KEY、ほかは INKVAULT_HERMES_KEY_名前。値は各プロファイルの API_SERVER_KEY）。</div>
-      </section>
-    );
+    return <div className="py-2 text-[12.5px] leading-relaxed text-mute">エージェントと話すには、サーバーに Hermes の鍵を設定してください（mica は INKVAULT_HERMES_KEY、ほかは INKVAULT_HERMES_KEY_名前。値は各プロファイルの API_SERVER_KEY）。</div>;
+
+  const current = agents.find((a) => a.id === agent) ?? null;
   return (
-    <section className="mt-6 border-t border-line pt-4" aria-label="話す">
-      <div className="flex flex-wrap items-center gap-1.5 pb-2">
-        <span className="mr-1 text-[12px] font-semibold text-mute">話す</span>
-        {agents.map((a) => (
-          <button
-            key={a.id}
-            onClick={() => {
-              setAgent(a.id);
-              localStorage.setItem(LAST_AGENT, a.id);
-            }}
-            aria-pressed={agent === a.id}
-            className={`inline-flex min-h-8 items-center gap-1 rounded-full border px-2.5 text-[12.5px] ${agent === a.id ? "border-ink bg-chip text-ink" : "border-line-2 text-ink-2 hover:text-ink"}`}
-          >
-            <Author a={a.id} size={16} name />
-          </button>
-        ))}
+    <div className="flex h-[min(68vh,620px)] min-h-[340px] flex-col">
+      <div className="flex flex-none items-center pb-2">
+        <button
+          onClick={() => setPicking((p) => !p)}
+          aria-haspopup="listbox"
+          aria-expanded={picking}
+          className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-line-2 px-3 text-[13px] font-semibold text-ink hover:border-ink"
+        >
+          {current ? <Author a={current.id} size={18} name /> : <span>相手を選ぶ</span>}
+          <svg width={12} height={12} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={`flex-none text-mute transition-transform ${picking ? "rotate-180" : ""}`}>
+            <path d="M6 9l6 6 6-6" />
+          </svg>
+        </button>
       </div>
-      {agent && <Conversation key={`${taskId}:${agent}`} taskId={taskId} agent={agent} />}
-    </section>
+      {picking || !current ? (
+        <ul role="listbox" aria-label="話す相手" className="m-0 flex min-h-0 flex-1 list-none flex-col gap-1.5 overflow-y-auto p-0">
+          {agents.map((a) => (
+            <li key={a.id} role="option" aria-selected={a.id === agent}>
+              <button
+                onClick={() => {
+                  setAgent(a.id);
+                  setPicking(false);
+                  localStorage.setItem(LAST_AGENT, a.id);
+                }}
+                className={`flex min-h-11 w-full items-center gap-2.5 rounded-xl border px-3 text-left text-[13.5px] ${a.id === agent ? "border-ink font-semibold text-ink" : "border-line text-ink-2 hover:border-ink"}`}
+              >
+                <Author a={a.id} size={22} name />
+                {a.id === agent && <span className="ml-auto text-[12px] font-normal text-mute">選択中</span>}
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <Conversation key={`${taskId}:${current.id}`} taskId={taskId} agent={current.id} />
+      )}
+    </div>
   );
 }
 
@@ -72,15 +90,11 @@ function Conversation({ taskId, agent }: { taskId: number; agent: string }) {
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
-  const endRef = useRef<HTMLDivElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
   const url = `/api/task-chat/${taskId}/${agent}`;
 
-  const load = useCallback(async () => {
-    const r = await json<{ items: ChatItem[]; running: boolean; after: number }>(await fetch(url));
-    return r;
-  }, [url]);
+  const load = useCallback(async () => json<{ items: ChatItem[]; running: boolean; after: number }>(await fetch(url)), [url]);
 
   // 履歴を読んでから、続きの出来事を受ける（途中のものは、その実行の頭から）
   useEffect(() => {
@@ -118,10 +132,11 @@ function Conversation({ taskId, agent }: { taskId: number; agent: string }) {
     };
   }, [load, url]);
 
-  // 下を見ているときだけ、流れに合わせて追いかける
+  // 下を見ているときだけ、流れに合わせて追いかける（ページ全体は動かさない）
   useEffect(() => {
-    if (stick.current) endRef.current?.scrollIntoView({ block: "end" });
-  }, [items]);
+    const el = boxRef.current;
+    if (el && stick.current) el.scrollTop = el.scrollHeight;
+  }, [items, running]);
 
   const send = async (override?: string) => {
     const t = (override ?? text).trim();
@@ -154,19 +169,29 @@ function Conversation({ taskId, agent }: { taskId: number; agent: string }) {
   };
 
   const busy = running || isRunning(items);
+  const last = items[items.length - 1];
+  // 返事を待っていて、まだ本文が流れていないとき、入力中の点を出す
+  const typing = busy && !(last?.kind === "assistant" && last.streaming);
+  const canSend = !!text.trim() && !sending && !busy;
   return (
-    <div>
+    <>
       <div
         ref={boxRef}
         onScroll={(e) => {
           const el = e.currentTarget;
           stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
         }}
-        className="flex max-h-[62vh] min-h-24 flex-col gap-2.5 overflow-y-auto rounded-lg border border-line bg-panel p-2.5"
+        className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto overscroll-contain rounded-xl bg-chip/40 p-3"
         aria-live="polite"
       >
-        {!loaded && <div className="text-[12.5px] text-mute">読み込み中…</div>}
-        {loaded && items.length === 0 && <div className="text-[12.5px] text-mute">まだ会話はありません。このタスクのことを、{<Author a={agent} size={14} name />}に話しかけてみましょう。</div>}
+        {!loaded && <div className="m-auto text-[12.5px] text-mute">読み込み中…</div>}
+        {loaded && items.length === 0 && (
+          <div className="m-auto text-center text-[12.5px] leading-relaxed text-mute">
+            まだ会話はありません。
+            <br />
+            このタスクのことを話しかけてみましょう。
+          </div>
+        )}
         {items.map((it, i) => {
           const el = <Item key={i} it={it} agent={agent} onApprove={approve} />;
           if (it.kind !== "assistant") return el;
@@ -178,11 +203,23 @@ function Conversation({ taskId, agent }: { taskId: number; agent: string }) {
             </ChoiceContext.Provider>
           );
         })}
-        {busy && <div className="flex items-center gap-1.5 text-[11.5px] text-mute"><span className="inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-ink-2" />動いています</div>}
-        <div ref={endRef} />
+        {typing && (
+          <div className="flex items-end gap-2" aria-label="返事を待っています">
+            <Author a={agent} size={24} />
+            <div className="flex gap-1 rounded-2xl rounded-bl-md bg-paper px-3.5 py-3 shadow-sm">
+              {[0, 1, 2].map((n) => (
+                <span key={n} className="size-1.5 animate-pulse rounded-full bg-mute" style={{ animationDelay: `${n * 160}ms` }} />
+              ))}
+            </div>
+          </div>
+        )}
       </div>
-      {error && <div role="alert" className="mt-2 rounded-lg bg-chip px-3 py-2 text-[12.5px] text-ink-2">{error}</div>}
-      <div className="mt-2 flex items-end gap-2 rounded-lg border border-line-2 bg-panel px-3 py-1.5">
+      {error && (
+        <div role="alert" className="mt-2 flex-none rounded-lg bg-chip px-3 py-2 text-[12.5px] text-ink-2">
+          {error}
+        </div>
+      )}
+      <div className="mt-2 flex flex-none items-end gap-2">
         <textarea
           value={text}
           onChange={(e) => setText(e.target.value)}
@@ -192,18 +229,26 @@ function Conversation({ taskId, agent }: { taskId: number; agent: string }) {
               void send();
             }
           }}
-          rows={Math.min(6, Math.max(1, text.split("\n").length))}
-          placeholder={busy ? "返事の途中です（止めるか、終わるのを待ちます）" : "話しかける（Enter で送る・Shift+Enter で改行）"}
+          rows={Math.min(5, Math.max(1, text.split("\n").length))}
+          placeholder={busy ? "返事の途中です" : "メッセージ"}
           aria-label="話しかける"
-          className="min-h-9 min-w-0 flex-1 resize-none bg-transparent py-1.5 text-[13.5px] text-ink outline-none placeholder:text-mute"
+          className="min-h-10 min-w-0 flex-1 resize-none rounded-[20px] border border-line-2 bg-paper px-4 py-2 text-[14px] leading-snug text-ink outline-none placeholder:text-mute focus:border-ink"
         />
         {busy ? (
-          <button onClick={stop} className="min-h-9 flex-none rounded-md px-2.5 text-[12.5px] font-semibold text-ink-2 hover:text-ink">止める</button>
+          <button onClick={stop} aria-label="止める" title="止める" className="flex size-10 flex-none items-center justify-center rounded-full border border-ink text-ink">
+            <svg width={14} height={14} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <rect x="5" y="5" width="14" height="14" rx="2" />
+            </svg>
+          </button>
         ) : (
-          <button onClick={() => void send()} disabled={!text.trim() || sending} className="min-h-9 flex-none rounded-md px-2.5 text-[12.5px] font-semibold text-ink disabled:text-mute">送る</button>
+          <button onClick={() => void send()} disabled={!canSend} aria-label="送る" title="送る" className="flex size-10 flex-none items-center justify-center rounded-full bg-ink text-paper disabled:bg-line-2">
+            <svg width={18} height={18} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M12 19V5M5 12l7-7 7 7" />
+            </svg>
+          </button>
         )}
       </div>
-    </div>
+    </>
   );
 }
 
@@ -212,14 +257,14 @@ function Item({ it, agent, onApprove }: { it: ChatItem; agent: string; onApprove
     case "user":
       return (
         <div className="flex justify-end">
-          <div className="max-w-[88%] whitespace-pre-wrap rounded-2xl rounded-br-md bg-chip px-3 py-2 text-[13.5px] text-ink">{it.text}</div>
+          <div className="max-w-[82%] whitespace-pre-wrap break-words rounded-2xl rounded-br-md bg-ink px-3.5 py-2 text-[14px] leading-snug text-paper">{it.text}</div>
         </div>
       );
     case "assistant":
       return (
-        <div className="flex gap-2">
-          <Author a={agent} size={20} />
-          <div className="min-w-0 flex-1 break-words text-[13.5px] leading-relaxed text-ink">
+        <div className="flex items-end gap-2">
+          <span className="flex-none pb-0.5"><Author a={agent} size={24} /></span>
+          <div className="min-w-0 max-w-[88%] break-words rounded-2xl rounded-bl-md bg-paper px-3.5 py-2 text-[14px] leading-relaxed text-ink shadow-sm">
             <RichText text={it.text} />
             {it.streaming && <span className="ml-0.5 inline-block h-3.5 w-1 animate-pulse bg-ink-2 align-middle" />}
           </div>
@@ -227,7 +272,7 @@ function Item({ it, agent, onApprove }: { it: ChatItem; agent: string; onApprove
       );
     case "thinking":
       return (
-        <details open={it.streaming} className="ml-7 rounded-lg border border-dashed border-line-2 px-2.5 py-1.5 text-[12px] text-mute">
+        <details open={it.streaming} className="ml-8 rounded-lg border border-dashed border-line-2 px-2.5 py-1.5 text-[12px] text-mute">
           <summary className="cursor-pointer select-none">{it.streaming ? "考えています…" : "考えたこと"}</summary>
           <div className="mt-1 whitespace-pre-wrap break-words text-ink-2">{it.text}</div>
         </details>
@@ -236,10 +281,10 @@ function Item({ it, agent, onApprove }: { it: ChatItem; agent: string; onApprove
       return <ToolCard t={it} />;
     case "approval":
       return (
-        <div role="group" aria-label="許可のお願い" className="ml-7 rounded-lg border border-line-2 bg-chip px-3 py-2 text-[12.5px]">
+        <div role="group" aria-label="許可のお願い" className="ml-8 rounded-lg border border-line-2 bg-paper px-3 py-2 text-[12.5px]">
           <div className="font-semibold text-ink">許可のお願い</div>
           {it.description && <div className="mt-0.5 text-ink-2">{it.description}</div>}
-          {it.command && <pre className="my-1.5 max-h-40 overflow-auto whitespace-pre-wrap break-all rounded bg-panel p-2 font-mono text-[11.5px] text-ink-2">{it.command}</pre>}
+          {it.command && <pre className="my-1.5 max-h-40 overflow-auto whitespace-pre-wrap break-all rounded bg-chip p-2 font-mono text-[11.5px] text-ink-2">{it.command}</pre>}
           {it.answered ? (
             <div className="text-mute">答え: {CHOICE_LABEL[it.answered] ?? it.answered}</div>
           ) : (
@@ -256,7 +301,7 @@ function Item({ it, agent, onApprove }: { it: ChatItem; agent: string; onApprove
     case "note":
       return <div className="text-center text-[11.5px] text-mute">{it.text}</div>;
     case "error":
-      return <div role="alert" className="ml-7 rounded-lg bg-chip px-3 py-2 text-[12.5px] text-ink-2">{it.text}</div>;
+      return <div role="alert" className="ml-8 rounded-lg bg-paper px-3 py-2 text-[12.5px] text-ink-2">{it.text}</div>;
   }
 }
 
@@ -264,7 +309,7 @@ function ToolCard({ t }: { t: ChatTool }) {
   const hasArgs = t.args && typeof t.args === "object" ? Object.keys(t.args as object).length > 0 : !!t.args;
   const dot = t.status === "running" ? "animate-pulse bg-ink-2" : t.status === "error" ? "bg-red-500" : "bg-green-600";
   return (
-    <details className="ml-7 rounded-lg border border-line-2 px-2.5 py-1.5 text-[12px]">
+    <details className="ml-8 rounded-lg border border-line-2 bg-paper px-2.5 py-1.5 text-[12px]">
       <summary className="flex cursor-pointer select-none items-center gap-1.5">
         <span className={`inline-block h-2 w-2 flex-none rounded-full ${dot}`} aria-label={t.status === "running" ? "実行中" : t.status === "error" ? "失敗" : "完了"} />
         <span className="flex-none font-mono font-semibold text-ink">{t.name}</span>
