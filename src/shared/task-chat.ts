@@ -215,6 +215,14 @@ export function markApproval(items: ChatItem[], requestId: string, choice: strin
   return items.map((it) => (it.kind === "approval" && it.requestId === requestId ? { ...it, answered: choice } : it));
 }
 
+/** 最初の発言の前に付ける、タスクの前提の囲み。履歴の画面では取り除く */
+export const CONTEXT_OPEN = "<inkvault-task-context>";
+export const CONTEXT_CLOSE = "</inkvault-task-context>";
+const CONTEXT_RE = new RegExp(`${CONTEXT_OPEN}[\\s\\S]*?${CONTEXT_CLOSE}\\s*`, "g");
+export const stripContext = (text: string): string => text.replace(CONTEXT_RE, "");
+/** 会話の履歴に、前提がもう入っているか（入っていなければ、次の発言に付ける） */
+export const hasContext = (rows: Record<string, unknown>[]): boolean => rows.some((r) => r.role === "user" && JSON.stringify(r.content ?? "").includes(CONTEXT_OPEN));
+
 /** Hermes の履歴の行（GET /api/sessions/:id/messages の data）から、表示の項目を組み立てる */
 export function itemsFromMessages(rows: Record<string, unknown>[]): ChatItem[] {
   const items: ChatItem[] = [];
@@ -226,7 +234,7 @@ export function itemsFromMessages(rows: Record<string, unknown>[]): ChatItem[] {
   for (const r of rows) {
     const role = str(r.role);
     if (role === "user") {
-      const text = textOfContent(r.content);
+      const text = stripContext(textOfContent(r.content));
       if (text.trim()) items.push({ kind: "user", text, at: atOf(r) });
     } else if (role === "assistant") {
       const reasoning = str(r.reasoning_content) || str(r.reasoning);
