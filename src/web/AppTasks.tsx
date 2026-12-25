@@ -5,7 +5,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { AppTask, AppTaskList, Snapshot } from "../shared/types";
 import { FolderIcon } from "./memo-light";
-import { PageHead } from "./pagehead";
 import { createTask, fetchTaskList, patchTask, taskSync, TaskSyncBadge } from "./task-db";
 import { Glyph, IconButton } from "./sheet";
 import { DueSheet, ProjectSheet } from "./QuickPickers";
@@ -57,10 +56,10 @@ function ReviewActions({ t, onChanged }: { t: AppTask; onChanged: () => void }) 
   );
 }
 
-/** 一覧の区切り（文字だけ）。AI working は動いていることが分かる色の点つき */
+/** 一覧の区切り（文字だけ）。AI working は赤系の点滅、Unread は背景色で目立たせる（styles.css の gh-working / gh-unread） */
 function GroupHead({ g, n, list }: { g: HomeGroup; n: number; list: React.ReactNode }) {
   return (
-    <section className="pt-1" aria-label={HOME_GROUP_LABEL[g]} data-group={g}>
+    <section className={`pt-1 ${g === "working" ? "gh-working" : g === "unread" ? "gh-unread" : ""}`} aria-label={HOME_GROUP_LABEL[g]} data-group={g}>
       <div className="flex items-center gap-1.5 px-5 pb-1 pt-1.5 text-[11px] font-semibold tracking-wide pl-label">
         {g === "working" && <span className="size-1.5 flex-none animate-pulse rounded-full bg-approve" aria-hidden="true" />}
         {HOME_GROUP_LABEL[g]}
@@ -281,7 +280,6 @@ export function TasksScreen({ snap, id }: { snap: Snapshot | null; id: number | 
 
   const listPane = (
     <div className={`flex min-h-0 min-w-0 flex-col ${id ? "hidden lg:flex" : "flex"} lg:w-[440px] lg:flex-none lg:border-r lg:border-line 2xl:w-[520px]`}>
-      <PageHead title="タスク" onPlus={() => addRef.current?.focus()} plusLabel="タスクを追加" settings />
       <div className="flex items-center gap-3 px-4 pb-1 empty:hidden"><TaskSyncBadge /></div>
       <div className="relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden pb-6">
         {error && <div className="mx-4 mt-2 rounded-lg bg-orange-soft px-3 py-2 text-xs text-orange-ink" role="alert">{error}</div>}
