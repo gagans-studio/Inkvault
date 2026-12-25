@@ -353,6 +353,23 @@ describe("Inbox をやめて未読にした（2026-12-26）", () => {
     expect(s.unread()).toEqual([]);
   });
 
+  test("AI のコメント・新しい返事は、既読の Todo を未読に戻す。自分（app）のコメント・Done・開いて既読は変えない", () => {
+    const s = fresh();
+    const t = s.create({ title: "見積" }, "app", 1000);
+    expect(t.unread).toBe(false);
+    expect(s.comment(t.id, "自分のメモ", "app", 2000).unread).toBe(false);
+    const c = s.comment(t.id, "確認しました", "hermes/reki", 3000);
+    expect(c.unread).toBe(true);
+    expect(c.updatedAt).toBe(t.updatedAt);
+    expect(s.unread().map((x) => x.id)).toEqual([t.id]);
+    expect(s.markRead(t.id).unread).toBe(false);
+    expect(s.markUnread(t.id).unread).toBe(true);
+    const d = s.create({ title: "済み" }, "app", 1000);
+    s.setStatusBy(d.id, "done", "", "app");
+    expect(s.markUnread(d.id).unread).toBe(false);
+    expect(() => s.markUnread(9999)).toThrow();
+  });
+
   test("状態を付けて入れた計画の段・子（todo / 古い doing）は既読の Todo", () => {
     const s = fresh();
     expect(s.upsert(mail({ key: "a", status: "todo" }), "x", 1000).task).toMatchObject({ status: "todo", unread: false });

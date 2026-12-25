@@ -1,4 +1,5 @@
-// タスク: 最初の画面。上から Done today（あれば・畳む）→ プロジェクトで絞る → タスクカード（期日順。見直しが先頭）→ 下に常に出ているすぐ追加の欄。
+// タスク: 最初の画面。上から AI working → Unread → Done today（あれば・畳む）→ プロジェクトで絞る → タスクカード（Today / This week / This month / No deadline の文字で区切る。見直しが先頭）→ 下に常に出ているすぐ追加の欄。
+// AI working・Unread・各区切りは、中身が無ければ出さない。
 // 状態は Todo と Done の2つ。未読（まだ開いていない）はカードの印で見せる。完了したものは別のページ（#/?s=done）。
 // 広い画面では一覧と中身を左右に並べる。見回りが登録したもの（メール・Beeper・ops）も、画面で足したものも同じ一覧。
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -14,6 +15,7 @@ import { needsReview, topLevel, TaskNode } from "./TaskRow";
 import { TaskDetail } from "./TaskDetail";
 import { Skeleton } from "./loading";
 import { localDay, tzOffsetMs } from "../shared/time";
+import { groupTasks, HOME_GROUP_LABEL, type HomeGroup } from "../shared/task-groups";
 
 function hashParams(): URLSearchParams {
   return new URLSearchParams(location.hash.split("?")[1] ?? "");
@@ -52,6 +54,20 @@ function ReviewActions({ t, onChanged }: { t: AppTask; onChanged: () => void }) 
       <button onClick={() => void act({ sleepUntil: plusDays(90) })} className={btn}>3か月</button>
       {err && <span className="text-[11px] text-orange-ink" role="alert">{err}</span>}
     </div>
+  );
+}
+
+/** 一覧の区切り（文字だけ）。AI working は動いていることが分かる色の点つき */
+function GroupHead({ g, n, list }: { g: HomeGroup; n: number; list: React.ReactNode }) {
+  return (
+    <section className="pt-1" aria-label={HOME_GROUP_LABEL[g]} data-group={g}>
+      <div className="flex items-center gap-1.5 px-5 pb-1 pt-1.5 text-[11px] font-semibold tracking-wide pl-label">
+        {g === "working" && <span className="size-1.5 flex-none animate-pulse rounded-full bg-approve" aria-hidden="true" />}
+        {HOME_GROUP_LABEL[g]}
+        <span className="tabular-nums">{n}</span>
+      </div>
+      {list}
+    </section>
   );
 }
 
@@ -145,6 +161,8 @@ export function TasksScreen({ snap, id }: { snap: Snapshot | null; id: number | 
   const project = params.get("project");
   const [list, setList] = useState<AppTaskList | null>(null);
   const [doneToday, setDoneToday] = useState<AppTask[]>([]);
+  /** いまエージェントが返事をしているタスク（AI working） */
+  const [working, setWorking] = useState<Set<number>>(new Set());
   const [error, setError] = useState<string | null>(null);
   const [adding, setAdding] = useState("");
   /** 追加するときのプロジェクト。絞り込み中はそのプロジェクトが初期値 */
@@ -177,6 +195,31 @@ export function TasksScreen({ snap, id }: { snap: Snapshot | null; id: number | 
       .then((l) => setDoneToday(l.tasks.filter((t) => (t.decidedAt ?? t.updatedAt) >= startOfToday())))
       .catch(() => setDoneToday([]));
   }, [isDone, project, bump, snap]); // eslint-disable-line react-hooks/exhaustive-deps
+  // AI が動いているかは、画面を開いている間、数秒ごとに見る（返事が終われば区切りから消える。終わった直後は未読として一覧に残る）
+  useEffect(() => {
+    if (isDone) return;
+    let stop = false;
+    let last = "";
+    const poll = () =>
+      fetch("/api/task-chat/working")
+        .then((r) => r.json() as Promise<{ ids?: number[] }>)
+        .then((x) => {
+          if (stop) return;
+          const ids = (x.ids ?? []).filter((n) => Number.isSafeInteger(n));
+          const key = ids.join(",");
+          setWorking(new Set(ids));
+          // 動いていたものが終わったら、未読の印を取り直す
+          if (last && key !== last && ids.length < last.split(",").filter(Boolean).length) reload();
+          last = key;
+        })
+        .catch(() => {});
+    void poll();
+    const t = setInterval(() => void poll(), 4000);
+    return () => {
+      stop = true;
+      clearInterval(t);
+    };
+  }, [isDone, reload]);
   useEffect(() => taskSync.onEvent((e) => e.type === "synced" && reload()), [reload]);
   useEffect(() => {
     addEventListener("inkvault-task-read", reload);
@@ -225,8 +268,12 @@ export function TasksScreen({ snap, id }: { snap: Snapshot | null; id: number | 
 
   const all = list?.tasks ?? [];
   // 見直し（期日の無いまま日が来たもの）を先頭に。残りは期日順（サーバーが期日の近い順に並べて返す。期日なしは後ろ）
-  const review = topLevel(all.filter((t) => needsReview(t)), all);
-  const rest = topLevel(all.filter((t) => !needsReview(t)), all);
+  const groups = groupTasks(topLevel(all, all), { working, isReview: (t) => needsReview(t) });
+  const groupOf = (g: HomeGroup) => groups.find((x) => x.group === g)?.tasks ?? [];
+  const aiWorking = groupOf("working");
+  const unreadTasks = groupOf("unread");
+  const review = groupOf("review");
+  const dated = groups.filter((x) => x.group !== "working" && x.group !== "unread" && x.group !== "review");
   const names = (list?.projects ?? []).map((p) => p.name);
   const projectNames = project && !names.includes(project) ? [project, ...names] : names;
   const lp = hashParams();
@@ -238,6 +285,9 @@ export function TasksScreen({ snap, id }: { snap: Snapshot | null; id: number | 
       <div className="flex items-center gap-3 px-4 pb-1 empty:hidden"><TaskSyncBadge /></div>
       <div className="relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden pb-6">
         {error && <div className="mx-4 mt-2 rounded-lg bg-orange-soft px-3 py-2 text-xs text-orange-ink" role="alert">{error}</div>}
+        {/* 0. AI working（いまエージェントが動いているもの）→ Unread（まだ見ていない・AI の新しい動きがあるもの）。どちらも Done today より上。無ければ出さない */}
+        {aiWorking.length > 0 && <GroupHead g="working" n={aiWorking.length} list={<ul className="m-0 list-none p-0">{aiWorking.map(node)}</ul>} />}
+        {unreadTasks.length > 0 && <GroupHead g="unread" n={unreadTasks.length} list={<ul className="m-0 list-none p-0">{unreadTasks.map(node)}</ul>} />}
         {/* 1. Done today（あれば。畳んでおく） */}
         {doneToday.length > 0 && (
           <details className="mx-2 mb-1 rounded-lg">
@@ -270,7 +320,9 @@ export function TasksScreen({ snap, id }: { snap: Snapshot | null; id: number | 
             </ul>
           </section>
         )}
-        <ul className="m-0 list-none p-0 pt-1">{rest.map(node)}</ul>
+        {dated.map(({ group, tasks: ts }) => (
+          <GroupHead key={group} g={group} n={ts.length} list={<ul className="m-0 list-none p-0">{ts.map(node)}</ul>} />
+        ))}
       </div>
       {/* 4. いつも下に出る、すぐ追加の欄 */}
       <Composer projects={[...new Set([...allProjects, ...projectNames])]} project={addProject} setProject={setAddProject} due={addDue} setDue={setAddDue} value={adding} onChange={setAdding} onAdd={() => void add()} inputRef={addRef} />

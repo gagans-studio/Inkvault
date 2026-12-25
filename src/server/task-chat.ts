@@ -19,6 +19,8 @@ export interface TaskChatConfig {
   maxRunMs: number;
   /** 同時に動かせる数 */
   maxRuns: number;
+  /** 返事が最後まで届いたとき、画面で見ている人がいなければ呼ぶ（タスクを未読にする） */
+  onReply?: (taskId: number, agent: string) => void;
 }
 
 export class ChatError extends Error {
@@ -44,6 +46,7 @@ type Listener = (ev: ChatEvent) => void;
 
 interface Conv {
   key: string;
+  taskId: number;
   /** 通し番号。実行をまたいで増える（画面が続きから受け直せるように） */
   seq: number;
   /** いまの（直近の）実行の出来事 */
@@ -124,7 +127,7 @@ export class TaskChat {
     const key = `${taskId}:${agent}`;
     let c = this.convs.get(key);
     if (!c) {
-      c = { key, seq: 0, events: [], runBase: 0, baseRows: 0, running: false, runId: "", abort: null, listeners: new Set() };
+      c = { key, taskId, seq: 0, events: [], runBase: 0, baseRows: 0, running: false, runId: "", abort: null, listeners: new Set() };
       this.convs.set(key, c);
     }
     return c;
@@ -180,6 +183,11 @@ export class TaskChat {
     return () => c.listeners.delete(cb);
   }
 
+  /** いまエージェントが返事をしている（動いている）タスクの id */
+  workingTaskIds(): number[] {
+    return [...new Set([...this.convs.values()].filter((c) => c.running).map((c) => c.taskId))].sort((a, b) => a - b);
+  }
+
   private activeRuns(): number {
     let n = 0;
     for (const c of this.convs.values()) if (c.running) n++;
@@ -225,6 +233,7 @@ export class TaskChat {
   private async pump(c: Conv, agent: string, sessionId: string, input: string) {
     const abort = c.abort!;
     let ended = false;
+    let completed = false;
     const timer = setTimeout(() => abort.abort(new Error("timeout")), this.cfg.maxRunMs);
     const feed = createSseParser((name, raw) => {
       let data: Record<string, unknown> = {};
@@ -239,6 +248,7 @@ export class TaskChat {
       }
       if (typeof data.run_id === "string" && !c.runId) c.runId = data.run_id;
       if (name.startsWith("run.") || name === "error") ended = true;
+      if (name === "run.completed") completed = true;
       this.emit(c, name, data);
     });
     try {
@@ -279,6 +289,14 @@ export class TaskChat {
       if (!ended) this.emit(c, "run.failed", { error: "Hermes との接続が途中で切れました" });
       c.running = false;
       c.abort = null;
+      // 画面で見ている人がいなければ、新しい返事が来たことを未読で知らせる
+      if (completed && c.listeners.size === 0) {
+        try {
+          this.cfg.onReply?.(c.taskId, agent);
+        } catch {
+          // 未読にできなくても、会話は止めない
+        }
+      }
     }
   }
 

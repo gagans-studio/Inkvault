@@ -64,7 +64,7 @@ const assignRefs = () => {
 };
 setTimeout(assignRefs, 15_000);
 setInterval(assignRefs, 10 * 60_000);
-const chat = new TaskChat({ url: config.hermesUrl, key: config.hermesKey, keys: config.hermesKeys, defaultAgent: config.hermesDefaultAgent, maxRunMs: config.chatMaxMin * 60_000, maxRuns: config.chatMaxRuns });
+const chat = new TaskChat({ url: config.hermesUrl, key: config.hermesKey, keys: config.hermesKeys, defaultAgent: config.hermesDefaultAgent, maxRunMs: config.chatMaxMin * 60_000, maxRuns: config.chatMaxRuns, onReply: (taskId) => { tasks.markUnread(taskId); hub.changed(); } });
 const app = createApp(config, hub, store, webRoot, { chat, shares, agentRun: (op, args, author) => ops.run(op, args, author), memos, vault, tasks, habits, webPush, projects, feed });
 
 export default {

@@ -487,6 +487,15 @@ export class TaskStore {
     if (!t) throw new TaskError("コメントが空", 400);
     this.must(id);
     this.event(id, "comment", author, t, now);
+    // 自分（画面）以外、つまり AI からのコメントは、開いていない Todo を未読にする
+    if (author !== "app") this.markUnread(id);
+    return this.must(id);
+  }
+
+  /** 新しい動きがあった（未読にする）。開いている Todo だけ。更新時刻は動かさない */
+  markUnread(id: number): Task {
+    this.must(id);
+    this.db.query("UPDATE tasks SET unread = 1 WHERE id = ? AND status = 'todo' AND unread = 0").run(id);
     return this.must(id);
   }
 
