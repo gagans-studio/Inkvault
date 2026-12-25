@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Badge, Icon, MENU, useBadges } from "./ui";
 import { haptic } from "./touch";
+import { isTasksScreen, SettingsGear } from "./pagehead";
 
 const LONG_MS = 220; // 長押しの長さ。普通の押し（〜150ms）とは分け、OS の長押し（約500ms）より先に出す
 const R0 = 36; // 内側の輪の内側（中心のボタンの外）
@@ -189,6 +190,7 @@ export function TopBar({ online }: { online: boolean }) {
         <a href="#/search" aria-label="Search" title="Search" className="flex size-10 items-center justify-center rounded-full text-ink-2 hover:bg-chip">
           <Icon name="search" size={19} />
         </a>
+        {isTasksScreen(hash) && <SettingsGear size={40} />}
         <button
           type="button"
           aria-label="Menu"

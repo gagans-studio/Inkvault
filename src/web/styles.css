@@ -738,3 +738,14 @@ html[data-kbd] .pl-switch {
   .gh-leave { transition: none; }
   .gh-pop { animation: none; }
 }
+
+/* ホームの区切り: AI working は赤系の背景が点滅、Unread は背景に色を付ける（選んでいる行は従来の色） */
+.gh-working a:not([aria-current]) { background: var(--color-red-soft); animation: gh-working-blink 1.4s ease-in-out infinite; }
+.gh-unread a:not([aria-current]) { background: var(--color-orange-soft); }
+@keyframes gh-working-blink {
+  0%, 100% { background-color: var(--color-red-soft); }
+  50% { background-color: color-mix(in srgb, var(--color-red-line) 70%, var(--color-red-soft)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .gh-working a:not([aria-current]) { animation: none; }
+}

@@ -197,13 +197,13 @@ afterEach(async () => {
   while ((active > 0 || made.some((c) => [...(c as unknown as { convs: Map<string, { running: boolean }> }).convs.values()].some((v) => v.running))) && Date.now() < end) await Bun.sleep(10);
 });
 
-function setup(over: Partial<{ key: string; keys: Record<string, string>; maxRunMs: number; maxRuns: number }> = {}) {
+function setup(over: Partial<{ key: string; keys: Record<string, string>; maxRunMs: number; maxRuns: number; onReply: (taskId: number, agent: string) => void }> = {}) {
   sessions.clear();
   calls.length = 0;
   const store = new Store(":memory:");
   const tasks = new TaskStore(store.db, "TASK");
   const t = tasks.create({ title: "見積を出す", body: "金額は税込で", due: "2026-12-30" }, "owner");
-  const chat = new TaskChat({ url: `http://127.0.0.1:${mock.port}`, key: over.key ?? KEY, keys: over.keys ?? { reki: `${KEY}-reki` }, defaultAgent: "mica", maxRunMs: over.maxRunMs ?? 5000, maxRuns: over.maxRuns ?? 4 });
+  const chat = new TaskChat({ url: `http://127.0.0.1:${mock.port}`, key: over.key ?? KEY, keys: over.keys ?? { reki: `${KEY}-reki` }, defaultAgent: "mica", maxRunMs: over.maxRunMs ?? 5000, maxRuns: over.maxRuns ?? 4, onReply: over.onReply });
   made.push(chat);
   const cfg = { ...base, devNoAuth: true };
   const app = createApp(cfg, new Hub(cfg, store, null), store, ".", { tasks, chat });
@@ -260,6 +260,39 @@ describe("タスクの会話（Hermes の API サーバーにつなぐ）", () =
     expect(stripContext("ふつうの発言")).toBe("ふつうの発言");
     expect(hasContext([{ role: "user", content: wrapped }])).toBe(true);
     expect(hasContext([{ role: "user", content: "こんにちは" }, { role: "assistant", content: CONTEXT_OPEN }])).toBe(false);
+  });
+
+  test("working: 返事をしている間だけ、そのタスクが出る。終わって誰も見ていなければ onReply（未読）", async () => {
+    const replies: [number, string][] = [];
+    const { app, t, post } = setup({ onReply: (id, a) => replies.push([id, a]) });
+    const working = async () => ((await (await app.request("/api/task-chat/working")).json()) as { ids: number[] }).ids;
+    expect(await working()).toEqual([]);
+    expect((await post("reki/send", { text: "slow" })).status).toBe(200);
+    await until(() => waiters.size > 0);
+    expect(await working()).toEqual([t.id]);
+    for (const r of waiters.values()) r("go");
+    await until(() => replies.length === 1);
+    expect(replies).toEqual([[t.id, "reki"]]);
+    expect(await working()).toEqual([]);
+  });
+
+  test("working: 画面で見ている人がいれば、終わっても未読にしない。止めた・失敗も未読にしない", async () => {
+    const replies: number[] = [];
+    const { chat, t, post } = setup({ onReply: (id) => replies.push(id) });
+    const got: { type: string }[] = [];
+    chat.subscribe(t.id, "reki", 0, (e) => got.push(e));
+    expect((await post("reki/send", { text: "slow" })).status).toBe(200);
+    await until(() => waiters.size > 0);
+    for (const r of waiters.values()) r("go");
+    await until(() => got.some((e) => e.type === "run.completed"));
+    await Bun.sleep(50);
+    expect(replies).toEqual([]);
+    expect(chat.workingTaskIds()).toEqual([]);
+    const lone = setup({ onReply: (id) => replies.push(id) });
+    expect((await lone.post("reki/send", { text: "boom" })).status).toBe(200);
+    await until(() => lone.chat.workingTaskIds().length === 0 && calls.some((c) => c.includes("chat/stream")));
+    await Bun.sleep(50);
+    expect(replies).toEqual([]);
   });
 
   test("鍵のある相手だけ話せる（名前つきの鍵が無ければ、その相手は出ない）", async () => {
