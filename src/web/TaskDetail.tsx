@@ -15,7 +15,7 @@ import { createTask, fetchTask, patchTask } from "./task-db";
 import { CopyRef } from "./touch";
 import { Skeleton } from "./loading";
 import { TaskChat } from "./TaskChat";
-import { FoldCard } from "./FoldCard";
+import { FolderDock } from "./FolderDock";
 
 type LinkKind = "parent" | "blocks" | "blocked_by" | "related";
 
@@ -256,8 +256,8 @@ export function TaskDetail({ id, snap, onChanged, onBack }: { id: number; snap: 
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState<"idle" | "dirty" | "saving" | "saved" | "error">("idle");
   const [comment, setComment] = useState("");
-  // 3枚のカード（chat・meta・log）。最初は畳む
-  const [open, setOpen] = useState({ chat: false, meta: false, log: false });
+  // 下の付箋（chat・meta・log）が画面の下から占める高さ。本文が隠れないように余白にする
+  const [dockPx, setDockPx] = useState(48);
   const viewRef = useRef<EditorView | null>(null);
   // 本文を書いている間（とメニューを開いている間）だけ、右下に Markdown の差し込みボタンを出す
   const [bodyFocused, setBodyFocused] = useState(false);
@@ -351,7 +351,7 @@ export function TaskDetail({ id, snap, onChanged, onBack }: { id: number; snap: 
   const closed = task?.status === "done";
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-ground">
+    <div className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-ground">
       <div className="flex items-center gap-1 px-2 pb-1 pt-2">
         <button onClick={onBack} aria-label="一覧へ" className="flex size-11 flex-none items-center justify-center text-ink-2 lg:hidden">
           <svg width={20} height={20} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>
@@ -361,7 +361,7 @@ export function TaskDetail({ id, snap, onChanged, onBack }: { id: number; snap: 
           {saving === "saving" ? ing("保存中…") : saving === "saved" ? "保存済み" : saving === "dirty" ? "編集中" : ""}
         </span>
       </div>
-      <div className="relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-4 pb-10 [overflow-wrap:anywhere] md:px-10">
+      <div className="relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-4 [overflow-wrap:anywhere] md:px-10" style={{ paddingBottom: dockPx + 24 }}>
         <div className="mx-auto w-full max-w-[860px]">
           {error && <div className="mb-3 rounded-lg bg-orange-soft px-3 py-2 text-xs text-orange-ink" role="alert">{error}</div>}
           {offlineView && <div className="mb-3 rounded-lg bg-chip px-3 py-2 text-xs text-ink-2">オフラインです。題・本文・期日・状態は端末に残して、つながったら送ります。記録・コメント・つながりはオンラインのときだけ使えます。</div>}
@@ -426,17 +426,21 @@ export function TaskDetail({ id, snap, onChanged, onBack }: { id: number; snap: 
                   </div>
                 </div>
               )}
-
-
-              {/* chat: エージェントと話す（Hermes の会話。オフラインでは出さない） */}
-              {!offlineView && (
-                <FoldCard label="chat" open={open.chat} onOpenChange={(v) => setOpen((o) => ({ ...o, chat: v }))} summary="エージェントと話す">
-                  <TaskChat taskId={id} preferred={task?.agent} />
-                </FoldCard>
-              )}
-
-              {/* meta: プロジェクト〜期日・forward link・backward links */}
-              <FoldCard label="meta" open={open.meta} onOpenChange={(v) => setOpen((o) => ({ ...o, meta: v }))} summary={[task.project, d?.text, links && linkCount(links) ? `forward ${linkCount(links)}` : null, mentions.length ? `backward ${mentions.length}` : null].filter(Boolean).join(" · ") || "プロジェクト・期日・リンク"}>
+            </>
+          )}
+        </div>
+      </div>
+      {/* 画面の下に貼り付いた付箋（chat / meta / log）。タップか指で引いて、好きな高さまで開く */}
+      {task && (
+        <FolderDock
+          onOccupy={setDockPx}
+          tabs={[
+            ...(offlineView ? [] : [{ id: "chat", label: "chat", fill: true, node: <TaskChat taskId={id} preferred={task.agent} /> }]),
+            {
+              id: "meta",
+              label: "meta",
+              node: (
+                <div className="pt-1">
               <div className="flex flex-col gap-0.5 text-[13.5px]">
                 <div className="flex items-center gap-3">
                   <span className="flex w-28 flex-none items-center gap-2 text-mute"><FolderIcon />プロジェクト</span>
@@ -485,10 +489,14 @@ export function TaskDetail({ id, snap, onChanged, onBack }: { id: number; snap: 
                       </a>
                     ))}
                   </div>
-              </FoldCard>
-
-              {/* log: 記録とコメント */}
-              <FoldCard label="log" open={open.log} onOpenChange={(v) => setOpen((o) => ({ ...o, log: v }))} summary={events.length ? `${events.length} 件 · 最新 ${ago(events[0].at)}` : "まだ記録はありません"}>
+                </div>
+              ),
+            },
+            {
+              id: "log",
+              label: "log",
+              node: (
+                <div className="pt-1">
                 <div className="mb-3 flex items-center gap-2 rounded-lg border border-line-2 bg-panel px-3">
                   <input
                     value={comment}
@@ -510,11 +518,12 @@ export function TaskDetail({ id, snap, onChanged, onBack }: { id: number; snap: 
                     </li>
                   ))}
                 </ol>
-              </FoldCard>
-            </>
-          )}
-        </div>
-      </div>
+                </div>
+              ),
+            },
+          ]}
+        />
+      )}
     </div>
   );
 }
