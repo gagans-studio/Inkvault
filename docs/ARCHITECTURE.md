@@ -149,7 +149,7 @@ MCP で書く鍵（トークン）は、**設定 → エージェント**で発�
 画面 ──(POST send / GET stream)──> Inkvault サーバー ──(/api/sessions/…/chat/stream)──> Hermes の API サーバー ──> エージェント
 ```
 
-- 相手は Hermes のプロファイル。名前なしで呼ぶのは `INKVAULT_HERMES_DEFAULT_AGENT`（default プロファイル）、ほかは `/p/<名前>`
+- 相手は Hermes のプロファイル。**名前つきのプロファイルは、そのプロファイル自身の `API_SERVER_KEY` でないと通らない**（default の鍵は使い回せない）ので、鍵（`INKVAULT_HERMES_KEY_<名前>`）を入れた相手だけ「話す」に出る。名前なしで呼ぶのは `INKVAULT_HERMES_DEFAULT_AGENT`（default プロファイル）、ほかは `/p/<名前>`
 - 会話の正本は **Hermes のセッション**（名前は `inkvault-task-<タスク>-<エージェント>`）。1タスク×1エージェントで1本。Inkvault には会話を保存しない。作るとき、題・本文・期日を `system_prompt` で渡す
 - Hermes は、受け取り側が切れると実行を止める。そのため**ストリームはサーバーが持ち**、画面へは別の SSE で中継する（`id` は通し番号。切れても続きから受け直せる）。画面を閉じても返事は最後まで続く
 - 見せるもの: 考え中（thinking）・道具の呼び出し（引数・実行中/完了/失敗・結果）・本文（Markdown、`choices` は押して送れる）・承認（今回だけ／この会話の間／いつも／許可しない）。履歴は Hermes の行（`reasoning`・`tool_calls`・`tool`）から同じ形に組み立てる（`src/shared/task-chat.ts`）

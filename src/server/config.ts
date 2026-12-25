@@ -4,6 +4,16 @@ import { DEFAULT_TEAMS, type Team } from "../shared/types";
 
 const env = (k: string, d = "") => process.env[k] ?? d;
 
+/** INKVAULT_HERMES_KEY_REKI=… → { reki: "…" }（名前は小文字。空の値は入れない） */
+export function hermesKeysFrom(e: Record<string, string | undefined>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(e)) {
+    const m = k.match(/^INKVAULT_HERMES_KEY_([A-Za-z0-9_]{1,32})$/);
+    if (m && v?.trim()) out[m[1].toLowerCase()] = v.trim();
+  }
+  return out;
+}
+
 export const config = {
   /** アプリで呼ぶときの持ち主の名前 */
   ownerName: env("INKVAULT_OWNER_NAME", "オーナー") as string,
@@ -42,8 +52,8 @@ export const config = {
   hermesKey: env("INKVAULT_HERMES_KEY"),
   /** 名前を付けずに呼ぶエージェント（Hermes の default プロファイル）。ほかは /p/<名前> */
   hermesDefaultAgent: env("INKVAULT_HERMES_DEFAULT_AGENT", "mica"),
-  /** 会話の相手に出す名前（MCP でつながっているものに足す）。カンマ区切り */
-  chatAgents: env("INKVAULT_CHAT_AGENTS").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean),
+  /** 名前つきのエージェントの鍵。INKVAULT_HERMES_KEY_<名前>（Hermes は名前つきのプロファイルに、そのプロファイル自身の API_SERVER_KEY を求める） */
+  hermesKeys: hermesKeysFrom(process.env),
   /** 1回の返事を待つ上限（分）・同時に動かせる数 */
   chatMaxMin: Number(env("INKVAULT_CHAT_MAX_MIN", "15")),
   chatMaxRuns: Number(env("INKVAULT_CHAT_MAX_RUNS", "4")),
