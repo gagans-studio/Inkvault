@@ -5,7 +5,7 @@ import { Hub } from "../src/server/hub";
 import { Store } from "../src/server/store";
 import { TaskStore } from "../src/server/tasks";
 import { TaskChat, createSseParser } from "../src/server/task-chat";
-import { applyChatEvent, itemsFromMessages, toolSummary, chatSessionId, type ChatItem, type ChatTool } from "../src/shared/task-chat";
+import { applyChatEvent, CONTEXT_CLOSE, CONTEXT_OPEN, hasContext, itemsFromMessages, stripContext, toolSummary, chatSessionId, type ChatItem, type ChatTool } from "../src/shared/task-chat";
 
 // ---- 画面に出す項目の組み立て（Hermes の出来事の形は、Hermes の api_server.py のとおり） ----
 describe("出来事から項目を組み立てる", () => {
@@ -125,8 +125,9 @@ beforeAll(() => {
       }
       if (m && req.method === "POST" && m[2] === "/chat/stream") {
         const s = sessions.get(m[1])!;
-        const { input, system_message } = (await req.json()) as { input: string; system_message?: string };
-        s.turns.push(system_message ?? "");
+        const { input: sent } = (await req.json()) as { input: string };
+        s.turns.push(sent);
+        const input = stripContext(sent); // 動きの切り替えは、言った言葉で見る
         const runId = `run_${sessions.size}_${s.rows.length}`;
         const enc = new TextEncoder();
         const stream = new ReadableStream({
@@ -139,7 +140,7 @@ beforeAll(() => {
                 // 受け取り側が切れたあと（止めた・時間切れ）は、書けなくてよい
               }
             };
-            w("run.started", { user_message: { role: "user", content: input } });
+            w("run.started", { user_message: { role: "user", content: sent } });
             w("tool.progress", { tool_name: "_thinking", delta: "考え中" });
             if (input === "approve") {
               w("approval.request", { request_id: "q1", command: "rm -rf x", description: "危険", choices: ["once", "deny"] });
@@ -162,7 +163,7 @@ beforeAll(() => {
               w("assistant.delta", { delta: "了解" });
               w("assistant.delta", { delta: "です" });
               w("assistant.completed", { content: "了解です" });
-              s.rows.push({ role: "user", content: input }, { role: "assistant", content: "", tool_calls: [{ id: "c1", function: { name: "inkvault", arguments: '{"id":1}' } }] }, { role: "tool", tool_call_id: "c1", content: "ok" }, { role: "assistant", content: "了解です" });
+              s.rows.push({ role: "user", content: sent }, { role: "assistant", content: "", tool_calls: [{ id: "c1", function: { name: "inkvault", arguments: '{"id":1}' } }] }, { role: "tool", tool_call_id: "c1", content: "ok" }, { role: "assistant", content: "了解です" });
               w("run.completed", { usage: { total_tokens: 10 } });
             }
             w("done", {});
@@ -223,22 +224,42 @@ describe("タスクの会話（Hermes の API サーバーにつなぐ）", () =
     expect((await post("mica/send", { text: "hi" })).status).toBe(404);
   });
 
-  test("前提は発言のたびに、いまのタスクの内容で付く（途中で題や期日を変えても古くならない）", async () => {
-    const { chat, tasks, t, post } = setup();
+  test("前提は会話の最初の発言にだけ付く。2回目以降は付かず、画面の履歴にも出ない", async () => {
+    const { app, chat, t, post } = setup();
     const got: { type: string }[] = [];
     chat.subscribe(t.id, "reki", 0, (e) => got.push(e));
     expect((await post("reki/send", { text: "一つ目" })).status).toBe(200);
     await until(() => got.some((e) => e.type === "run.completed"));
-    tasks.update(t.id, { title: "請求書を出す", due: "2027-01-10" }, "owner");
     got.length = 0;
     expect((await post("reki/send", { text: "二つ目" })).status).toBe(200);
     await until(() => got.some((e) => e.type === "run.completed"));
     const s = sessions.get(chatSessionId(t.id, "reki"))!;
     expect(s.turns).toHaveLength(2);
     expect(s.turns[0]).toContain("見積を出す");
-    expect(s.turns[1]).toContain("請求書を出す");
-    expect(s.turns[1]).toContain("2027-01-10");
-    expect(s.turns[1]).not.toContain("見積を出す");
+    expect(s.turns[0].endsWith("一つ目")).toBe(true);
+    expect(s.turns[1]).toBe("二つ目");
+    // 画面の履歴では、前提の囲みは取り除かれて、言った言葉だけが出る
+    const h = (await (await app.request(`/api/task-chat/${t.id}/reki`)).json()) as { items: ChatItem[] };
+    expect(h.items.filter((i) => i.kind === "user").map((i) => (i as { text: string }).text)).toEqual(["一つ目", "二つ目"]);
+  });
+
+  test("前提がまだ入っていない以前からの会話には、次の発言に1回だけ付く", async () => {
+    const { chat, t, post } = setup();
+    const id = chatSessionId(t.id, "reki");
+    sessions.set(id, { rows: [{ role: "user", content: "むかしの発言" }, { role: "assistant", content: "はい" }], turns: [] });
+    const got: { type: string }[] = [];
+    chat.subscribe(t.id, "reki", 0, (e) => got.push(e));
+    expect((await post("reki/send", { text: "これは？" })).status).toBe(200);
+    await until(() => got.some((e) => e.type === "run.completed"));
+    expect(sessions.get(id)!.turns[0]).toContain("聞き返さず");
+  });
+
+  test("前提の囲みの取り除き・有無の判定", () => {
+    const wrapped = `${CONTEXT_OPEN}\n前提\n複数行\n${CONTEXT_CLOSE}\n\nこんにちは`;
+    expect(stripContext(wrapped)).toBe("こんにちは");
+    expect(stripContext("ふつうの発言")).toBe("ふつうの発言");
+    expect(hasContext([{ role: "user", content: wrapped }])).toBe(true);
+    expect(hasContext([{ role: "user", content: "こんにちは" }, { role: "assistant", content: CONTEXT_OPEN }])).toBe(false);
   });
 
   test("鍵のある相手だけ話せる（名前つきの鍵が無ければ、その相手は出ない）", async () => {
@@ -281,7 +302,7 @@ describe("タスクの会話（Hermes の API サーバーにつなぐ）", () =
     await until(() => got.some((e) => e.type === "run.completed"));
     expect(got.map((e) => e.type)).toEqual(["user.message", "tool.progress", "tool.started", "tool.completed", "assistant.delta", "assistant.delta", "assistant.completed", "run.completed"]);
     const s = sessions.get(chatSessionId(t.id, "reki"))!;
-    // 前提は作成時ではなく、発言ごとの system_message で渡す（保存される system_prompt でエージェントの人格を上書きしない）
+    // 前提は作成時の system_prompt ではなく、最初の発言の前に囲んで付ける（エージェント自身の人格の前提を上書きしない）
     expect(s.system).toBeUndefined();
     expect(s.turns).toHaveLength(1);
     expect(s.turns[0]).toContain("見積を出す");
