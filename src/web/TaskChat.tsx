@@ -44,7 +44,7 @@ export function TaskChat({ taskId, preferred }: { taskId: number; preferred?: st
 
   const current = agents.find((a) => a.id === agent) ?? null;
   return (
-    <div className="flex h-[min(68vh,620px)] min-h-[340px] flex-col">
+    <div className="flex h-full min-h-0 flex-col">
       <div className="flex flex-none items-center pb-2">
         <button
           onClick={() => setPicking((p) => !p)}
