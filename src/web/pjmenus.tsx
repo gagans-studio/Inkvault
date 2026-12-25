@@ -1,11 +1,11 @@
-// プロジェクトとメモを長押し（PC は右クリック）したときに下から出るメニュー。タスクのメニューと同じ見た目。
+// メモを長押し（PC は右クリック）したときに下から出るメニュー。タスクのメニューと同じ見た目。
 // App に1つずつ置き、どの一覧からでも開く。
 import { type ReactNode, useEffect, useState, useSyncExternalStore } from "react";
-import type { Memo, MemoSummary, Project, ProjectStatus } from "../shared/types";
+import type { Memo, MemoSummary } from "../shared/types";
 import { memoRef } from "../shared/memo-ref";
 import { memoSync } from "./memo-db";
 import { json } from "./memo-light";
-import { ConfirmDelete, DangerButton, Sheet, SheetCard, TileButton, TileLink, Tiles, Glyph } from "./sheet";
+import { ConfirmDelete, DangerButton, Sheet, SheetCard, TileButton, TileLink, Tiles } from "./sheet";
 import { CopyRef, haptic, toast, useLongPress, writeClipboard } from "./touch";
 
 /** 開いているメニューを1つ持つ部品 */
@@ -200,94 +200,5 @@ export function MemoLink({ m, onChanged, className = "", current, children }: { 
       )}
       {children}
     </a>
-  );
-}
-
-// ---- プロジェクト ----
-type ProjectOpen = { p: Pick<Project, "id" | "name" | "status" | "openTasks" | "memos"> & { doneTasks?: number }; onChanged?: () => void };
-const projectMenu = menuStore<ProjectOpen>();
-export const openProjectMenu = projectMenu.open;
-
-const STATUSES: [ProjectStatus, string][] = [["active", "進行中"], ["paused", "保留"], ["done", "完了"]];
-
-export function ProjectMenu() {
-  const o = projectMenu.use();
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
-  const [confirm, setConfirm] = useState(false);
-  const [name, setName] = useState<string | null>(null);
-  useCloseKeys(!!o, projectMenu.close);
-  useEffect(() => {
-    setErr(null);
-    setConfirm(false);
-    setName(null);
-  }, [o]);
-  if (!o) return null;
-  const { p } = o;
-  const run = async (req: () => Promise<Response>) => {
-    setBusy(true);
-    try {
-      await json(await req());
-      o.onChanged?.();
-      projectMenu.close();
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : String(e));
-    } finally {
-      setBusy(false);
-    }
-  };
-  const patch = (body: Record<string, unknown>) => run(() => fetch(`/api/projects/${p.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }));
-  const saveName = () => {
-    const v = (name ?? "").trim();
-    if (!v || v === p.name) return setName(null);
-    void patch({ name: v });
-  };
-  const empty = p.openTasks === 0 && p.memos === 0;
-  return (
-    <Sheet label={`「${p.name}」のメニュー`} onClose={projectMenu.close}>
-      <SheetCard>
-        <div className="px-4 pb-1 pt-3.5">
-          <div className="text-[11px] text-mute">プロジェクト ・ タスク {p.openTasks}{p.doneTasks ? <span className="opacity-60">（完了 {p.doneTasks}）</span> : null} ・ メモ {p.memos}</div>
-          <div className="line-clamp-2 text-[15.5px] font-semibold leading-snug">{p.name}</div>
-        </div>
-        {confirm ? (
-          <ConfirmDelete text="このプロジェクトを削除します。元に戻せません。完了したタスクなどが残っていると削除できません。" busy={busy} onCancel={() => setConfirm(false)} onConfirm={() => void run(() => fetch(`/api/projects/${p.id}`, { method: "DELETE" }))} />
-        ) : name !== null ? (
-          <div className="flex flex-col gap-2 p-3.5">
-            <input
-              autoFocus
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && saveName()}
-              aria-label="プロジェクトの名前"
-              className="h-11 rounded-2xl border border-line-2 bg-transparent px-3 text-[14px] text-ink outline-none"
-            />
-            <div className="flex gap-2">
-              <button onClick={() => setName(null)} aria-label="やめる" title="やめる" className="flex h-11 flex-1 items-center justify-center rounded-2xl bg-chip/70 text-ink"><Glyph name="close" /></button>
-              <button onClick={saveName} disabled={busy} aria-label="名前を変える" title="名前を変える" className="flex h-11 flex-1 items-center justify-center rounded-2xl bg-ink text-paper disabled:opacity-50"><Glyph name="check" /></button>
-            </div>
-          </div>
-        ) : (
-          <>
-            <Tiles>
-              <TileLink icon="open" label="開く" href={`#/pj/${p.id}`} />
-              <TileLink icon="plus" label="メモを書く" href={`#/memo/new?${new URLSearchParams({ project: p.name })}`} />
-              <TileButton icon="rename" label="名前を変える" onClick={() => setName(p.name)} />
-            </Tiles>
-            <div className="px-3.5 pb-3.5 pt-0.5">
-              <div className="flex rounded-pill bg-chip/70 p-0.5" role="group" aria-label="状態">
-                {STATUSES.map(([s, label]) => (
-                  <button key={s} aria-pressed={p.status === s} disabled={busy} onClick={() => p.status !== s && void patch({ status: s })} className={`h-8 min-w-0 flex-1 rounded-pill text-[12.5px] ${p.status === s ? "bg-panel font-semibold text-ink shadow-sm" : "text-ink-2"}`}>
-                    {label}
-                  </button>
-                ))}
-              </div>
-            </div>
-          </>
-        )}
-        {err && <div className="mx-3.5 mb-3 rounded-xl bg-orange-soft px-3 py-2 text-xs text-orange-ink" role="alert">{err}</div>}
-      </SheetCard>
-      {!confirm && name === null && empty && <DangerButton label="削除" onClick={() => setConfirm(true)} />}
-    </Sheet>
   );
 }

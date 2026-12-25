@@ -76,9 +76,8 @@ describe("そのほかの部品", () => {
 });
 
 describe("長押しメニューの部品", () => {
-  test("プロジェクトとメモのメニューが読み込める", async () => {
+  test("メモのメニューが読み込める", async () => {
     const m = await import("../src/web/pjmenus");
     expect(typeof m.openMemoMenu).toBe("function");
-    expect(typeof m.openProjectMenu).toBe("function");
   });
 });
