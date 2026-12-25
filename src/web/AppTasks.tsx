@@ -8,6 +8,7 @@ import { PageHead } from "./pagehead";
 import { createTask, fetchTaskList, patchTask, taskSync, TaskSyncBadge } from "./task-db";
 import { Glyph, IconButton } from "./sheet";
 import { DueSheet, ProjectSheet } from "./QuickPickers";
+import { ProjectChips } from "./ProjectChips";
 import { dueShort } from "../shared/due-presets";
 import { needsReview, topLevel, TaskNode } from "./TaskRow";
 import { TaskDetail } from "./TaskDetail";
@@ -229,7 +230,6 @@ export function TasksScreen({ snap, id }: { snap: Snapshot | null; id: number | 
   const names = (list?.projects ?? []).map((p) => p.name);
   const projectNames = project && !names.includes(project) ? [project, ...names] : names;
   const lp = hashParams();
-  const chip = (on: boolean) => `flex h-8 flex-none items-center gap-1 whitespace-nowrap rounded-pill border px-3 text-[12.5px] ${on ? "border-ink bg-ink font-semibold text-paper" : "border-line text-ink-2 hover:border-ink"}`;
   const node = (t: AppTask) => <TaskNode key={t.id} t={t} selectedId={id} href={(x) => listHref(lp, x.id)} onToggle={toggle} onChanged={reload} snap={snap} />;
 
   const listPane = (
@@ -252,16 +252,8 @@ export function TasksScreen({ snap, id }: { snap: Snapshot | null; id: number | 
         {doneToday.length === 0 && (
           <div className="flex justify-end px-5"><a href="#/?s=done" className="text-[11.5px] text-mute">完了したタスク ›</a></div>
         )}
-        {/* 2. プロジェクトで絞る */}
-        <div className="flex gap-1.5 overflow-x-auto px-4 pb-2 pt-1 [scrollbar-width:none]" role="group" aria-label="プロジェクトで絞る">
-          <button aria-pressed={project === null} onClick={() => go("project", null)} className={chip(project === null)}>すべて{list ? <span className="text-[11px] opacity-70 tabular-nums">{list.counts.todo}</span> : null}</button>
-          {projectNames.map((p) => (
-            <button key={p} aria-pressed={project === p} onClick={() => go("project", project === p ? null : p)} className={chip(project === p)}>
-              {p}
-              <span className="text-[11px] opacity-70 tabular-nums">{list?.projects.find((x) => x.name === p)?.count ?? 0}</span>
-            </button>
-          ))}
-        </div>
+        {/* 2. プロジェクトで絞る（絵文字つき。ネストは束に畳む） */}
+        <ProjectChips names={projectNames} counts={new Map((list?.projects ?? []).map((x) => [x.name, x.count]))} total={list ? list.counts.todo : null} value={project} onChange={(p) => go("project", p)} />
         {/* 3. タスクカード（期日順） */}
         {!list && !error && <Skeleton />}
         {list && all.length === 0 && <div className="px-6 pt-12 text-center text-sm text-mute">{project !== null ? "このプロジェクトのタスクはありません" : "タスクはありません。下の欄から足せます"}</div>}

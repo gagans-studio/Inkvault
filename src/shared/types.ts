@@ -450,6 +450,8 @@ export interface Project {
   lateTasks: number;
   nextDue: string | null;
   memos: number;
+  /** このプロジェクトに入っているものの総数（アーカイブしたメモ・完了したタスクも含む）。0 のときだけ消せる */
+  inUse: number;
   createdAt: number;
   updatedAt: number;
 }

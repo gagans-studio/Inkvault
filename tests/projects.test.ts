@@ -97,4 +97,29 @@ describe("プロジェクト（PJ）", () => {
     expect((await (await call("GET", "/api/projects?view=list")).json()).map((x: { name: string }) => x.name)).toEqual(["PJ1"]);
     expect((await call("GET", "/api/projects/999")).status).toBe(404);
   });
+
+  test("消せるのは、何も入っていないときだけ。アーカイブしたメモ・完了したタスクが残っていても消せない（画面と同じ数え方）", () => {
+    const { memos, tasks, projects } = setup();
+    const p = projects.create({ name: "空" }, 1000);
+    expect(projects.get(p.id)).toMatchObject({ inUse: 0 });
+
+    const m = memos.create({ title: "古いメモ", project: "空" } as never, "app");
+    memos.setArchived(m.id, true, "app");
+    // 画面の件数（アーカイブ外）は 0 でも、入っているので消せない
+    expect(projects.get(p.id)).toMatchObject({ memos: 0, openTasks: 0, inUse: 1 });
+    expect(() => projects.remove(p.id)).toThrow("残っている");
+
+    const t = tasks.create({ title: "済んだ", project: "空" }, "app");
+    tasks.setStatusBy(t.id, "done", "", "app");
+    expect(projects.get(p.id)).toMatchObject({ openTasks: 0, doneTasks: 1, inUse: 2 });
+    expect(() => projects.remove(p.id)).toThrow("残っている");
+
+    // まとめれば消せる
+    const into = projects.create({ name: "先" }, 2000);
+    projects.merge(p.id, into.id);
+    expect(projects.get(p.id)).toBeNull();
+    const q = projects.create({ name: "もう一つの空" }, 3000);
+    projects.remove(q.id);
+    expect(projects.get(q.id)).toBeNull();
+  });
 });

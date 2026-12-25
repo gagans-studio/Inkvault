@@ -5,7 +5,7 @@ import { ing } from "./dots";
 import type { EditorView } from "@codemirror/view";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AppTask, AppTaskEvent, AppTaskLinks, AppTaskList, MemoSummary, Snapshot } from "../shared/types";
-import { AliasIcon, FolderIcon, json } from "./memo-light";
+import { AliasIcon, FolderIcon, ProjectGlyph, json, useProjectEmojis } from "./memo-light";
 import { AliasField, BodyEditor, MdInsertButton, TagField } from "./memo-fields";
 import { insertMarkdown } from "./live-preview";
 import { Icon, ago } from "./ui";
@@ -327,6 +327,7 @@ export function TaskDetail({ id, snap, onChanged, onBack }: { id: number; snap: 
     await patch({ status: toDone ? "done" : "todo" });
   };
   const [pick, setPick] = useState<"project" | "due" | null>(null);
+  const emojis = useProjectEmojis();
 
   const sendComment = async () => {
     const text = comment.trim();
@@ -430,7 +431,8 @@ export function TaskDetail({ id, snap, onChanged, onBack }: { id: number; snap: 
                 <div className="flex items-center gap-3">
                   <span className="flex w-28 flex-none items-center gap-2 text-mute"><FolderIcon />プロジェクト</span>
                   <button onClick={() => setPick("project")} className="flex min-h-8 min-w-0 items-center rounded-lg px-2 text-left text-ink hover:bg-chip/60" aria-label={`プロジェクト: ${task.project ?? "なし"}`}>
-                    <span className={`truncate ${task.project ? "" : "text-mute"}`}>{task.project ?? "なし"}</span>
+                    {task.project && <span className="mr-1.5 flex-none text-mute"><ProjectGlyph emoji={emojis[task.project]} size={15} /></span>}
+                    <span className={`truncate ${task.project ? "" : "text-mute"}`}>{task.project ? task.project.split("/").join(" › ") : "なし"}</span>
                   </button>
                 </div>
                 <div className="flex items-start gap-3">

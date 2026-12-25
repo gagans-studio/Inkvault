@@ -63,9 +63,10 @@ export class ProjectStore {
            (SELECT COUNT(*) FROM tasks WHERE project_id = ? AND status = 'done') AS done,
            (SELECT COUNT(*) FROM tasks WHERE project_id = ? AND status = 'todo' AND due IS NOT NULL AND due < ?) AS late,
            (SELECT MIN(due) FROM tasks WHERE project_id = ? AND status = 'todo' AND due IS NOT NULL) AS next_due,
-           (SELECT COUNT(*) FROM memos WHERE project_id = ? AND archived_at IS NULL) + (SELECT COUNT(*) FROM vault_items WHERE project_id = ? AND archived_at IS NULL) AS memos`,
+           (SELECT COUNT(*) FROM memos WHERE project_id = ? AND archived_at IS NULL) + (SELECT COUNT(*) FROM vault_items WHERE project_id = ? AND archived_at IS NULL) AS memos,
+           (SELECT COUNT(*) FROM memos WHERE project_id = ?) + (SELECT COUNT(*) FROM vault_items WHERE project_id = ?) + (SELECT COUNT(*) FROM tasks WHERE project_id = ?) AS in_use`,
       )
-      .get(r.id, r.id, r.id, today(), r.id, r.id, r.id) as { open: number; done: number; late: number; next_due: string | null; memos: number };
+      .get(r.id, r.id, r.id, today(), r.id, r.id, r.id, r.id, r.id, r.id) as { open: number; done: number; late: number; next_due: string | null; memos: number; in_use: number };
     return {
       id: r.id,
       name: r.name,
@@ -77,6 +78,7 @@ export class ProjectStore {
       lateTasks: c.late,
       nextDue: c.next_due,
       memos: c.memos,
+      inUse: c.in_use,
       createdAt: r.created_at,
       updatedAt: r.updated_at ?? r.created_at,
     };
@@ -182,8 +184,8 @@ export class ProjectStore {
   remove(id: number) {
     const p = this.get(id);
     if (!p) throw new ProjectError("このプロジェクトは無い", 404);
-    const left = this.db.query("SELECT (SELECT COUNT(*) FROM memos WHERE project_id = ?1) + (SELECT COUNT(*) FROM vault_items WHERE project_id = ?1) + (SELECT COUNT(*) FROM tasks WHERE project_id = ?1) AS n").get(id) as { n: number };
-    if (left.n > 0) throw new ProjectError(`メモ・タスクが ${left.n} 件残っている。先にほかのプロジェクトにまとめる`, 409);
+    // アーカイブしたメモ・完了したタスクも数える（画面の「消す」の効き方と同じ）
+    if (p.inUse > 0) throw new ProjectError(`メモ・タスクが ${p.inUse} 件残っている（アーカイブ・完了したものも含む）。先にほかのプロジェクトにまとめる`, 409);
     this.db.query("DELETE FROM memo_projects WHERE id = ?").run(id);
   }
 
