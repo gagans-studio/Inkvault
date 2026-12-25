@@ -1,5 +1,5 @@
 // タスクの型・状態・同じ元を見分ける処理・DB の行の読み方
-import type { AppTask, AppTaskDoneReason, AppTaskEvent, AppTaskStatus, InboxKind } from "../shared/types";
+import type { AppTask, AppTaskDoneReason, AppTaskEvent, AppTaskStatus, TaskKind } from "../shared/types";
 import { parseAliases } from "../shared/aliases";
 import { parseChoices } from "../shared/choices";
 
@@ -7,12 +7,25 @@ export type TaskStatus = AppTaskStatus;
 
 export type TaskDoneReason = AppTaskDoneReason;
 
-export const TASK_STATUSES: TaskStatus[] = ["inbox", "todo", "doing", "done"];
+export const TASK_STATUSES: TaskStatus[] = ["todo", "done"];
+
+/** 古い端末・エージェントが送ってくる状態名（inbox・doing）。いまは Todo として受ける（未読は別の印） */
+export const LEGACY_OPEN = ["inbox", "doing"];
+
+/** 受け取った状態名を今の状態にそろえる。知らない名前は undefined */
+export function normalizeStatus(v: unknown): TaskStatus | undefined {
+  if (typeof v !== "string") return undefined;
+  if (LEGACY_OPEN.includes(v)) return "todo";
+  return (TASK_STATUSES as string[]).includes(v) ? (v as TaskStatus) : undefined;
+}
+
+/** 期日の無い Todo を見直す日までの日数 */
+export const REVIEW_DAYS = 7;
 
 /** 古い端末や inkvault-task が送ってくる状態名。受け取ったら Done（理由は不要）として扱う */
 export const LEGACY_DISMISSED = "dismissed";
 
-export const OPEN: TaskStatus[] = ["inbox", "todo", "doing"];
+export const OPEN: TaskStatus[] = ["todo"];
 
 export type Task = AppTask;
 
@@ -43,10 +56,10 @@ export interface TaskInput {
   /** 元の最後の動き（ms）。完了したタスクは、これが判断より後のときだけ開き直す */
   eventAt?: number | null;
   /**
-   * 新しく作るときの状態（既定は Inbox）。Inbox に入れるのは、オーナーに決めてほしい問いだけ。
-   * 計画の段・子は todo（オーナーがやる）か doing（エージェントがやる）で入れる。もうあるタスクの状態は変えない
+   * 新しく作るときの状態。省くと「未読の Todo」（オーナーに決めてほしい問いだけ入れる）。
+   * todo（または古い doing）を付けると、既読の Todo として入る（計画の段・子）。もうあるタスクの状態は変えない
    */
-  status?: "inbox" | "todo" | "doing";
+  status?: "todo" | "doing";
 }
 
 /** 元が無くなって自動で閉じたときの記録の書き手 */
@@ -56,11 +69,11 @@ export type UpsertResult = { action: "created" | "updated" | "unchanged" | "reop
 
 export const NAME_RE = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 
-export const STATUS_LABEL: Record<TaskStatus, string> = { inbox: "Inbox", todo: "Todo", doing: "AI-Driven", done: "Done" };
+export const STATUS_LABEL: Record<TaskStatus, string> = { todo: "Todo", done: "Done" };
 
 export const statusLabel = (status: TaskStatus, reason: TaskDoneReason | null) => (status === "done" && reason === "unneeded" ? "Done（不要）" : STATUS_LABEL[status]);
 
-export const KINDS: Record<string, InboxKind> = { confirm: "confirm", ops: "confirm", reply: "reply", todo: "todo" };
+export const KINDS: Record<string, TaskKind> = { confirm: "confirm", ops: "confirm", reply: "reply", todo: "todo" };
 
 export const clean = (s: string) => s.replace(/\s+/g, " ").trim();
 
@@ -118,7 +131,7 @@ export const TITLE_WINDOW_MS = 30 * 86_400_000;
 export const TAGS = "(SELECT GROUP_CONCAT(tag, char(31)) FROM task_tags WHERE task_id = t.id) AS tags_concat";
 
 /** 開いている子の数（一覧の「サブ n」） */
-export const OPEN_CHILDREN = "(SELECT COUNT(*) FROM tasks c WHERE c.parent_id = t.id AND c.status IN ('inbox','todo','doing')) AS open_children";
+export const OPEN_CHILDREN = "(SELECT COUNT(*) FROM tasks c WHERE c.parent_id = t.id AND c.status = 'todo') AS open_children";
 
 export interface Row {
   open_children?: number;
@@ -130,7 +143,7 @@ export interface Row {
   parent_id: number | null;
   title: string;
   body: string;
-  kind: InboxKind;
+  kind: TaskKind;
   status: TaskStatus;
   done_reason: TaskDoneReason | null;
   source: string;
@@ -145,7 +158,10 @@ export interface Row {
   kanban_id: string | null;
   event_at: number | null;
   decided_at: number | null;
-  inbox_at: number;
+  arrived_at: number;
+  unread: number;
+  review_at: string | null;
+  slept: number;
   created_at: number;
   updated_at: number;
 }
@@ -174,7 +190,10 @@ export const toTask = (r: Row): Task => ({
   kanbanId: r.kanban_id,
   eventAt: r.event_at,
   decidedAt: r.decided_at,
-  inboxAt: r.inbox_at,
+  unread: !!r.unread,
+  reviewAt: r.review_at ?? null,
+  slept: !!r.slept,
+  arrivedAt: r.arrived_at,
   createdAt: r.created_at,
   updatedAt: r.updated_at,
 });

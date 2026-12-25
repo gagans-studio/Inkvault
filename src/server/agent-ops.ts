@@ -5,7 +5,7 @@
 import type { AgentProfiles } from "./agent-profiles";
 import type { HabitStore } from "./habits";
 import { MemoError, type MemoStore } from "./memos";
-import { TASK_STATUSES, TaskError, type TaskStatus, type TaskStore } from "./tasks";
+import { normalizeStatus, TaskError, type TaskStatus, type TaskStore } from "./tasks";
 
 export class AgentOps {
   constructor(
@@ -107,7 +107,7 @@ export class AgentOps {
             project: str("project") ?? null,
             due: str("due") ?? null,
             eventAt: eventAt !== null && Number.isFinite(eventAt) ? eventAt : null,
-            status: a.status === "todo" || a.status === "doing" ? a.status : undefined,
+            status: a.status === "todo" || a.status === "doing" ? "todo" : undefined,
           },
           author,
         );
@@ -147,7 +147,7 @@ export class AgentOps {
         return t ? { ...t, events: tasks.events(t.id) } : null;
       }
       case "list": {
-        const status = Array.isArray(a.status) ? (a.status as string[]).filter((s): s is TaskStatus | "dismissed" => (TASK_STATUSES as string[]).includes(s) || s === "dismissed") : undefined;
+        const status = Array.isArray(a.status) ? (a.status as string[]).map((s) => (s === "dismissed" ? s : normalizeStatus(s))).filter((s): s is TaskStatus | "dismissed" => !!s) : undefined;
         return tasks.list({ status: status?.length ? status : undefined, source: str("source"), q: str("q"), limit: Number(a.limit) || 50 });
       }
       case "comment":

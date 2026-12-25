@@ -1,4 +1,4 @@
-// Inbox のカード・検索
+// 未読のカード・検索
 import { ActError } from "../hub";
 import type { SnoozeKind } from "../../shared/types";
 import { filterHits } from "../search";

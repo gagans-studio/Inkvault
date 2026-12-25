@@ -57,7 +57,6 @@ Android アプリは [Releases](../../../releases) から入れて、最初の�
 | `INKVAULT_HERMES_API` | Hermes の API を自分で指定するとき。無ければ自動で見つける |
 | `INKVAULT_OWNER_NAME`・`INKVAULT_DEVELOPER`・`INKVAULT_REPO_URL` | 呼び名の既定、設定に出す開発者とリポジトリ |
 | `INKVAULT_TASK_PREFIX` | タスク番号の頭（既定 `TASK`） |
-| `INKVAULT_STALE_DAYS` | タスクの「滞留」とみなす日数（最後に動いてから）。既定 `doing=1,todo=14,inbox=7`。書かない状態は既定のまま、`0` でその状態は見ない |
 
 ## モデルの追加候補（`/etc/inkvault-models.json`）
 

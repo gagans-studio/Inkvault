@@ -6,7 +6,7 @@ import type { RouteContext } from "./context";
 
 export function reportsRoutes({ app, cfg, hub, store, tasks, memos, habits }: RouteContext) {
   const nameOf = (id: string) => id === "me" ? cfg.ownerName : cfg.nameOf(id);
-  // レポート: タスク・自分のタスク・メモ・習慣・Inbox。データから組み立てる
+  // レポート: タスク・自分のタスク・メモ・習慣・未読。データから組み立てる
   app.get("/api/report", (c) => {
     const slides: ReportSlide[] = [];
     if (tasks) {
@@ -18,15 +18,15 @@ export function reportsRoutes({ app, cfg, hub, store, tasks, memos, habits }: Ro
     if (recent.length) slides.push({ kind: "memos", items: recent.map((m) => ({ id: m.id, title: m.title, project: m.project, excerpt: m.excerpt, at: m.updatedAt })) });
     const hs = habits?.overview().habits ?? [];
     if (hs.length) slides.push({ kind: "habits", items: hs });
-    const inbox = hub.cards();
-    slides.push({ kind: "waiting", items: inbox.slice(0, 4).map((x) => ({ key: x.key, agent: nameOf(x.agent), label: x.statusLabel, title: x.title })) });
+    const unread = hub.cards();
+    slides.push({ kind: "waiting", items: unread.slice(0, 4).map((x) => ({ key: x.key, agent: nameOf(x.agent), label: x.statusLabel, title: x.title })) });
     const now = Date.now();
     const r: Report = { at: now, hours: 24, slides };
     hub.search.upsert("report", new Date(now).toISOString().slice(0, 10), "レポート", reportText(r), now);
     return c.json(r);
   });
 
-  // 下のメニューの数字: ホーム＝Inbox のカード＋root の承認待ち、ウォッチング＝止まっているカード、システム＝root の承認待ち
+  // 下のメニューの数字: ホーム＝未読のカード＋root の承認待ち、ウォッチング＝止まっているカード、システム＝root の承認待ち
   // 速さの記録（設定の VPS に出す）
   let perfLog: PerfLog | null = null;
   const perf = () => (perfLog ??= new PerfLog(store.db));
@@ -37,7 +37,7 @@ export function reportsRoutes({ app, cfg, hub, store, tasks, memos, habits }: Ro
   });
   app.get("/api/perf", (c) => c.json(perf().summary()));
 
-  // ホーム画面のウィジェット（APK、TASK-249）: Inbox の枚数と一番上の1枚だけ。軽く返す
+  // ホーム画面のウィジェット（APK、TASK-249）: 未読の枚数と一番上の1枚だけ。軽く返す
   app.get("/api/widget", (c) => {
     const cards = hub.cards();
     const top = cards[0];

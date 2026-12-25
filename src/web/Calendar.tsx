@@ -250,7 +250,7 @@ export function Calendar({ snap }: { snap?: Snapshot | null }) {
     const jobs: Promise<void>[] = [];
     for (let d = a; d <= b; d = shiftDay(d, SPAN)) {
       const e = shiftDay(d, SPAN - 1) < b ? shiftDay(d, SPAN - 1) : b;
-      jobs.push(fetchTaskList(new URLSearchParams({ status: "inbox,todo,doing,done", dueFrom: d, dueTo: e })).then((l) => void out.push(...l.tasks)));
+      jobs.push(fetchTaskList(new URLSearchParams({ status: "todo,done", dueFrom: d, dueTo: e })).then((l) => void out.push(...l.tasks)));
     }
     await Promise.all(jobs);
     return out;

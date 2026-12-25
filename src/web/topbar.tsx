@@ -1,6 +1,6 @@
 // アプリの上のバー。左に今いる場所、右に検索・接続の状態。メニューのボタンは画面の右端・縦の中央に浮かせる（扇の中心と同じ位置）。
-// メニューのボタン: 押す → Inbox / 長押し（スマホ）・右クリック（PC）→ 扇形のメニュー。
-// Inbox は扇に入れない（ボタンを押す）。画面の右端・縦の中央を中心に、左向きの半円（180°）で、内側の輪（よく使う3つ: Tasks・Memos・Vault）と外側の輪（残りすべて）が、すき間なく並ぶ。
+// メニューのボタン: 押す → タスク / 長押し（スマホ）・右クリック（PC）→ 扇形のメニュー。
+// タスクは扇に入れない（ボタンを押す）。画面の右端・縦の中央を中心に、左向きの半円（180°）で、内側の輪（よく使う2つ: Vault・Memos）と外側の輪（残りすべて）が、すき間なく並ぶ。
 // スマホは指を離した項目へ移る（指をそのまま半円までずらして離す）。どこも選ばず離したら、そのまま残して押して選ぶ。PC は項目を押す。
 import { useEffect, useRef, useState } from "react";
 import { Badge, Icon, MENU, useBadges } from "./ui";
@@ -16,7 +16,7 @@ const GAP = 3; // 扇どうしのすき間（px）
 
 type Item = (typeof MENU)[number];
 
-/** 扇に並べる項目。Inbox は右上のボタンを押せば開くので、扇には入れない（その分、1つあたりの角度が広がって文字が収まる） */
+/** 扇に並べる項目。タスクは右端のボタンを押せば開くので、扇には入れない（その分、1つあたりの角度が広がって文字が収まる） */
 const FAN = MENU.filter((m) => m.href !== "#/");
 
 /** 押している間・メニューを出している間は、ページ全体で文字の選択をさせない（スマホの長押しで文字が選ばれる対策） */
@@ -182,7 +182,7 @@ export function TopBar({ online }: { online: boolean }) {
     <header className="flex flex-none items-center gap-1 border-b border-line/60 bg-ground px-3 pb-1.5 pt-[max(env(safe-area-inset-top),6px)]" style={{ minHeight: "var(--topbar-h)" }}>
       <a href={here?.href ?? "#/"} className="flex min-w-0 items-center gap-2 px-1 text-[15px] font-bold text-ink no-underline">
         <Icon name={here?.icon ?? "chat"} size={18} />
-        <span className="truncate">{here?.label ?? "Inbox"}</span>
+        <span className="truncate">{here?.label ?? "Tasks"}</span>
       </a>
       <div className="ml-auto flex items-center gap-0.5">
         {!online && <span title="接続を待っています" aria-label="接続を待っています" className="mr-1 flex size-6 items-center justify-center rounded-full bg-orange text-[12px] font-bold text-white">!</span>}
@@ -194,7 +194,7 @@ export function TopBar({ online }: { online: boolean }) {
           aria-label="Menu"
           aria-haspopup="menu"
           aria-expanded={!!radial}
-          title="Inbox（長押し・右クリックでメニュー）"
+          title="タスク（長押し・右クリックでメニュー）"
           className="fixed right-2.5 top-1/2 z-30 flex size-10 -translate-y-1/2 select-none items-center justify-center rounded-full border border-line bg-panel/90 text-ink shadow-md hover:bg-chip [-webkit-touch-callout:none] [touch-action:none] [-webkit-user-select:none]"
           onPointerDown={(e) => {
             if (e.button !== 0) return;
@@ -219,7 +219,7 @@ export function TopBar({ online }: { online: boolean }) {
           onPointerUp={(e) => {
             if (timer.current) clearTimeout(timer.current);
             timer.current = null;
-            if (!longed.current) return void (location.hash = "#/"); // 普通に押したら Inbox
+            if (!longed.current) return void (location.hash = "#/"); // 普通に押したらタスク
             const pick = radial && !radial.sticky ? nearest(e.clientX, e.clientY, radial) : null;
             if (pick !== null) go(layout(radial!.x, radial!.y)[pick].m);
             else if (radial) setRadial({ ...radial, sticky: true }); // どこも選ばず離したら、押して選べる形で残す

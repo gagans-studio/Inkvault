@@ -143,7 +143,7 @@ function Slide({ s, snap }: { s: ReportSlide; snap: Snapshot | null }) {
       return (
         <div className="mt-3 flex flex-col gap-3.5">
           <Badge name="hourglass" />
-          <div className="gh-rise mb-1.5 mt-2 text-[26px] font-bold leading-tight md:text-[34px]" style={delay(0)}>{ownerName()}の<br />Inbox</div>
+          <div className="gh-rise mb-1.5 mt-2 text-[26px] font-bold leading-tight md:text-[34px]" style={delay(0)}>{ownerName()}の<br />未読</div>
           {s.items.length === 0 && <div className="gh-rise text-base" style={delay(1)}>いまは何もありません</div>}
           <div className="flex flex-col gap-3.5 md:grid md:grid-cols-2 lg:grid-cols-3 [&>*]:min-w-0">
           {s.items.map((i, k) => (
@@ -162,7 +162,7 @@ function Slide({ s, snap }: { s: ReportSlide; snap: Snapshot | null }) {
 }
 
 function slideTitle(s: ReportSlide): string {
-  return { memos: "最近のメモ", habits: "今日の習慣", waiting: "Inbox", tasks: "今日と今週のタスク", mine: "自分のタスク" }[s.kind];
+  return { memos: "最近のメモ", habits: "今日の習慣", waiting: "未読", tasks: "今日と今週のタスク", mine: "自分のタスク" }[s.kind];
 }
 
 export function Report({ snap }: { snap: Snapshot | null }) {
@@ -234,7 +234,7 @@ export function Report({ snap }: { snap: Snapshot | null }) {
     const res = await fetch("/api/apptasks", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ title: note.trim().split("\n")[0].slice(0, 80), body: `${note.trim()}\n\n（レポート「${slideTitle(s)}」より）`, status: "inbox" }),
+      body: JSON.stringify({ title: note.trim().split("\n")[0].slice(0, 80), body: `${note.trim()}\n\n（レポート「${slideTitle(s)}」より）` }),
     });
     if (res.ok) {
       setSaved("カードにしました");

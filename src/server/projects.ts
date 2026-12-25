@@ -59,10 +59,10 @@ export class ProjectStore {
     const c = this.db
       .query(
         `SELECT
-           (SELECT COUNT(*) FROM tasks WHERE project_id = ? AND status IN ('inbox','todo','doing')) AS open,
+           (SELECT COUNT(*) FROM tasks WHERE project_id = ? AND status = 'todo') AS open,
            (SELECT COUNT(*) FROM tasks WHERE project_id = ? AND status = 'done') AS done,
-           (SELECT COUNT(*) FROM tasks WHERE project_id = ? AND status IN ('inbox','todo','doing') AND due IS NOT NULL AND due < ?) AS late,
-           (SELECT MIN(due) FROM tasks WHERE project_id = ? AND status IN ('inbox','todo','doing') AND due IS NOT NULL) AS next_due,
+           (SELECT COUNT(*) FROM tasks WHERE project_id = ? AND status = 'todo' AND due IS NOT NULL AND due < ?) AS late,
+           (SELECT MIN(due) FROM tasks WHERE project_id = ? AND status = 'todo' AND due IS NOT NULL) AS next_due,
            (SELECT COUNT(*) FROM memos WHERE project_id = ? AND archived_at IS NULL) + (SELECT COUNT(*) FROM vault_items WHERE project_id = ? AND archived_at IS NULL) AS memos`,
       )
       .get(r.id, r.id, r.id, today(), r.id, r.id, r.id) as { open: number; done: number; late: number; next_due: string | null; memos: number };
@@ -132,7 +132,7 @@ export class ProjectStore {
   detail(id: number): ProjectDetail {
     const p = this.get(id);
     if (!p) throw new ProjectError("このプロジェクトは無い", 404);
-    const open: AppTask[] = this.tasks.list({ status: ["inbox", "todo", "doing"], project: p.name, limit: 500 });
+    const open: AppTask[] = this.tasks.list({ status: ["todo"], project: p.name, limit: 500 });
     const done: AppTask[] = this.tasks.list({ status: ["done"], project: p.name, limit: 20 });
     const memos: MemoSummary[] = this.memos.list({ project: p.name, limit: 200 }).memos;
     return { project: p, tasks: open, doneTasks: done, memos };
@@ -152,10 +152,10 @@ export class ProjectStore {
       return ts.filter((t) => !t.parentId || !ids.has(t.parentId));
     };
     const projects = this.list().map((p) => {
-      const all = this.tasks.list({ status: ["inbox", "todo", "doing"], project: p.name, limit: 500 });
+      const all = this.tasks.list({ status: ["todo"], project: p.name, limit: 500 });
       return { ...p, tasks: top(all).slice(0, perProject), urgent: near(all), recentMemos: this.memos.list({ project: p.name, limit: 3 }).memos };
     });
-    const noneTasks = this.tasks.list({ status: ["inbox", "todo", "doing"], project: "", limit: 500 });
+    const noneTasks = this.tasks.list({ status: ["todo"], project: "", limit: 500 });
     const noneMemos = this.memos.list({ project: "", limit: 200 }).memos;
     const noneDone = (this.db.query("SELECT COUNT(*) AS n FROM tasks WHERE project_id IS NULL AND status = 'done'").get() as { n: number }).n;
     return { projects, none: { tasks: top(noneTasks).slice(0, perProject), urgent: near(noneTasks), recentMemos: noneMemos.slice(0, 3), openTasks: noneTasks.length, doneTasks: noneDone, memos: noneMemos.length } };

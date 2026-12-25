@@ -1,16 +1,16 @@
 // アプリのタスク（カンバンの /api/tasks とは別）
 import { type Context } from "hono";
-import { TASK_STATUSES, TaskError, type TaskStatus } from "../tasks";
-import { LEGACY_DISMISSED, statusLabel, type TaskDoneReason } from "../task-model";
+import { TaskError, type TaskStatus } from "../tasks";
+import { LEGACY_DISMISSED, normalizeStatus, statusLabel, type TaskDoneReason } from "../task-model";
 import type { RouteContext } from "./context";
 import { memoIdOf } from "../../shared/memo-ref";
 import { isTaskSort, type TaskSort } from "../../shared/task-sort";
 
-export function tasksRoutes({ app, cfg, hub, memos, tasks }: RouteContext) {
+export function tasksRoutes({ app, hub, memos, tasks }: RouteContext) {
   // ---- 番号のバッジ（TASK-123）: 状態とリンク ----
   app.get("/api/apptasks-badges", (c) => {
     const ids = (c.req.query("ids") ?? "").split(",").map((s) => s.trim()).filter(Boolean).slice(0, 100);
-    const STATE_TYPE: Record<TaskStatus, string> = { inbox: "unstarted", todo: "unstarted", doing: "started", done: "completed" };
+    const STATE_TYPE: Record<TaskStatus, string> = { todo: "unstarted", done: "completed" };
     return c.json({
       issues: Object.fromEntries(
         ids.map((id) => {
@@ -34,14 +34,15 @@ export function tasksRoutes({ app, cfg, hub, memos, tasks }: RouteContext) {
     return id;
   };
   // 古い端末は dismissed を送ってくる（Done・理由は不要として受ける）
-  const statusOf = (v: unknown): TaskStatus | undefined => (v === LEGACY_DISMISSED ? "done" : typeof v === "string" && (TASK_STATUSES as string[]).includes(v) ? (v as TaskStatus) : undefined);
+  const statusOf = (v: unknown): TaskStatus | undefined => (v === LEGACY_DISMISSED ? "done" : normalizeStatus(v));
   const doneReasonOf = (b: Record<string, unknown>): TaskDoneReason | null | undefined => (b.status === LEGACY_DISMISSED || b.doneReason === "unneeded" ? "unneeded" : b.doneReason === null ? null : undefined);
   const dayParam = (v: string | undefined) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined);
   app.get("/api/apptasks", (c) => {
     if (!tasks) return c.json({ ok: false, error: "タスクは使えない" }, 404);
     const status = (c.req.query("status") ?? "").split(",").map(statusOf).filter((s): s is TaskStatus => !!s);
+    const doneFrom = Number(c.req.query("doneFrom"));
     const project = c.req.query("project");
-    return c.json(tasks.view({ status: status.length ? status : undefined, q: (c.req.query("q") ?? "").slice(0, 200), project: project === undefined ? null : project, tag: c.req.query("tag") || null, projects: c.req.queries("projects"), tags: c.req.queries("tags")?.filter(Boolean), tagMode: c.req.query("tagMode") === "or" ? "or" : "and", sort: isTaskSort(c.req.query("sort")) ? (c.req.query("sort") as TaskSort) : undefined, hideDoneApprovals: c.req.query("approvals") !== "1", dueFrom: dayParam(c.req.query("dueFrom")), dueTo: dayParam(c.req.query("dueTo")), stale: c.req.query("stale") === "1", staleRule: cfg.staleRule }));
+    return c.json(tasks.view({ status: status.length ? status : undefined, q: (c.req.query("q") ?? "").slice(0, 200), project: project === undefined ? null : project, tag: c.req.query("tag") || null, projects: c.req.queries("projects"), tags: c.req.queries("tags")?.filter(Boolean), tagMode: c.req.query("tagMode") === "or" ? "or" : "and", sort: isTaskSort(c.req.query("sort")) ? (c.req.query("sort") as TaskSort) : undefined, hideDoneApprovals: c.req.query("approvals") !== "1", dueFrom: dayParam(c.req.query("dueFrom")), dueTo: dayParam(c.req.query("dueTo")), doneFrom: Number.isFinite(doneFrom) && doneFrom > 0 ? doneFrom : undefined }));
   });
   app.get("/api/apptasks/:id", (c) => {
     try {
@@ -96,6 +97,7 @@ export function tasksRoutes({ app, cfg, hub, memos, tasks }: RouteContext) {
           tags: Array.isArray(b.tags) ? (b.tags as unknown[]).filter((x): x is string => typeof x === "string") : undefined,
           aliases: Array.isArray(b.aliases) ? (b.aliases as unknown[]).filter((x): x is string => typeof x === "string") : undefined,
           note: str("note"),
+          sleepUntil: typeof b.sleepUntil === "string" || b.sleepUntil === null ? (b.sleepUntil as string | null) : undefined,
           baseUpdatedAt: typeof b.baseUpdatedAt === "number" ? b.baseUpdatedAt : undefined,
         },
         "app",
@@ -106,7 +108,18 @@ export function tasksRoutes({ app, cfg, hub, memos, tasks }: RouteContext) {
       return taskFail(c, e);
     }
   });
-  // 消す（長押しのメニュー）。Inbox のカードも一緒に消える
+  // 開いた（既読にする）
+  app.post("/api/apptasks/:id/read", (c) => {
+    try {
+      if (!tasks) throw new TaskError("タスクは使えない", 404);
+      const t = tasks.markRead(taskId(c));
+      hub.changed();
+      return c.json(t);
+    } catch (e) {
+      return taskFail(c, e);
+    }
+  });
+  // 消す（長押しのメニュー）。未読のカードも一緒に消える
   app.delete("/api/apptasks/:id", (c) => {
     try {
       if (!tasks) throw new TaskError("タスクは使えない", 404);

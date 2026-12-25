@@ -39,17 +39,17 @@ cron では最初の行に `[CRON_FAILURE]` を書き、次の行に上の一文
 
 1. `terminal` で JST の今日 `YYYY-MM-DD` を確認する。
 2. MCP の `task_list` を2回呼び、結果の JSON を、そのまま1つのファイルにまとめる（`{"open": <1回目の結果の配列>, "closed": <2回目の結果の配列>}`。中身は手で書き換えない）。
-   - 1回目: `status: ["inbox","todo","doing"]`、`limit: 500`（開いているタスク）
+   - 1回目: `status: ["todo"]`、`limit: 500`（開いているタスク）
    - 2回目: `status: ["done"]`、`limit: 200`（済み・不要。直近24時間のものだけはスクリプトが選ぶ）
 3. `terminal`（本文は **スクリプトにだけ** 作らせる。手で Markdown を組まない）:
    `python3 <this-skill>/scripts/tasks_report_json.py < まとめたファイル | python3 <this-skill>/scripts/format_task_report.py --today YYYY-MM-DD --mode todo|morning|evening`
-   - `tasks_report_json.py` は、そのファイルを `format_task_report.py` が読む形（`issues` 配列）にする。状態は Inbox・やる→Todo、任せた→In Progress、返事待ち→In Review、済み→Done、不要→Canceled
+   - `tasks_report_json.py` は、そのファイルを `format_task_report.py` が読む形（`issues` 配列）にする。状態は やる→Todo、返事待ち→In Review、済み→Done、不要→Canceled
 4. stdout をそのまま投稿する。**タスク番号の の番号は本文に出さない**（スクリプトが保証）。
 5. スナップショットは `--snapshot --fetched-at 'YYYY-MM-DD HH:MM JST'` の stdout で `~/work/タスク報告_前回.md` を上書きする（同じく `tasks_report_json.py` の出力を入れる）。ここだけ番号を残す。
 
 `mode`: 試し・Todo 表示は `todo`。定時朝は `morning`、定時夜は `evening`。cron ではタスクを書き換えない。
 
-- 期限が近い・過ぎたタスクは、アプリのホームにも出るので、受信箱（`inbox-card`）に登録し直さない。
+- 期限が近い・過ぎたタスクは、アプリのホームにも出るので、`inbox-card` で登録し直さない。
 
 完了条件: stdout が下の Format と一致し、本文に `タスク番号の` がない。
 
@@ -68,7 +68,7 @@ cron では最初の行に `[CRON_FAILURE]` を書き、次の行に上の一文
 🧳 **夏の旅行**
 - タイトル
 
-## ToDo　※Inbox・やる。h2。アイコンなし
+## ToDo　※やる（未読も含む）。h2。アイコンなし
 🛍️ **example**
 - タイトル
 
@@ -78,13 +78,12 @@ cron では最初の行に `[CRON_FAILURE]` を書き、次の行に上の一文
 
 🌙 **今日の振り返り**　（evening のみ）
 
--# ToDo n / In Processing n / Inbox n
+-# ToDo n / In Processing n
 ```
 
 - **本日締め切り** と **期限切れ・近い** は絵文字＋太字（h2 にしない）。In Processing / ToDo は `## ` のみで絵文字なし。
 - **期限切れ・近い**: `dueDate < 今日`、または `今日 < dueDate <= 今日+3日`（今日本体は入れない）。
 - 期限がある行は末尾 `（期限 MM/DD）`。
-- Inbox はアプリのタスクには無い。空なので見出しごと省かれる。
 - プロジェクト絵文字の正はスクリプトの `PROJECT_EMOJI`（未設定 📁、なし 📂）。
 
 ## Pitfalls

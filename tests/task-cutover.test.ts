@@ -47,8 +47,6 @@ describe("タスクの番号・レポート・バッジ", () => {
     s.create({ title: "新しい期限なし" }, "app", now - day);
     s.create({ title: "古い期限なし" }, "app", now - 30 * day);
     s.create({ title: "期限あり", due: "2026-11-20" }, "app", now);
-    s.create({ title: "AI に任せた", status: "doing" }, "app", now);
-    s.create({ title: "Inbox", status: "inbox" }, "app", now);
     const d = s.create({ title: "済んだ" }, "app", now);
     s.update(d.id, { status: "done" }, "app", now);
     const mine = s.summary(now).mine;

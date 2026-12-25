@@ -9,7 +9,7 @@ import { AliasIcon, FolderIcon, json } from "./memo-light";
 import { AliasField, BodyEditor, MdInsertButton, ProjectField, TagField } from "./memo-fields";
 import { insertMarkdown } from "./live-preview";
 import { Icon, ago } from "./ui";
-import { STATUS_LABEL, SOURCE_LABEL, STATUS_DOT, OPEN, UNDONE_LABEL, taskDot, dueLabel, DUE_CLS, TaskRow } from "./TaskRow";
+import { STATUS_LABEL, SOURCE_LABEL, STATUS_DOT, OPEN, taskDot, dueLabel, DUE_CLS, TaskRow } from "./TaskRow";
 import { AddField } from "./AddField";
 import { createTask, fetchTask, patchTask } from "./task-db";
 import { CopyRef } from "./touch";
@@ -45,7 +45,7 @@ function LinkPicker({ selfId, exclude, onPick, onClose }: { selfId: number; excl
   const [q, setQ] = useState("");
   const [hits, setHits] = useState<AppTask[]>([]);
   useEffect(() => {
-    const p = new URLSearchParams({ status: "inbox,todo,doing,done" });
+    const p = new URLSearchParams({ status: "todo,done" });
     if (q.trim()) p.set("q", q.trim());
     const tm = setTimeout(
       () =>
@@ -217,7 +217,7 @@ function LinksSection({ id, task, links, snap, onChanged }: { id: number; task: 
   );
 }
 
-const KIND_LABEL: Record<AppTaskEvent["kind"], string> = { create: "登録", update: "更新", reopen: "Inbox へ", decide: "判断", kanban: "任せ中へ", done: "完了", comment: "コメント", ignored: "無視" };
+const KIND_LABEL: Record<AppTaskEvent["kind"], string> = { create: "登録", update: "更新", reopen: "未読で Todo へ", decide: "判断", kanban: "任せ中へ", done: "完了", comment: "コメント", ignored: "無視" };
 
 function StatusButton({ status, on, outlined, onPick }: { status: AppTaskStatus; on: boolean; outlined?: boolean; onPick: () => void }) {
   return (
@@ -362,7 +362,7 @@ export function TaskDetail({ id, snap, onChanged, onBack }: { id: number; snap: 
             <>
               {card && (
                 <a href={`#/card/${encodeURIComponent(card)}`} className="mb-3 flex items-center gap-2 rounded-xl border border-orange/40 bg-orange-soft px-3 py-2.5 text-[13px] font-semibold text-orange-ink no-underline">
-                  Inbox にあります。カードで選ぶ <span className="ml-auto">›</span>
+                  未読のカードがあります。カードで選ぶ <span className="ml-auto">›</span>
                 </a>
               )}
               <textarea
@@ -382,12 +382,9 @@ export function TaskDetail({ id, snap, onChanged, onBack }: { id: number; snap: 
 
               {/* 状態 */}
               <div className="mt-5 flex max-w-[440px] items-center gap-1" role="radiogroup" aria-label="状態">
-                <div className={`relative flex min-w-0 flex-1 items-center justify-between rounded-pill border p-0.5 ${closed ? "border-line" : "border-ink"}`} role="group" aria-label={UNDONE_LABEL}>
-                  <span className={`absolute -top-2 left-3 bg-ground px-1 text-[10px] font-semibold leading-none ${closed ? "text-mute" : "text-ink"}`}>{UNDONE_LABEL}</span>
-                  {OPEN.map((s) => (
-                    <StatusButton key={s} status={s} on={task.status === s} onPick={() => void setStatus(s)} />
-                  ))}
-                </div>
+                {OPEN.map((s) => (
+                  <StatusButton key={s} status={s} on={task.status === s} outlined onPick={() => void setStatus(s)} />
+                ))}
                 <StatusButton status="done" on={task.status === "done"} outlined onPick={() => void setStatus("done")} />
               </div>
               {closed && (

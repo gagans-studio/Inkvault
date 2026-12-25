@@ -14,7 +14,7 @@ export function reportText(r: Report): string {
         case "habits":
           return s.items.map((h) => `${h.name} ${h.streak}日`).join("\n");
         case "waiting":
-          return `Inbox ${s.items.length} 件\n${s.items.map((i) => `${i.agent} ${i.label}: ${i.title}`).join("\n")}`;
+          return `未読 ${s.items.length} 件\n${s.items.map((i) => `${i.agent} ${i.label}: ${i.title}`).join("\n")}`;
       }
     })
     .join("\n");

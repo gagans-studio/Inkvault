@@ -1,4 +1,4 @@
-// 共有メニュー（#/share/<id>）から来たもの。題名と文・URL を Inbox のタスクにする（添付ファイルは取り込まない）。
+// 共有メニュー（#/share/<id>）から来たもの。題名と文・URL を タスクにする（添付ファイルは取り込まない）。
 import { ing, Dots } from "./dots";
 import { useEffect, useState } from "react";
 import type { ShareInfo } from "../shared/types";
@@ -16,7 +16,7 @@ export function Share({ id }: { id: string }) {
       const body = [info.text && info.text !== info.url ? info.text : "", info.url].filter(Boolean).join("\n");
       const title = (info.title || info.text || info.url || "共有されたもの").split("\n")[0].slice(0, 80);
       if (!alive) return;
-      const made = await fetch("/api/apptasks", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title, body, status: "inbox" }) });
+      const made = await fetch("/api/apptasks", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title, body }) });
       if (!made.ok) throw new Error(((await made.json().catch(() => ({}))) as { error?: string }).error ?? `HTTP ${made.status}`);
       await fetch(`/api/shares/${id}`, { method: "DELETE" }).catch(() => {});
       location.replace("#/");
@@ -34,7 +34,7 @@ export function Share({ id }: { id: string }) {
           <a href="#/" className="rounded-pill border border-line-2 px-5 py-3 text-sm">ホームへ</a>
         </>
       ) : (
-        <p className="text-sm text-mute">Inbox に取り込んでいます<Dots /></p>
+        <p className="text-sm text-mute">タスクに取り込んでいます<Dots /></p>
       )}
     </div>
   );

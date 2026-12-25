@@ -3,9 +3,9 @@
 
   python3 tasks_report_json.py < tasks.json | python3 format_task_report.py --today YYYY-MM-DD --mode morning
 
-- 入力（標準入力）: {"open": [開いているタスク（Inbox・やる・任せた）], "closed": [済み・不要のタスク]}。どちらも task_list の結果そのまま
+- 入力（標準入力）: {"open": [開いているタスク（やる）], "closed": [済み・不要のタスク]}。どちらも task_list の結果そのまま
 - 開いているタスクと、直近24時間（--hours）に済み・不要になったタスクを出す
-- 状態は一般的な名前に寄せる: Inbox・やる → Todo、任せた → In Progress、済み → Done、不要 → Canceled
+- 状態は一般的な名前に寄せる: やる → Todo、済み → Done、不要 → Canceled
 - id は番号（TASK-123）、parentId は親の番号。本文に ID を出さないのは format_task_report.py の役目
 """
 import argparse

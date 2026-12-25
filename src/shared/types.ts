@@ -55,9 +55,9 @@ export interface TaskRef {
 export type SnoozeKind = "3h" | "morning" | "week";
 
 /** 受信箱のカード（エージェントが「オーナーに見てほしい」と起こしたもの）の種類 */
-export type InboxKind = "confirm" | "reply" | "todo";
+export type TaskKind = "confirm" | "reply" | "todo";
 
-export type CardKind = "blocked" | "review" | "triage" | "permission" | "note" | InboxKind;
+export type CardKind = "blocked" | "review" | "triage" | "permission" | "note" | TaskKind;
 
 export interface CardOption {
   id: string;
@@ -114,7 +114,7 @@ export interface Card {
   snoozedUntil?: number;
   /** アプリのタスク（TASK-173）から作ったカード: タスクの番号 */
   appTaskId?: number;
-  /** カンバン・承認依頼・メモのカードを記録している、Inbox のタスク（「カード＝Inbox のタスク」） */
+  /** カンバン・承認依頼・メモのカードを記録している、未読のタスク（「カード＝未読のタスク」） */
   recordTaskId?: number;
   /** カードのタスクの番号（TASK-123）。右上に出して、押すとタスクを開く */
   recordRef?: string;
@@ -347,10 +347,10 @@ export interface MemoList {
 
 /** タスク（TASK-173）。見回りが元の ID 付きで登録したもの・オーナーが画面で足したもの */
 /**
- * タスクの状態は4つ: Inbox（inbox。ホームにカードが出る）・Todo（todo）・AI-Driven（doing）・Done（done）。前の3つをまとめて Undone と呼ぶ。
- * 「不要」は状態ではなく Done の理由（doneReason）。返事待ち（waiting）はやめた（完了にしておけば、元に新しい動きがあると Inbox に戻る）
+ * タスクの状態は2つ: Todo（todo）と Done（done）。まだ開いていないものは状態ではなく「未読」（unread）で表す。
+ * 「不要」は状態ではなく Done の理由（doneReason）。返事待ち（waiting）はやめた（完了にしておけば、元に新しい動きがあると未読で Todo に戻る）
  */
-export type AppTaskStatus = "inbox" | "todo" | "doing" | "done";
+export type AppTaskStatus = "todo" | "done";
 /** Done の理由。null は普通の完了 */
 export type AppTaskDoneReason = "unneeded";
 
@@ -374,7 +374,7 @@ export interface AppTask {
   aliases?: string[];
   title: string;
   body: string;
-  kind: InboxKind;
+  kind: TaskKind;
   status: AppTaskStatus;
   doneReason: AppTaskDoneReason | null;
   /** mail / beeper / ops / app（画面で足したもの）など */
@@ -394,8 +394,14 @@ export interface AppTask {
   /** 元の最後の動き（新しいメールが来た時刻など） */
   eventAt: number | null;
   decidedAt: number | null;
-  /** Inbox（inbox）になった時刻 */
-  inboxAt: number;
+  /** 未読: まだ開いていない（見回りやエージェントが入れたもの）。開くと既読になる */
+  unread: boolean;
+  /** 見直しの日（YYYY-MM-DD）。期日の無い Todo にだけある。この日が来たら一覧の先頭に「見直し」で出る */
+  reviewAt: string | null;
+  /** 寝かせている（見直しの日まで、期日なしと同じ列に薄く出す）。 */
+  slept: boolean;
+  /** 届いた（未読になった）時刻 */
+  arrivedAt: number;
   createdAt: number;
   updatedAt: number;
 }
@@ -427,7 +433,7 @@ export interface AppTaskList {
   /** 開いているタスクの、タグごとの件数（絞り込みの選び肢）。前の版のサーバーには無い */
   tags?: { name: string; count: number }[];
   /** 滞留（最後に動いてからしきい値の日数を過ぎた開いているタスク）。しきい値と、状態ごとの件数（プロジェクトと語の絞り込みは反映） */
-  stale?: { rule: import("./stale").StaleRule; counts: Record<import("./stale").StaleStatus, number> };
+
 }
 
 /** プロジェクト（PJ）。メモとタスクで共通 */
@@ -580,7 +586,7 @@ export interface AppNotice {
   id: number;
   at: number;
   type: "notice";
-  /** card＝Inbox、reply＝エージェントの返事、system＝デプロイ・root など */
+  /** card＝未読、reply＝エージェントの返事、system＝デプロイ・root など */
   kind: "card" | "reply" | "system";
   /** 同じ key の通知は上書きし、clear で消す（カードの key など） */
   key: string;

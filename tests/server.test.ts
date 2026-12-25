@@ -16,7 +16,7 @@ const NOW = 1_800_000_000_000;
 const NONE = { snoozedUntil: new Map<string, number>(), decidedAt: new Map<string, number>() };
 const mail = (over: Record<string, unknown> = {}) => ({ source: "mail", key: "thread-1", title: "田中商事 請求書", body: "返信の要否", kind: "reply", ...over });
 
-/** Inbox のタスクが2件ある状態 */
+/** 未読 のタスクが2件ある状態 */
 function setup() {
   const store = new Store(":memory:");
   const tasks = new TaskStore(store.db);
@@ -28,9 +28,9 @@ function setup() {
 }
 
 describe("model", () => {
-  test("Inbox のタスクがカードになる。選択肢はエージェントが付けたもの＋あとで・完了・不要", () => {
+  test("未読 のタスクがカードになる。選択肢はエージェントが付けたもの＋あとで・完了・不要", () => {
     const { tasks, a, b } = setup();
-    const cards = deriveCards([], NONE, tasks.inbox(), Date.now());
+    const cards = deriveCards([], NONE, tasks.unread(), Date.now());
     expect(cards.map((c) => c.appTaskId).sort()).toEqual([a.id, b.id].sort());
     const ca = cards.find((c) => c.appTaskId === a.id)!;
     expect(ca.options.map((o) => o.id)).toEqual(["choice-1", "later", "ok", "dismiss"]);
@@ -42,7 +42,7 @@ describe("model", () => {
     const tasks = new TaskStore(new Store(":memory:").db);
     const mk = (k: string, hoursAgo: number) => tasks.upsert(mail({ key: k, title: k }), "hermes/default", NOW - hoursAgo * 3600_000).task;
     for (const [k, h] of [["new", 1], ["old8", 8], ["mid", 2], ["old5", 5]] as const) mk(k, h);
-    const cards = deriveCards([], NONE, tasks.inbox(), NOW);
+    const cards = deriveCards([], NONE, tasks.unread(), NOW);
     expect(cards.map((c) => c.title)).toEqual(["old8", "old5", "new", "mid"]);
     expect(staleHours(cards[0], NOW)).toBe(8);
     expect(staleHours(cards[2], NOW)).toBeNull();
@@ -52,7 +52,7 @@ describe("model", () => {
 
   test("スヌーズ中と判断済みのカードは隠れ、カードが更新されたら再び出る。伏せたものは別に取れて期限が付く", () => {
     const { tasks, a, b } = setup();
-    const inbox = tasks.inbox();
+    const inbox = tasks.unread();
     const now = Date.now();
     const ka = `apptask:${a.id}`, kb = `apptask:${b.id}`;
     const base = { snoozedUntil: new Map([[ka, now + 60_000]]), decidedAt: new Map([[kb, Number.MAX_SAFE_INTEGER]]) };
@@ -74,7 +74,7 @@ describe("判断の実行", () => {
     expect(store.decidedAt().has(keyA)).toBe(true);
   });
 
-  test("不要: Done（不要）。元に新しい動きがあれば Inbox に戻る", () => {
+  test("不要: Done（不要）。元に新しい動きがあれば 未読 に戻る", () => {
     const { hub, tasks, a, keyA } = setup();
     hub.act(keyA, "dismiss", "要らない", "app");
     expect(tasks.get(a.id)).toMatchObject({ status: "done", doneReason: "unneeded" });
@@ -91,7 +91,7 @@ describe("判断の実行", () => {
   test("「あとで」は伏せるだけ。伏せたカードはスナップショットの snoozed に残り、そこから判断もできる。コメントは捨てない", () => {
     const { hub, tasks, a, keyA } = setup();
     hub.act(keyA, "later", "明日見る", "app");
-    expect(tasks.get(a.id)!.status).toBe("inbox");
+    expect(tasks.get(a.id)!.unread).toBe(true);
     expect(hub.cards().some((c) => c.key === keyA)).toBe(false);
     expect(hub.snapshot().snoozed.map((c) => c.key)).toEqual([keyA]);
     expect(tasks.events(a.id).map((e) => JSON.stringify(e)).join("\n")).toContain("明日見る");
@@ -102,7 +102,7 @@ describe("判断の実行", () => {
   test("コメントだけ書く（判断はしない）", () => {
     const { hub, tasks, a, keyA } = setup();
     hub.commentCard(keyA, "メモ書き");
-    expect(tasks.get(a.id)!.status).toBe("inbox");
+    expect(tasks.get(a.id)!.unread).toBe(true);
     expect(hub.cards().some((c) => c.key === keyA)).toBe(true);
     expect(tasks.events(a.id).map((e) => JSON.stringify(e)).join("\n")).toContain("メモ書き");
   });
@@ -183,7 +183,7 @@ describe("あとで", () => {
 });
 
 describe("検索・レポート", () => {
-  test("Inbox・判断を日本語で引ける。番号そのものなら、そのタスクが一番上", () => {
+  test("未読・判断を日本語で引ける。番号そのものなら、そのタスクが一番上", () => {
     const { hub, a } = setup();
     hub.snapshot();
     hub.act(`apptask:${a.id}`, "ok", "staging を見てからマージ", "app");
@@ -195,7 +195,7 @@ describe("検索・レポート", () => {
     expect(hub.find("TASK-99999")).toEqual([]);
   });
 
-  test("レポートは、タスク・自分のタスク・Inbox の順。開くと日付ごとに1件、検索に残る", async () => {
+  test("レポートは、タスク・自分のタスク・未読 の順。開くと日付ごとに1件、検索に残る", async () => {
     const store = new Store(":memory:");
     const tasks = new TaskStore(store.db);
     const hub = new Hub(cfg, store, null);

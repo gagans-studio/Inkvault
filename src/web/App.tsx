@@ -4,7 +4,6 @@ import { TaskMenu } from "./taskmenu";
 import { MemoMenu } from "./pjmenus";
 import { TopBar } from "./topbar";
 import { useStale } from "./version";
-import { Home } from "./Home";
 import { Toaster } from "./touch";
 import { AmoebaLoader } from "./loading";
 import { useAbout } from "./identity";
@@ -122,7 +121,8 @@ function Page({ hash, snap, online }: { hash: string; snap: Snapshot | null; onl
   if (hash === "#/pj" || hash.startsWith("#/pj?") || hash === "#/pj/settings") return <Suspense fallback={loading}><PjSettings /></Suspense>;
   const pj = hash.match(/^#\/pj\/([0-9]{1,15})(?:\?|$)/);
   if (pj) return <Suspense fallback={loading}><ProjectPage key={pj[1]} snap={snap} id={Number(pj[1])} /></Suspense>;
-  if (hash === "#/todos" || hash.startsWith("#/todos?")) return <Suspense fallback={loading}><TasksScreen snap={snap} id={null} /></Suspense>;
+  // 最初の画面はタスク（#/）。#/todos は古いリンク用
+  if (hash === "#/" || hash === "" || hash.startsWith("#/?") || hash === "#/todos" || hash.startsWith("#/todos?")) return <Suspense fallback={loading}><TasksScreen snap={snap} id={null} /></Suspense>;
   const todo = hash.match(/^#\/todo\/(-?[0-9]{1,18})(?:\?|$)/);
   if (todo) return <Suspense fallback={loading}><TasksScreen snap={snap} id={Number(todo[1])} /></Suspense>;
   if (hash === "#/memos" || hash.startsWith("#/memos?")) return <Suspense fallback={loading}><MemoListPage /></Suspense>;
@@ -135,5 +135,5 @@ function Page({ hash, snap, online }: { hash: string; snap: Snapshot | null; onl
   if (hash === "#/stats") return <Suspense fallback={loading}><Stats /></Suspense>;
   // システムは「設定」になった（#/system は古いリンク用）
   if (hash === "#/settings" || hash.startsWith("#/settings?") || hash === "#/system") return <System snap={snap} />;
-  return <Home snap={snap} online={online} />;
+  return <Suspense fallback={loading}><TasksScreen snap={snap} id={null} /></Suspense>;
 }

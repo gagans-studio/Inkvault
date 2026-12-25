@@ -4,9 +4,10 @@ import { facetMatches, type TagMode } from "../shared/memo-filter";
 import { DEFAULT_TASK_SORT, sortTasks, type TaskSort } from "../shared/task-sort";
 import type { AppTask, AppTaskDoneReason, AppTaskLinks, AppTaskList, AppTaskStatus } from "../shared/types";
 import { aliasText } from "../shared/aliases";
+import { localDay } from "../shared/time";
 
-export const OPEN_STATUSES: AppTaskStatus[] = ["inbox", "todo", "doing"];
-const ALL_STATUSES: AppTaskStatus[] = ["inbox", "todo", "doing", "done"];
+export const OPEN_STATUSES: AppTaskStatus[] = ["todo"];
+const ALL_STATUSES: AppTaskStatus[] = ["todo", "done"];
 export const isOpenTask = (t: Pick<AppTask, "status">) => OPEN_STATUSES.includes(t.status);
 
 export interface TaskFields {
@@ -18,6 +19,8 @@ export interface TaskFields {
   doneReason?: AppTaskDoneReason | null;
   tags?: string[];
   aliases?: string[];
+  /** 寝かせる日（YYYY-MM-DD）。null で起こす */
+  sleepUntil?: string | null;
 }
 
 export interface TaskNew extends TaskFields {
@@ -168,7 +171,10 @@ export class TaskSync {
       kanbanId: null,
       eventAt: null,
       decidedAt: null,
-      inboxAt: at,
+      unread: false,
+      reviewAt: input.due ? null : localDay(at + 7 * 86_400_000),
+      slept: false,
+      arrivedAt: at,
       createdAt: at,
       updatedAt: at,
     };
@@ -183,7 +189,12 @@ export class TaskSync {
     const id = this.resolve(rawId);
     const cur = await this.db.getTask(id);
     if (!cur) throw new Error("このタスクはオフラインでは変えられない（未完了のタスクだけ端末にある）");
-    const next: AppTask = { ...cur, ...f, updatedAt: this.now() } as AppTask;
+    const { sleepUntil, ...plain } = f;
+    const next: AppTask = { ...cur, ...plain, updatedAt: this.now() } as AppTask;
+    // 寝かせる・起こす・期日が付く: 見直しの日も端末の写しで合わせる（サーバーと同じ決め方）
+    if (next.due || next.status === "done") Object.assign(next, { reviewAt: null, slept: false });
+    else if (sleepUntil) Object.assign(next, { reviewAt: sleepUntil, slept: true });
+    else if (sleepUntil === null || !next.reviewAt) Object.assign(next, { reviewAt: localDay(this.now() + 7 * 86_400_000), slept: false });
     await this.db.putTask(next);
     const had = (await this.db.allPending()).find((p) => p.id === id);
     await this.db.putPending(had ? { ...had, fields: { ...had.fields, ...f } } : { id, base: cur.updatedAt, baseBody: cur.body, fields: f });

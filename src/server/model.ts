@@ -1,14 +1,14 @@
-// タスクから、ホームの受信箱（Inbox）のカードを組み立てる（純粋関数）。
-import type { AgentProfile, Card, CardOption, InboxKind, SnoozeKind } from "../shared/types";
+// 未読のタスクから、カード（通知・ウィジェット・選択肢で返すための画面）を組み立てる（純粋関数）。
+import type { AgentProfile, Card, CardOption, TaskKind, SnoozeKind } from "../shared/types";
 import { findProfile, staleHours } from "../shared/types";
 import type { Task } from "./tasks";
 import { config } from "./config";
 import { tzOffsetMs } from "../shared/time";
 import { MAX_CHOICES, choiceId } from "../shared/choices";
 
-// ボタンの言葉: 押すとタスクがどの状態に移るかで揃える。状態は Inbox・Todo・Done の3つ（旧 AI-Driven は今は使わない）。
+// ボタンの言葉: 押すとタスクがどの状態に移るかで揃える。状態は Todo・Done の2つ（未読は状態ではなく印）。
 // hint は「→ 移る先。起きること」の形
-const LATER: CardOption = { id: "later", label: "あとで", tone: "quiet", hint: "Inbox のまま、しばらく伏せる" };
+const LATER: CardOption = { id: "later", label: "あとで", tone: "quiet", hint: "未読のまま、しばらく伏せる" };
 const DISMISS: CardOption = { id: "dismiss", label: "不要", tone: "quiet", hint: "→ Done（不要）" };
 const DONE: CardOption = { id: "ok", label: "完了", tone: "muted", hint: "→ Done。見たので閉じる" };
 
@@ -32,17 +32,17 @@ export function snoozeUntil(kind: SnoozeKind, now = Date.now()): number {
   return today8 + days * day;
 }
 
-export const INBOX_KINDS: InboxKind[] = ["confirm", "reply", "todo"];
-export const isInboxKind = (k: string): k is InboxKind => (INBOX_KINDS as string[]).includes(k);
+export const TASK_KINDS: TaskKind[] = ["confirm", "reply", "todo"];
+export const isTaskKind = (k: string): k is TaskKind => (TASK_KINDS as string[]).includes(k);
 
 /** カードの種類の札（短い名詞） */
-const INBOX_LABEL: Record<InboxKind, string> = { confirm: "確認", reply: "返信", todo: "対応" };
+const KIND_LABEL: Record<TaskKind, string> = { confirm: "確認", reply: "返信", todo: "対応" };
 
 /**
  * カードの選択肢。エージェントが付けた選択肢（最大3つ）が先頭、その下に あとで・完了・不要（CardView が中央の「完了」を光らせる）。
  * 選択肢を押すと、選んだ内容がタスクの決定として記録され、タスクは Todo になる（任せる先はない）
  */
-export function inboxOptions(choices: Task["choices"]): CardOption[] {
+export function cardOptions(choices: Task["choices"]): CardOption[] {
   const picked: CardOption[] = (choices ?? []).slice(0, MAX_CHOICES).map((c, i) => ({
     id: choiceId(i),
     label: c.label,
@@ -52,7 +52,7 @@ export function inboxOptions(choices: Task["choices"]): CardOption[] {
   return [...picked, LATER, DONE, DISMISS];
 }
 
-/** タスク（Inbox）から作るカード */
+/** 未読のタスクから作るカード */
 export function appTaskCard(t: Task, profiles: AgentProfile[]): Card {
   const who = t.createdBy.startsWith("hermes/") ? t.createdBy.slice("hermes/".length) : t.createdBy;
   return {
@@ -61,9 +61,9 @@ export function appTaskCard(t: Task, profiles: AgentProfile[]): Card {
     agent: findProfile(profiles, who)?.id ?? (who === "app" ? "me" : who),
     title: t.title,
     body: t.body.slice(0, 4000),
-    statusLabel: INBOX_LABEL[t.kind],
-    createdAt: t.inboxAt,
-    options: inboxOptions(t.choices),
+    statusLabel: KIND_LABEL[t.kind],
+    createdAt: t.arrivedAt,
+    options: cardOptions(t.choices),
     appTaskId: t.id,
     ...(t.ref ? { recordRef: t.ref } : {}),
     source: t.source,
@@ -81,7 +81,7 @@ export interface CardFilter {
   snoozed?: "hide" | "only";
 }
 
-/** Inbox のタスクから、ホームのカードを作る。同じ元（ref）は新しい1枚だけ */
+/** 未読のタスクから、カードを作る。同じ元（ref）は新しい1枚だけ */
 export function deriveCards(profiles: AgentProfile[], filter: CardFilter, tasks: Task[], now = Date.now()): Card[] {
   // 判断済み（判断のあとにカードが新しくなっていないもの）は出さない
   const undecided = (c: Card) => {
@@ -98,8 +98,8 @@ export function deriveCards(profiles: AgentProfile[], filter: CardFilter, tasks:
 /** 同じ元（ref）から何度も起こされたら、いちばん新しい1枚だけ出す */
 function dedupe(cards: Card[]): Card[] {
   const newest = new Map<string, number>();
-  for (const c of cards) if (c.ref && isInboxKind(c.kind)) newest.set(`${c.kind}:${c.ref}`, Math.max(newest.get(`${c.kind}:${c.ref}`) ?? 0, c.createdAt));
-  return cards.filter((c) => !(c.ref && isInboxKind(c.kind)) || newest.get(`${c.kind}:${c.ref}`) === c.createdAt);
+  for (const c of cards) if (c.ref && isTaskKind(c.kind)) newest.set(`${c.kind}:${c.ref}`, Math.max(newest.get(`${c.kind}:${c.ref}`) ?? 0, c.createdAt));
+  return cards.filter((c) => !(c.ref && isTaskKind(c.kind)) || newest.get(`${c.kind}:${c.ref}`) === c.createdAt);
 }
 
 /** 長く待っているもの（古い順）→ 新しいもの（新しい順） */

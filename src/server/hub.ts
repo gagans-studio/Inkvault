@@ -1,4 +1,4 @@
-// 状態の持ち主: Inbox のカードの組み立て、判断の実行、通知、画面への配信。
+// 状態の持ち主: 未読のカードの組み立て、判断の実行、通知、画面への配信。
 import type { AgentProfiles } from "./agent-profiles";
 import { mcpAgents, tokenNames } from "./mcp-agents";
 import type { Card, SnoozeKind, SearchHit, Snapshot } from "../shared/types";
@@ -32,7 +32,7 @@ export class Hub {
     this.search = new SearchIndex(store.db);
   }
 
-  /** タスクが正本。Inbox のものがカードになる */
+  /** タスクが正本。未読のものがカードになる */
   setTasks(t: TaskStore | null) {
     this.tasks = t;
   }
@@ -54,12 +54,12 @@ export class Hub {
     return this.profiles ? this.profiles.overlay(list) : list;
   }
 
-  /** Inbox のカード。snoozed="only" で「あとで」で伏せているものだけ */
+  /** 未読のカード。snoozed="only" で「あとで」で伏せているものだけ */
   cards(snoozed: "hide" | "only" = "hide"): Card[] {
     const cards = deriveCards(
       this.agents(),
       { snoozedUntil: this.store.snoozedUntil(), decidedAt: this.store.decidedAt(), snoozed },
-      this.tasks?.inbox() ?? [],
+      this.tasks?.unread() ?? [],
     );
     const tasks = this.tasks;
     if (!tasks) return cards;
@@ -148,7 +148,7 @@ export class Hub {
           tasks.decide(id, "done", note, "app", Date.now(), opt.label);
           break;
         case "dismiss":
-          // 完了（不要）。元（同じメールのスレッドなど）に新しい動きがあったときだけ、また Inbox に戻る
+          // 完了（不要）。元（同じメールのスレッドなど）に新しい動きがあったときだけ、また未読の Todo に戻る
           tasks.decide(id, "done", note, "app", Date.now(), opt.label, "unneeded");
           break;
         default: {
