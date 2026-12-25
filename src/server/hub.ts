@@ -147,10 +147,6 @@ export class Hub {
         case "ok":
           tasks.decide(id, "done", note, "app", Date.now(), opt.label);
           break;
-        case "dismiss":
-          // 完了（不要）。元（同じメールのスレッドなど）に新しい動きがあったときだけ、また未読の Todo に戻る
-          tasks.decide(id, "done", note, "app", Date.now(), opt.label, "unneeded");
-          break;
         default: {
           // エージェントが付けた選択肢（choice-1〜3）: 選んだ内容を決定として記録し、Todo にする
           const ci = choiceIndex(optionId);

@@ -17,7 +17,7 @@ describe("統計", () => {
     expect(rangeOf("30d", "2026-11-27")).toEqual({ from: "2026-10-29", to: "2026-11-27" });
   });
 
-  test("日ごとに、作った・期限内・遅れ・期限なしの完了・習慣・メモを数える。不要は数えない", () => {
+  test("日ごとに、作った・期限内・遅れ・期限なしの完了・習慣・メモを数える", () => {
     const db = new Database(":memory:");
     const tasks = new TaskStore(db);
     const memos = new MemoStore(db);
@@ -28,10 +28,8 @@ describe("統計", () => {
     const a = tasks.create({ title: "期限内", due: today }, "app");
     const b = tasks.create({ title: "遅れ", due: "2000-01-01" }, "app");
     const c = tasks.create({ title: "期限なし" }, "app");
-    const d = tasks.create({ title: "不要" }, "app");
     tasks.create({ title: "開いたまま", due: "2000-01-02" }, "app");
     for (const t of [a, b, c]) tasks.update(t.id, { status: "done" }, "app");
-    tasks.update(d.id, { status: "done", doneReason: "unneeded" }, "app");
     // 前からあったタスク（期間の始めに開いていた）
     const old = tasks.create({ title: "前から" }, "app");
     db.query("UPDATE tasks SET created_at = ? WHERE id = ?").run(now - 60 * DAY, old.id);

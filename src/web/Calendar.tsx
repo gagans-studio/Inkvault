@@ -286,7 +286,7 @@ export function Calendar({ snap }: { snap?: Snapshot | null }) {
     const m = new Map<string, Item[]>();
     const add = (it: Item) => m.set(it.day, [...(m.get(it.day) ?? []), it]);
     const shown = (id: string | null) => !off.has(id ?? "me");
-    for (const t of tasks.values()) if (t.due && t.due >= range.first && t.due <= range.last && t.doneReason !== "unneeded" && shown(t.agent)) add({ kind: "task", day: t.due, task: t });
+    for (const t of tasks.values()) if (t.due && t.due >= range.first && t.due <= range.last && shown(t.agent)) add({ kind: "task", day: t.due, task: t });
     return m;
   }, [tasks, range, off]);
 

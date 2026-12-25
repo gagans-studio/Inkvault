@@ -21,11 +21,11 @@ describe("タスクの登録（同じ元は1件）", () => {
     expect(s.list().length).toBe(1);
   });
 
-  test("完了（不要）は、同じ元に新しい動きが無ければ起こさない。新しい動きがあれば 未読 に戻す（2026-10-29 から）", () => {
+  test("完了は、同じ元に新しい動きが無ければ起こさない。新しい動きがあれば 未読 に戻す（2026-10-29 から）", () => {
     const s = fresh();
     const { task } = s.upsert(mail(), "hermes/default", 1000);
-    s.decide(task.id, "done", "", "app", 2000, "", "unneeded");
-    expect(s.upsert(mail(), "hermes/default", 3000)).toMatchObject({ action: "ignored", task: { status: "done", doneReason: "unneeded" } });
+    s.decide(task.id, "done", "", "app", 2000, "");
+    expect(s.upsert(mail(), "hermes/default", 3000)).toMatchObject({ action: "ignored", task: { status: "done" } });
     expect(s.unread()).toEqual([]);
     expect(s.upsert(mail({ eventAt: 5000 }), "hermes/default", 6000)).toMatchObject({ action: "reopened", task: { status: "todo", unread: true } });
   });
@@ -76,41 +76,40 @@ describe("タスクの登録（同じ元は1件）", () => {
     expect(up("mail", "9999", "LINE LIFF SDK v2.31.1 更新（11/24 の外部ブラウザ制限前）", 1000 + 31 * 86_400_000).action).toBe("created");
   });
 
-  test("不要の移行: 古い dismissed と、記録に「不要」がある done を Done・理由 不要に。普通の done はそのまま", () => {
+  test("不要の廃止: 古い dismissed は Done になり、理由の列とトリガーは消える。普通の done はそのまま", () => {
     const store = new Store(":memory:");
     const s = new TaskStore(store.db);
     const mk = (key: string) => s.upsert({ source: "mail", key, title: key, eventAt: 900 }, "hermes/default", 1000).task;
-    const [old, card, reply, plain] = [mk("old"), mk("card"), mk("reply"), mk("plain")];
-    s.decide(card.id, "done", "", "app", 2000, "不要");
-    s.decide(reply.id, "done", "", "app", 2000, "返信不要: 営業");
+    const [old, plain] = [mk("old"), mk("plain")];
     s.decide(plain.id, "done", "", "app", 2000, "確認した");
     store.db.query("UPDATE tasks SET status = 'dismissed' WHERE id = ?").run(old.id);
-    store.db.exec("DROP TRIGGER tasks_done_reason");
-    store.db.exec("ALTER TABLE tasks DROP COLUMN done_reason");
+    // 廃止前の DB: 理由の列とトリガーがある
+    store.db.exec("ALTER TABLE tasks ADD COLUMN done_reason TEXT");
+    store.db.exec("CREATE TRIGGER tasks_done_reason AFTER UPDATE OF status ON tasks WHEN NEW.status != 'done' AND NEW.done_reason IS NOT NULL BEGIN UPDATE tasks SET done_reason = NULL WHERE id = NEW.id; END");
+    store.db.exec("UPDATE tasks SET done_reason = 'unneeded' WHERE id = " + old.id);
     const after = new TaskStore(store.db);
-    for (const t of [old, card, reply]) expect(after.get(t.id)).toMatchObject({ status: "done", doneReason: "unneeded" });
-    expect(after.get(plain.id)).toMatchObject({ status: "done", doneReason: null });
-    expect(after.list({ status: ["dismissed"] }).map((t) => t.id).sort()).toEqual([old.id, card.id, reply.id].sort());
+    expect(after.get(old.id)).toMatchObject({ status: "done" });
+    expect(after.get(plain.id)).toMatchObject({ status: "done" });
+    expect((store.db.query("PRAGMA table_info(tasks)").all() as { name: string }[]).some((c) => c.name === "done_reason")).toBe(false);
+    expect(store.db.query("SELECT 1 FROM sqlite_master WHERE name = 'tasks_done_reason'").get()).toBeNull();
+    // 古い dismissed の指定は Done として受ける
+    expect(after.list({ status: ["dismissed"] }).map((t) => t.id).sort()).toEqual([old.id, plain.id].sort());
+    expect(after.setStatusBy(mk("x").id, "dismissed", "", "tsumugi", 3000)).toMatchObject({ status: "done" });
   });
 
-  test("理由は Done の間だけ: 戻すと消え、Done のまま付け外しできる。古い dismissed の指定も受ける", () => {
+  test("完了にしても理由は付かない。戻すと Todo", () => {
     const s = fresh();
     const t = s.create({ title: "x" }, "app");
-    expect(s.setStatusBy(t.id, "dismissed", "", "tsumugi", 2000)).toMatchObject({ status: "done", doneReason: "unneeded" });
-    expect(s.update(t.id, { status: "done", doneReason: null }, "app", 3000).doneReason).toBeNull();
-    expect(s.update(t.id, { doneReason: "unneeded" }, "app", 4000).doneReason).toBe("unneeded");
-    expect(s.update(t.id, { title: "y" }, "app", 5000).doneReason).toBe("unneeded");
-    expect(s.update(t.id, { status: "todo" }, "app", 6000)).toMatchObject({ status: "todo", doneReason: null });
-    s.decide(t.id, "done", "", "app", 7000, "", "unneeded");
-    s.decide(t.id, "todo", "", "app", 8000);
-    expect(s.get(t.id)?.doneReason).toBeNull();
+    expect(s.update(t.id, { status: "done" }, "app", 3000)).toMatchObject({ status: "done" });
+    expect(s.update(t.id, { status: "todo" }, "app", 6000)).toMatchObject({ status: "todo" });
+    expect("doneReason" in (s.get(t.id) as object)).toBe(false);
   });
 
-  test("不要で閉じた件も、同じキーに新しい動きがあれば理由を消して 未読 に戻る", () => {
+  test("完了にした件も、同じキーに新しい動きがあれば 未読 に戻る", () => {
     const s = fresh();
     const t = s.upsert(mail({ eventAt: 900 }), "hermes/default", 1000).task;
-    s.decide(t.id, "done", "", "app", 2000, "", "unneeded");
-    expect(s.upsert(mail({ eventAt: 3000 }), "hermes/default", 3000)).toMatchObject({ action: "reopened", task: { status: "todo", unread: true, doneReason: null } });
+    s.decide(t.id, "done", "", "app", 2000, "");
+    expect(s.upsert(mail({ eventAt: 3000 }), "hermes/default", 3000)).toMatchObject({ action: "reopened", task: { status: "todo", unread: true } });
   });
 
   test("Done の一覧は既定で承認の記録を外す。未完了の承認依頼は残り、件数も合う", () => {
@@ -126,19 +125,6 @@ describe("タスクの登録（同じ元は1件）", () => {
     expect(hidden.tasks.map((t) => t.title)).toEqual(["済みメール"]);
     expect(hidden.counts).toMatchObject({ todo: 2, done: 1 });
     expect(s.view({ status: ["done"] }).tasks.length).toBe(2);
-  });
-
-  test("カードで「不要」にした件は、別のキーで来ても新しい動きがあっても開き直さない", () => {
-    const s = fresh();
-    const t = s.upsert({ source: "mail", key: "1921", title: "LINE LIFF SDK v2.31.1 更新（11/24 の外部ブラウザ制限前）", eventAt: 900 }, "hermes/default", 1000).task;
-    s.decide(t.id, "done", "", "app", 2000, "不要", "unneeded");
-    expect(s.upsert({ source: "mail", key: "1924", title: "acme: LIFF SDK を v2.31.1 以降へ更新（11/24 に旧版の利用制限）", eventAt: 3000 }, "hermes/default", 3000)).toMatchObject({ action: "ignored", task: { id: t.id, status: "done" } });
-    expect(s.upsert({ source: "ops", key: "line:liff-sdk", title: "LINE：LIFF SDK を v2.31.1 以降へ更新", eventAt: 4000 }, "hermes/default", 4000).action).toBe("ignored");
-    expect(s.unread()).toEqual([]);
-    // 「確認した」などで済みにしたものは、新しい動きがあれば戻る
-    const u = s.upsert({ source: "beeper", key: "79:1", title: "田中さん ログイン通知の確認・YouTube公開URLの反映報告", eventAt: 900 }, "hermes/default", 1000).task;
-    s.decide(u.id, "done", "", "app", 2000, "確認した");
-    expect(s.upsert({ source: "beeper", key: "79:2", title: "田中さん：YouTube外部公開URLの反映報告（①②の回答）", eventAt: 3000 }, "hermes/default", 3000)).toMatchObject({ action: "reopened", task: { id: u.id } });
   });
 
   test("済みは、判断より後に元の動きがあったときだけ 未読 に戻す", () => {
@@ -188,10 +174,10 @@ describe("タスクからカード", () => {
     const card = hub.cards().find((c) => c.key.startsWith("apptask:"))!;
     expect(card).toMatchObject({ kind: "reply", source: "mail", agent: "default" });
     expect(card.ref).toBeUndefined(); // メールのスレッド ID は見せない
-    expect(card.options.map((o) => o.id)).toEqual(["later", "ok", "dismiss"]);
-    hub.act(card.key, "dismiss", "営業メール", "app");
+    expect(card.options.map((o) => o.id)).toEqual(["later", "ok"]);
+    hub.act(card.key, "ok", "営業メール", "app");
     expect(hub.cards().some((c) => c.key === card.key)).toBe(false);
-    expect(tasks.list({ status: ["dismissed"] }).length).toBe(1);
+    expect(tasks.list({ status: ["done"] }).length).toBe(1);
     tasks.upsert(mail(), "hermes/default"); // 同じ元・新しい動きなし → 出ない
     expect(hub.cards().some((c) => c.key.startsWith("apptask:"))).toBe(false);
     tasks.upsert(mail({ eventAt: Date.now() + 1000 }), "hermes/default"); // 先方から新しい返信 → また出る
@@ -217,7 +203,7 @@ describe("タスクからカード", () => {
     expect(tasks.get(task.id)!.choices!.map((c) => c.label)).toEqual(["下書きを頼む", "金額の確認を頼む", "経理に回す"]);
     expect(tasks.get(task.id)!.choices![2]).toEqual({ label: "経理に回す", instruction: "経理に回す" });
     const card = hub.cards().find((c) => c.key === `apptask:${task.id}`)!;
-    expect(card.options.map((o) => o.id)).toEqual(["choice-1", "choice-2", "choice-3", "later", "ok", "dismiss"]);
+    expect(card.options.map((o) => o.id)).toEqual(["choice-1", "choice-2", "choice-3", "later", "ok"]);
     hub.act(card.key, "choice-2", "急ぎで", "app");
     expect(tasks.get(task.id)!.status).toBe("todo");
     expect(tasks.events(task.id).some((e) => e.text.includes("急ぎで"))).toBe(true);
@@ -230,7 +216,7 @@ describe("タスクからカード", () => {
     const { hub, tasks } = setup();
     const { task } = tasks.upsert({ source: "beeper", key: "chat-9:msg-3", title: "打ち合わせの日程", kind: "todo", agent: "default" }, "hermes/default");
     const card = hub.cards().find((c) => c.key === `apptask:${task.id}`)!;
-    expect(card.options.map((o) => o.id)).toEqual(["later", "ok", "dismiss"]);
+    expect(card.options.map((o) => o.id)).toEqual(["later", "ok"]);
     expect(() => hub.act(card.key, "handle", "来週で", "app")).toThrow("選択肢");
     expect(tasks.get(task.id)!.unread).toBe(true);
   });
@@ -281,15 +267,15 @@ describe("タスクの画面（段階2）", () => {
     expect(s.unread().map((t) => t.source)).toEqual(["mail"]);
   });
 
-  test("アプリ全体の検索に載り、不要にすると外れる", () => {
+  test("アプリ全体の検索に載り、完了にしても残る", () => {
     const store = new Store(":memory:");
     const s = new TaskStore(store.db);
     const { SearchIndex } = require("../src/server/search") as typeof import("../src/server/search");
     const idx = new SearchIndex(store.db);
     const t = s.create({ title: "サーバーの更新", body: "カーネルを上げる" }, "app");
     expect(idx.search("カーネル").map((h) => [h.kind, h.ref])).toEqual([["apptask", String(t.id)]]);
-    s.update(t.id, { status: "done", doneReason: "unneeded" }, "app");
-    expect(idx.search("カーネル")).toEqual([]);
+    s.update(t.id, { status: "done" }, "app");
+    expect(idx.search("カーネル").length).toBe(1);
   });
 
   test("API: 一覧・作成・更新・コメント（カンバンの /api/tasks とは別）", async () => {

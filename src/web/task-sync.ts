@@ -2,7 +2,7 @@
 // 完了は端末に置かない。変更の衝突は、題などの項目はこちらを優先し、本文は両方残す。
 import { facetMatches, type TagMode } from "../shared/memo-filter";
 import { DEFAULT_TASK_SORT, sortTasks, type TaskSort } from "../shared/task-sort";
-import type { AppTask, AppTaskDoneReason, AppTaskLinks, AppTaskList, AppTaskStatus } from "../shared/types";
+import type { AppTask, AppTaskLinks, AppTaskList, AppTaskStatus } from "../shared/types";
 import { aliasText } from "../shared/aliases";
 import { localDay } from "../shared/time";
 
@@ -16,7 +16,6 @@ export interface TaskFields {
   project?: string | null;
   due?: string | null;
   status?: AppTaskStatus;
-  doneReason?: AppTaskDoneReason | null;
   tags?: string[];
   aliases?: string[];
   /** 寝かせる日（YYYY-MM-DD）。null で起こす */
@@ -159,7 +158,6 @@ export class TaskSync {
       body: input.body ?? "",
       kind: "todo",
       status: input.status ?? "todo",
-      doneReason: input.doneReason ?? null,
       source: "app",
       sourceKey: null,
       url: null,

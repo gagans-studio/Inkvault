@@ -1,6 +1,5 @@
 // 統計: 期間（今週・今月・30日）のタスクの達成・期限の守り具合・積み上がり、習慣、メモ、よく使ったタグ。
 // 新しく記録するものはなく、tasks・habit_checks・memos・タグを日ごとに数えるだけ。
-// 「不要」で閉じたタスク（done_reason = unneeded）は、作った数にも完了にも数えない（見回りが拾って捨てたものが混ざらないように）
 import type { Database } from "bun:sqlite";
 import type { StatsDay, StatsRange, StatsReport } from "../shared/types";
 import { localDay } from "../shared/time";
@@ -31,7 +30,6 @@ interface TaskRow {
   due: string | null;
   created_at: number;
   decided_at: number | null;
-  done_reason: string | null;
 }
 
 export class StatsStore {
@@ -45,7 +43,7 @@ export class StatsStore {
     const at = new Map(days.map((d, i) => [d.day, i]));
 
     // タスク
-    const tasks = (this.db.query("SELECT status, due, created_at, decided_at, done_reason FROM tasks").all() as TaskRow[]).filter((t) => t.done_reason !== "unneeded");
+    const tasks = (this.db.query("SELECT status, due, created_at, decided_at FROM tasks").all() as TaskRow[]);
     let openAtStart = 0;
     for (const t of tasks) {
       const made = localDay(t.created_at);
@@ -83,8 +81,8 @@ export class StatsStore {
     const inRange = (ms: number | null) => ms !== null && at.has(localDay(ms));
     for (const r of this.db.query("SELECT m.updated_at, m.created_at, t.tag FROM memo_tags t JOIN memos m ON m.id = t.memo_id WHERE m.archived_at IS NULL AND m.updated_at >= ?").all(start) as { updated_at: number; created_at: number; tag: string }[])
       if (inRange(r.updated_at) || inRange(r.created_at)) add(r.tag);
-    for (const r of this.db.query("SELECT k.created_at, k.decided_at, k.status, k.done_reason, t.tag FROM task_tags t JOIN tasks k ON k.id = t.task_id WHERE k.created_at >= ? OR k.decided_at >= ?").all(start, start) as { created_at: number; decided_at: number | null; status: string; done_reason: string | null; tag: string }[])
-      if (r.done_reason !== "unneeded" && (inRange(r.created_at) || (r.status === "done" && inRange(r.decided_at)))) add(r.tag);
+    for (const r of this.db.query("SELECT k.created_at, k.decided_at, k.status, t.tag FROM task_tags t JOIN tasks k ON k.id = t.task_id WHERE k.created_at >= ? OR k.decided_at >= ?").all(start, start) as { created_at: number; decided_at: number | null; status: string; tag: string }[])
+      if (inRange(r.created_at) || (r.status === "done" && inRange(r.decided_at))) add(r.tag);
     const tags = [...tagCount].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name)).slice(0, 12);
 
     return { range, from, to, today, openAtStart, overdue, habitCount, days, tags };
