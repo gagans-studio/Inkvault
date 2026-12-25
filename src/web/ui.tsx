@@ -96,12 +96,6 @@ const icons: Record<string, ReactNode> = {
       <rect x="3" y="13" width="18" height="7" rx="1.5" />
     </>
   ),
-  pj: (
-    <>
-      <path d="M3 6.5A1.5 1.5 0 014.5 5h4.2l2 2.2h8.8A1.5 1.5 0 0121 8.7v9.8a1.5 1.5 0 01-1.5 1.5h-15A1.5 1.5 0 013 18.5z" />
-      <path d="M7.5 13l1.6 1.6 3-3M14.5 14h3" />
-    </>
-  ),
   todo: (
     <>
       <rect x="3.5" y="4" width="17" height="16" rx="2.5" />
@@ -235,7 +229,6 @@ export const MENU: { href: string; to?: string; label: string; icon: string; mai
   { href: "#/vault", main: true, label: "Vault", icon: "vault" },
   { href: "#/habits", label: "Habits", icon: "habit" },
   { href: "#/stats", label: "Stats", icon: "insights" },
-  { href: "#/pj", label: "Projects", icon: "pj" },
   { href: "#/report", label: "Report", icon: "watch" },
   {
     href: "#/settings",

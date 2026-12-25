@@ -1,20 +1,17 @@
-// プロジェクト: 各プロジェクトのタスク（期日順の先頭）と最近のメモを、上に詰めたカードで見る画面。
-// 期限順の一覧はタスクの画面にある（#/todos?sort=due）。
-// プロジェクトを開くと、説明（Markdown）・状態・絵文字・名前と、そのプロジェクトのタスクとメモ。
+// プロジェクトの詳細（説明・状態・絵文字・名前と、そのタスクとメモ）と、プロジェクトとタグの設定（新規作成・名前・まとめる・消す）。
 import { Glyph, useConfirm } from "./sheet";
 import { ing } from "./dots";
 import type { EditorView } from "@codemirror/view";
-import { Fragment, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
-import type { AppTask, Project, ProjectDetail, ProjectOverview, ProjectStatus, Snapshot } from "../shared/types";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import type { AppTask, Project, ProjectDetail, ProjectStatus, Snapshot } from "../shared/types";
 import { TaskNode, topLevel } from "./TaskRow";
 import { FolderIcon, json } from "./memo-light";
 import { BodyEditor } from "./memo-fields";
-import { PageHead } from "./pagehead";
-import { MemoLink, openProjectMenu } from "./pjmenus";
+import { MemoLink } from "./pjmenus";
 import { AddField } from "./AddField";
 import { createTask, patchTask } from "./task-db";
-import { toast, useLongPress } from "./touch";
-import { Icon, ago } from "./ui";
+import { toast } from "./touch";
+import { ago } from "./ui";
 import { Skeleton } from "./loading";
 import { type TagNode, tagTree } from "./tag-tree";
 
@@ -24,37 +21,13 @@ const STATUS: Record<ProjectStatus, { label: string; cls: string; dot: string }>
   done: { label: "完了", cls: "bg-chip text-mute", dot: "bg-dot-done" },
 };
 
-/** 状態の小さな札（点＋名前） */
-function StatusPill({ s }: { s: ProjectStatus }) {
-  return (
-    <span className={`inline-flex flex-none items-center gap-1 rounded-pill px-2 py-0.5 text-[10.5px] font-semibold ${STATUS[s].cls}`}>
-      <span aria-hidden="true" className={`size-1.5 rounded-full ${STATUS[s].dot}`} />
-      {STATUS[s].label}
-    </span>
-  );
-}
-
-/** 件数の小さな札。tone=late は期限切れ */
-function Stat({ children, tone }: { children: ReactNode; tone?: "late" }) {
-  return (
-    <span className={`inline-flex flex-none items-center gap-1 rounded-md px-1.5 py-px text-[11px] tabular-nums ${tone === "late" ? "bg-red-soft font-semibold text-red-ink" : "bg-chip text-ink-2"}`}>{children}</span>
-  );
+/** 件数の小さな札 */
+function Stat({ children }: { children: ReactNode }) {
+  return <span className="inline-flex flex-none items-center gap-1 rounded-md bg-chip px-1.5 py-px text-[11px] tabular-nums text-ink-2">{children}</span>;
 }
 
 /** 完了したタスクの数（薄く）。0 なら出さない */
 const Done = ({ n }: { n: number }) => (n > 0 ? <span className="opacity-45">・完了 {n}</span> : null);
-
-/** 絵文字を置く角丸の台 */
-function EmojiTile({ emoji, dashed = false, size = "md" }: { emoji: string; dashed?: boolean; size?: "md" | "lg" }) {
-  return (
-    <span aria-hidden="true" className={`flex flex-none items-center justify-center rounded-xl ${size === "lg" ? "size-12 text-[24px]" : "size-10 text-[19px]"} ${dashed ? "border border-dashed border-line-2" : "bg-chip"}`}>
-      {emoji}
-    </span>
-  );
-}
-
-/** カードの中の小見出し */
-const SubHead = ({ children }: { children: ReactNode }) => <div className="px-3.5 pb-1 pt-2 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-mute">{children}</div>;
 
 const toggleDone = async (t: AppTask) => {
   const done = t.status === "done";
@@ -80,255 +53,6 @@ function QuickAdd({ project, onAdded, placeholder }: { project: string | null; o
       className="relative mx-2 flex h-9 items-center gap-2 rounded-lg px-3 text-mute hover:bg-chip/60"
       inputClassName="min-w-0 flex-1 bg-transparent text-[13px] text-ink outline-none placeholder:text-mute"
     />
-  );
-}
-
-/** 開いたプロジェクトは端末に覚える（既定は畳む） */
-const OPEN_KEY = "gh-pj-open";
-function readOpen(): string[] {
-  try {
-    const v = JSON.parse(localStorage.getItem(OPEN_KEY) ?? "[]");
-    return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
-  } catch {
-    return [];
-  }
-}
-function useOpen(key: string): [boolean, () => void] {
-  const [open, setOpen] = useState(() => readOpen().includes(key));
-  return [
-    open,
-    () => {
-      const next = !open;
-      setOpen(next);
-      try {
-        const rest = readOpen().filter((x) => x !== key);
-        localStorage.setItem(OPEN_KEY, JSON.stringify(next ? [...rest, key] : rest));
-      } catch {
-        /* 覚えられないだけ */
-      }
-    },
-  ];
-}
-
-function Fold({ open, onClick, label }: { open: boolean; onClick: () => void; label: string }) {
-  return (
-    <button onClick={onClick} aria-expanded={open} aria-label={`${label}を${open ? "畳む" : "開く"}`} className="flex size-9 flex-none items-center justify-center rounded-full text-mute hover:bg-chip">
-      <svg width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} aria-hidden="true" className={`transition-transform duration-200 ${open ? "rotate-90" : ""}`}><path d="M9 6l6 6-6 6" /></svg>
-    </button>
-  );
-}
-
-/** 畳んでいるときに見せる分: 期限切れと、期限が近いもの（親も出ているサブタスクは親の下に任せる） */
-function Urgent({ tasks, ...rest }: { tasks: AppTask[]; snap: Snapshot | null; hideProject?: boolean; onToggle: (t: AppTask) => void; onChanged: () => void }) {
-  if (!tasks.length) return null;
-  return <ul className="m-0 list-none p-0">{topLevel(tasks).map((t) => <TaskNode key={t.id} t={t} {...rest} />)}</ul>;
-}
-
-function ProjectCard({ p, snap, reload }: { p: ProjectOverview["projects"][number]; snap: Snapshot | null; reload: () => void }) {
-  const [open, toggle] = useOpen(String(p.id));
-  const press = useLongPress(() => openProjectMenu({ p, onChanged: reload }));
-  const onToggle = (x: AppTask) => void toggleDone(x).then(reload);
-  return (
-    <section className={`pl-card flex min-w-0 flex-col rounded-2xl border border-line bg-panel transition-colors hover:border-line-2 ${p.status === "done" ? "opacity-75" : ""}`} aria-label={p.name}>
-      <div className="flex min-w-0 items-center gap-1 py-2.5 pl-3 pr-1.5">
-        <a href={`#/pj/${p.id}`} {...press} className="flex min-w-0 flex-1 select-none items-center gap-3 text-ink no-underline [-webkit-touch-callout:none]">
-          <EmojiTile emoji={p.emoji ?? "📁"} />
-          <span className="flex min-w-0 flex-1 flex-col gap-1">
-            <span className="flex min-w-0 items-center gap-2">
-              <span className="min-w-0 truncate text-[14.5px] font-bold tracking-tight">{p.name}</span>
-              {p.status !== "active" && <StatusPill s={p.status} />}
-            </span>
-            <span className="flex flex-wrap gap-1">
-              <Stat>タスク {p.openTasks}<Done n={p.doneTasks} /></Stat>
-              {p.lateTasks > 0 && <Stat tone="late">期限切れ {p.lateTasks}</Stat>}
-              <Stat>メモ {p.memos}</Stat>
-            </span>
-          </span>
-        </a>
-        <Fold open={open} onClick={toggle} label={p.name} />
-      </div>
-      {open ? (
-        <div className="border-t border-line pb-1.5 pt-1">
-          {p.tasks.length > 0 && (
-            <ul className="m-0 list-none p-0">
-              {topLevel(p.tasks).map((t) => <TaskNode key={t.id} t={t} hideProject snap={snap} onToggle={onToggle} onChanged={reload} />)}
-            </ul>
-          )}
-          <QuickAdd project={p.name} onAdded={reload} placeholder="タスクを追加" />
-          {p.recentMemos.length > 0 && (
-            <div className="mt-1 border-t border-line">
-              <SubHead>最近のメモ</SubHead>
-              <div className="flex min-w-0 flex-col px-2">
-                {p.recentMemos.map((m) => (
-                  <MemoLink key={m.id} m={{ id: m.id, title: m.title, project: p.name, archived: false }} onChanged={reload} className="flex min-w-0 items-center gap-2 rounded-lg px-1.5 py-1.5 text-[12.5px] text-ink-2 no-underline hover:bg-chip/60 hover:text-ink">
-                    <span className="flex-none text-mute"><Icon name="memo" size={13} /></span>
-                    <span className="min-w-0 flex-1 truncate">{m.title}</span>
-                    <span className="flex-none text-[11px] tabular-nums text-mute">{ago(m.updatedAt)}</span>
-                  </MemoLink>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
-      ) : (
-        p.urgent.length > 0 && (
-          <div className="border-t border-line pb-1 pt-0.5">
-            <Urgent tasks={p.urgent} hideProject snap={snap} onToggle={onToggle} onChanged={reload} />
-          </div>
-        )
-      )}
-    </section>
-  );
-}
-
-/** プロジェクトの付いていないもの。畳み方は同じ */
-function NoneCard({ none, snap, reload }: { none: ProjectOverview["none"]; snap: Snapshot | null; reload: () => void }) {
-  const [open, toggle] = useOpen("none");
-  const onToggle = (x: AppTask) => void toggleDone(x).then(reload);
-  return (
-    <section className="flex min-w-0 flex-col rounded-2xl border border-dashed border-line-2 bg-panel-2" aria-label="未仕訳">
-      <div className="flex min-w-0 items-center gap-1 py-2.5 pl-3 pr-1.5">
-        <a href="#/todos?project=" className="flex min-w-0 flex-1 items-center gap-3 text-ink no-underline">
-          <EmojiTile emoji="📂" dashed />
-          <span className="flex min-w-0 flex-1 flex-col gap-1">
-            <span className="min-w-0 truncate text-[14.5px] font-bold tracking-tight text-ink-2">未仕訳</span>
-            <span className="flex flex-wrap gap-1">
-              <Stat>タスク {none.openTasks}<Done n={none.doneTasks} /></Stat>
-              <Stat>メモ {none.memos}</Stat>
-            </span>
-          </span>
-        </a>
-        <Fold open={open} onClick={toggle} label="未仕訳" />
-      </div>
-      {open ? (
-        <div className="border-t border-dashed border-line-2 pb-1.5 pt-1">
-          <ul className="m-0 list-none p-0">
-            {topLevel(none.tasks).map((t) => <TaskNode key={t.id} t={t} snap={snap} onToggle={onToggle} onChanged={reload} />)}
-          </ul>
-          <QuickAdd project={null} onAdded={reload} placeholder="タスクを追加" />
-        </div>
-      ) : (
-        none.urgent.length > 0 && (
-          <div className="border-t border-dashed border-line-2 pb-1 pt-0.5">
-            <Urgent tasks={none.urgent} snap={snap} onToggle={onToggle} onChanged={reload} />
-          </div>
-        )
-      )}
-    </section>
-  );
-}
-
-/** 画面の幅から列の数を決める（Tailwind の md・2xl と同じ） */
-function useColumns(): number {
-  const pick = () => (matchMedia("(min-width: 1536px)").matches ? 3 : matchMedia("(min-width: 768px)").matches ? 2 : 1);
-  const [n, setN] = useState(pick);
-  useEffect(() => {
-    const on = () => setN(pick());
-    addEventListener("resize", on);
-    return () => removeEventListener("resize", on);
-  }, []);
-  return n;
-}
-
-/** Pinterest のように上へ詰める。中身の量を見て、いま一番短い列に順に足す（開閉しても列をまたいで動かない） */
-function Masonry({ items }: { items: { key: string | number; weight: number; node: ReactNode }[] }) {
-  const n = useColumns();
-  const cols: (typeof items)[] = Array.from({ length: n }, () => []);
-  const heights = Array.from({ length: n }, () => 0);
-  for (const it of items) {
-    const i = heights.indexOf(Math.min(...heights));
-    cols[i].push(it);
-    heights[i] += it.weight;
-  }
-  return (
-    <div className="flex min-w-0 items-start gap-3">
-      {cols.map((c, i) => (
-        <div key={i} className="flex min-w-0 flex-1 flex-col gap-3">
-          {c.map((it) => <Fragment key={it.key}>{it.node}</Fragment>)}
-        </div>
-      ))}
-    </div>
-  );
-}
-
-/** カードの高さのおおよそ。畳んだ姿（見出し＋期限が近いもの）で決める。開いても列をまたがない */
-const weightOf = (urgent: number) => 72 + urgent * 44;
-
-export function PjScreen({ snap }: { snap: Snapshot | null }) {
-  const [ov, setOv] = useState<ProjectOverview | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [bump, setBump] = useState(0);
-  const reload = useCallback(() => setBump((x) => x + 1), []);
-  const [newName, setNewName] = useState<string | null>(null);
-
-  useEffect(() => {
-    fetch("/api/projects")
-      .then((r) => json<ProjectOverview>(r))
-      .then((x) => {
-        setOv(x);
-        setError(null);
-      })
-      .catch((e) => setError(String(e instanceof Error ? e.message : e)));
-  }, [bump, snap]);
-
-  const create = async () => {
-    const name = (newName ?? "").trim();
-    if (!name) return setNewName(null);
-    try {
-      const p = await json<Project>(await fetch("/api/projects", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }) }));
-      location.hash = `#/pj/${p.id}`;
-    } catch (e) {
-      setError(String(e instanceof Error ? e.message : e));
-    }
-  };
-
-  const cards = ov
-    ? [
-        ...ov.projects.map((p) => ({ key: p.id, weight: weightOf(topLevel(p.urgent).length), node: <ProjectCard p={p} snap={snap} reload={reload} /> })),
-        ...(ov.none.openTasks > 0 || ov.none.memos > 0 ? [{ key: "none", weight: weightOf(topLevel(ov.none.urgent).length), node: <NoneCard none={ov.none} snap={snap} reload={reload} /> }] : []),
-      ]
-    : [];
-
-  return (
-    <div className={`h-full`}>
-      <div className="mx-auto flex h-full w-full max-w-[520px] flex-col md:max-w-none 2xl:max-w-[1760px]">
-        <PageHead title="プロジェクト" onPlus={() => setNewName("")} plusLabel="新しいプロジェクト" settings />
-        {newName !== null && (
-          <div className="pl-card mx-3 mb-3 flex items-center gap-2.5 rounded-2xl border border-line-2 bg-panel px-3 focus-within:border-ink">
-            <span className="flex size-7 flex-none items-center justify-center rounded-lg bg-chip text-mute"><FolderIcon /></span>
-            <input
-              autoFocus
-              value={newName}
-              onChange={(e) => setNewName(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && void create()}
-              placeholder="新しいプロジェクトの名前（Enter）"
-              aria-label="新しいプロジェクトの名前"
-              className="min-h-12 min-w-0 flex-1 bg-transparent text-[14px] text-ink outline-none placeholder:text-mute"
-            />
-            <button onClick={() => setNewName(null)} className="min-h-8 rounded-pill px-2.5 text-[12px] text-mute hover:bg-chip">やめる</button>
-          </div>
-        )}
-
-        <main className="relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-3 pb-6">
-          {error && <div className="mb-2 rounded-lg bg-orange-soft px-3 py-2 text-xs text-orange-ink" role="alert">{error}</div>}
-          {!ov && !error && <Skeleton />}
-          {ov && ov.projects.length > 0 && (
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1 pb-2.5 text-[11.5px] text-mute">
-              {(Object.keys(STATUS) as ProjectStatus[]).map((s) => {
-                const n = ov.projects.filter((p) => p.status === s).length;
-                return n > 0 && (
-                  <span key={s} className="inline-flex items-center gap-1.5">
-                    <span aria-hidden="true" className={`size-1.5 rounded-full ${STATUS[s].dot}`} />
-                    {STATUS[s].label} <span className="font-semibold tabular-nums text-ink-2">{n}</span>
-                  </span>
-                );
-              })}
-            </div>
-          )}
-          {ov && <Masonry items={cards} />}
-        </main>
-      </div>
-    </div>
   );
 }
 
@@ -384,10 +108,10 @@ export function ProjectPage({ snap, id }: { snap: Snapshot | null; id: number })
   return (
     <div className="flex h-full flex-col bg-ground">
       <div className="flex items-center gap-1 px-2 pb-1 pt-2">
-        <a href="#/pj" aria-label="プロジェクトへ" className="flex size-11 items-center justify-center text-ink-2">
+        <a href="#/pj/settings" aria-label="プロジェクトとタグの設定へ" className="flex size-11 items-center justify-center text-ink-2">
           <svg width={20} height={20} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>
         </a>
-        <span className="flex-1 text-[12.5px] text-mute">プロジェクト</span>
+        <span className="flex-1 text-[12.5px] text-mute">プロジェクトとタグの設定</span>
         <span className="px-2 text-[11.5px] text-mute" role="status">{ing(save)}</span>
       </div>
       <div className="relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-4 pb-10 md:px-10">
@@ -527,6 +251,25 @@ export function PjSettings() {
       else n.add(path);
       return n;
     });
+  // 新しいプロジェクト（＋で入力欄を出す）。作ったら一覧に足して、この画面に留まる
+  const [newName, setNewName] = useState<string | null>(null);
+  const openNew = () => {
+    pickTab("projects");
+    setNewName("");
+  };
+  const create = async () => {
+    const name = (newName ?? "").trim();
+    if (!name) return setNewName(null);
+    try {
+      await json<Project>(await fetch("/api/projects", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }) }));
+      setNewName(null);
+      setMsg(`「${name}」を作った`);
+      setError(null);
+      load();
+    } catch (e) {
+      setError(String(e instanceof Error ? e.message : e));
+    }
+  };
   const { ask, node: confirmNode } = useConfirm();
   const pp: ProjectTreeProps = { byName: new Map(data?.projects.map((p) => [p.name, p])), all: data?.projects ?? [], run, patchProject, ask, closed, toggle };
   const stats = new Map(data?.tags.map((t) => [t.name, t]));
@@ -535,10 +278,23 @@ export function PjSettings() {
   return (
     <div className="flex h-full flex-col bg-ground">
       <div className="flex items-center gap-1 px-2 pb-1 pt-2">
-        <a href="#/pj" aria-label="プロジェクトへ" className="flex size-11 items-center justify-center text-ink-2">
+        <a
+          href="#/todos"
+          onClick={(e) => {
+            if (history.length > 1) {
+              e.preventDefault();
+              history.back();
+            }
+          }}
+          aria-label="戻る"
+          className="flex size-11 items-center justify-center text-ink-2"
+        >
           <svg width={20} height={20} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>
         </a>
         <h1 className="m-0 min-w-0 flex-1 truncate text-[17px] font-bold tracking-tight">プロジェクトとタグの設定</h1>
+        <button onClick={openNew} aria-label="新しいプロジェクト" title="新しいプロジェクト" className="mr-1 flex size-8 flex-none items-center justify-center rounded-full bg-ink text-paper">
+          <svg width={15} height={15} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.4} aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+        </button>
       </div>
       {/* スマホ・タブレット（1列）では、プロジェクトとタグを切り替えて片方だけ出す（スクロールの外に置き、いつでも押せる）。広い画面は2列で両方 */}
       <div role="tablist" aria-label="設定の種類" className="px-3 pb-2 md:px-6 lg:hidden">
@@ -562,6 +318,21 @@ export function PjSettings() {
           )}
           <section aria-label="プロジェクト" className={`min-w-0 ${tab === "projects" ? "" : "hidden lg:block"}`}>
             <SettingsHead title="プロジェクト" note="名前・絵文字・状態を変える／ほかにまとめる／空なら消す。「/」で区切ると束になる（仕事/A社）" count={data?.projects.length} />
+            {newName !== null && (
+              <div className="pl-card mb-3 flex items-center gap-2.5 rounded-2xl border border-line-2 bg-panel px-3 focus-within:border-ink">
+                <span className="flex size-7 flex-none items-center justify-center rounded-lg bg-chip text-mute"><FolderIcon /></span>
+                <input
+                  autoFocus
+                  value={newName}
+                  onChange={(e) => setNewName(e.target.value)}
+                  onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && void create()}
+                  placeholder="新しいプロジェクトの名前（Enter）"
+                  aria-label="新しいプロジェクトの名前"
+                  className="min-h-12 min-w-0 flex-1 bg-transparent text-[14px] text-ink outline-none placeholder:text-mute"
+                />
+                <button onClick={() => setNewName(null)} className="min-h-8 rounded-pill px-2.5 text-[12px] text-mute hover:bg-chip">やめる</button>
+              </div>
+            )}
             <div className="pl-card flex flex-col divide-y divide-line overflow-hidden rounded-2xl border border-line bg-panel">
               {data?.projects.length === 0 && <div className="px-4 py-4 text-[13px] text-mute">まだありません</div>}
               {data && tagTree(data.projects.map((p) => p.name)).map((n) => <ProjectBranch key={n.path} n={n} depth={0} {...pp} />)}

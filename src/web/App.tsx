@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { useSnapshot } from "./api";
 import { TaskMenu } from "./taskmenu";
-import { MemoMenu, ProjectMenu } from "./pjmenus";
+import { MemoMenu } from "./pjmenus";
 import { TopBar } from "./topbar";
 import { useStale } from "./version";
 import { Home } from "./Home";
@@ -25,7 +25,6 @@ const System = lazy(() => loadSystem().then((m) => ({ default: m.System })));
 const loadWelcome = () => import("./Welcome");
 const Welcome = lazy(() => loadWelcome().then((m) => ({ default: m.Welcome })));
 const PRELOAD = [loadCardView, loadReport, loadSearch, loadShare, loadSystem, loadWelcome, () => import("./MemoPage"), () => import("./Projects"), () => import("./AppTasks"), () => import("./Memos")];
-const PjScreen = lazy(() => import("./Projects").then((m) => ({ default: m.PjScreen })));
 const TasksScreen = lazy(() => import("./AppTasks").then((m) => ({ default: m.TasksScreen })));
 const VaultPage = lazy(() => import("./Vault").then((m) => ({ default: m.VaultPage })));
 const MemoListPage = lazy(() => import("./Memos").then((m) => ({ default: m.MemoListPage })));
@@ -92,7 +91,6 @@ export function App() {
       </Suspense>
       <TaskMenu />
       <MemoMenu />
-      <ProjectMenu />
     </>
   );
 }
@@ -120,8 +118,8 @@ function Page({ hash, snap, online }: { hash: string; snap: Snapshot | null; onl
   const share = hash.match(/^#\/share\/([0-9a-f]{24}|error)/);
   if (share) return <Share id={share[1]} />;
   if (hash.startsWith("#/search")) return <Search snap={snap} />;
-  if (hash === "#/pj" || hash.startsWith("#/pj?")) return <Suspense fallback={loading}><PjScreen snap={snap} /></Suspense>;
-  if (hash === "#/pj/settings") return <Suspense fallback={loading}><PjSettings /></Suspense>;
+  // プロジェクトの一覧画面は廃止した。古いリンク（#/pj）は設定に落とす
+  if (hash === "#/pj" || hash.startsWith("#/pj?") || hash === "#/pj/settings") return <Suspense fallback={loading}><PjSettings /></Suspense>;
   const pj = hash.match(/^#\/pj\/([0-9]{1,15})(?:\?|$)/);
   if (pj) return <Suspense fallback={loading}><ProjectPage key={pj[1]} snap={snap} id={Number(pj[1])} /></Suspense>;
   if (hash === "#/todos" || hash.startsWith("#/todos?")) return <Suspense fallback={loading}><TasksScreen snap={snap} id={null} /></Suspense>;

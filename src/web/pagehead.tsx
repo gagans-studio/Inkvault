@@ -1,5 +1,5 @@
-// メモ・タスク・プロジェクトの画面で共通の上の列: 画面の名前と、＋（と、必要なら設定の歯車）。
-// 3つは別々のページ。行き来は下のメニュー（広い画面は左の縦並び）とメニューの引き出しで行う。
+// メモ・タスク・vault の画面で共通の上の列: 画面の名前と、＋（と、必要なら設定の歯車）。
+// 別々のページ。行き来は下のメニュー（広い画面は左の縦並び）とメニューの引き出しで行う。歯車は「プロジェクトとタグの設定」へ。
 import { t as tr } from "./i18n";
 
 export function PageHead({ title, onPlus, plusLabel, settings }: { title: string; onPlus: () => void; plusLabel: string; settings?: boolean }) {

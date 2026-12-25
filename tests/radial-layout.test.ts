@@ -8,13 +8,13 @@ describe("扇形メニューの並び", () => {
     const cy = 26;
     const p = layout(cx, cy);
     expect(p.slice(0, 3).map((x) => x.m.label)).toEqual(["Tasks", "Memos", "Vault"]);
-    expect(p.slice(3).map((x) => x.m.label)).toEqual(["Habits", "Stats", "Projects", "Report", "Settings"]);
+    expect(p.slice(3).map((x) => x.m.label)).toEqual(["Habits", "Stats", "Report", "Settings"]);
     // 内側の輪の外縁＝外側の輪の内縁（間が空かない）。角度は四分円を均等に分ける
     expect(new Set(p.slice(0, 3).map((x) => x.r1))).toEqual(new Set(p[3].r0 === p[0].r1 ? [p[3].r0] : []));
     expect(p[0].a0).toBe(90);
     expect(p[2].a1).toBe(180);
     expect(p[3].a0).toBe(90);
-    expect(p[7].a1).toBe(180);
+    expect(p[6].a1).toBe(180);
     for (let i = 1; i < 3; i++) expect(p[i].a0).toBe(p[i - 1].a1);
     // 扇の中心（アイコンを置く点）も画面の中
     for (const x of p) {
