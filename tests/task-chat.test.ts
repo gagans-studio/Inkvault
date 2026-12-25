@@ -92,7 +92,7 @@ describe("SSE の読み取り", () => {
 
 // ---- Hermes の API サーバーの代わり（鍵・/p/<名前>・/api/sessions・/chat/stream・/v1/runs/:id/* を、実物と同じ形で返す） ----
 const KEY = "test-key";
-interface Sess { rows: Record<string, unknown>[]; system?: string }
+interface Sess { rows: Record<string, unknown>[]; system?: string; turns: string[] }
 const sessions = new Map<string, Sess>();
 const calls: string[] = [];
 const waiters = new Map<string, (v: string) => void>();
@@ -115,7 +115,7 @@ beforeAll(() => {
       if (req.method === "POST" && path === "/api/sessions") {
         const b = (await req.json()) as { id: string; system_prompt?: string };
         if (sessions.has(b.id)) return Response.json({ error: { message: "exists" } }, { status: 409 });
-        sessions.set(b.id, { rows: [], system: b.system_prompt });
+        sessions.set(b.id, { rows: [], system: b.system_prompt, turns: [] });
         return Response.json({ object: "hermes.session" }, { status: 201 });
       }
       if (m && req.method === "GET" && m[2] === "/messages") {
@@ -125,7 +125,8 @@ beforeAll(() => {
       }
       if (m && req.method === "POST" && m[2] === "/chat/stream") {
         const s = sessions.get(m[1])!;
-        const { input } = (await req.json()) as { input: string };
+        const { input, system_message } = (await req.json()) as { input: string; system_message?: string };
+        s.turns.push(system_message ?? "");
         const runId = `run_${sessions.size}_${s.rows.length}`;
         const enc = new TextEncoder();
         const stream = new ReadableStream({
@@ -222,6 +223,24 @@ describe("タスクの会話（Hermes の API サーバーにつなぐ）", () =
     expect((await post("mica/send", { text: "hi" })).status).toBe(404);
   });
 
+  test("前提は発言のたびに、いまのタスクの内容で付く（途中で題や期日を変えても古くならない）", async () => {
+    const { chat, tasks, t, post } = setup();
+    const got: { type: string }[] = [];
+    chat.subscribe(t.id, "reki", 0, (e) => got.push(e));
+    expect((await post("reki/send", { text: "一つ目" })).status).toBe(200);
+    await until(() => got.some((e) => e.type === "run.completed"));
+    tasks.update(t.id, { title: "請求書を出す", due: "2027-01-10" }, "owner");
+    got.length = 0;
+    expect((await post("reki/send", { text: "二つ目" })).status).toBe(200);
+    await until(() => got.some((e) => e.type === "run.completed"));
+    const s = sessions.get(chatSessionId(t.id, "reki"))!;
+    expect(s.turns).toHaveLength(2);
+    expect(s.turns[0]).toContain("見積を出す");
+    expect(s.turns[1]).toContain("請求書を出す");
+    expect(s.turns[1]).toContain("2027-01-10");
+    expect(s.turns[1]).not.toContain("見積を出す");
+  });
+
   test("鍵のある相手だけ話せる（名前つきの鍵が無ければ、その相手は出ない）", async () => {
     const { app, post } = setup({ keys: {} });
     const j = (await (await app.request("/api/task-chat/agents")).json()) as { agents: { id: string }[] };
@@ -262,8 +281,14 @@ describe("タスクの会話（Hermes の API サーバーにつなぐ）", () =
     await until(() => got.some((e) => e.type === "run.completed"));
     expect(got.map((e) => e.type)).toEqual(["user.message", "tool.progress", "tool.started", "tool.completed", "assistant.delta", "assistant.delta", "assistant.completed", "run.completed"]);
     const s = sessions.get(chatSessionId(t.id, "reki"))!;
-    expect(s.system).toContain("見積を出す");
-    expect(s.system).toContain("金額は税込で");
+    // 前提は作成時ではなく、発言ごとの system_message で渡す（保存される system_prompt でエージェントの人格を上書きしない）
+    expect(s.system).toBeUndefined();
+    expect(s.turns).toHaveLength(1);
+    expect(s.turns[0]).toContain("見積を出す");
+    expect(s.turns[0]).toContain("金額は税込で");
+    expect(s.turns[0]).toContain(`id: ${t.id}`);
+    expect(s.turns[0]).toContain("聞き返さず");
+    expect(s.turns[0]).toContain("task_get");
     expect(calls.some((c) => c === `POST /p/reki/api/sessions/${chatSessionId(t.id, "reki")}/chat/stream`)).toBe(true);
     const h = (await (await app.request(`/api/task-chat/${t.id}/reki`)).json()) as { items: ChatItem[]; running: boolean; after: number };
     expect(h.running).toBe(false);

@@ -202,7 +202,7 @@ export class TaskChat {
       if (rows === null) {
         const r = await this.call(agent, "/api/sessions", {
           method: "POST",
-          body: JSON.stringify({ id: sessionId, title: `Inkvault ${task.ref ?? `#${task.id}`} ${task.title}`.slice(0, 120), system_prompt: systemPrompt(task) }),
+          body: JSON.stringify({ id: sessionId, title: `Inkvault ${task.ref ?? `#${task.id}`} ${task.title}`.slice(0, 120) }),
         });
         if (!r.ok && r.status !== 409) throw new ChatError(`会話を作れませんでした（Hermes が ${r.status}）`, 502);
       }
@@ -216,10 +216,10 @@ export class TaskChat {
     c.runId = "";
     c.abort = new AbortController();
     this.emit(c, "user.message", { text: input });
-    void this.pump(c, agent, sessionId, input);
+    void this.pump(c, agent, sessionId, input, systemPrompt(task));
   }
 
-  private async pump(c: Conv, agent: string, sessionId: string, input: string) {
+  private async pump(c: Conv, agent: string, sessionId: string, input: string, system: string) {
     const abort = c.abort!;
     let ended = false;
     const timer = setTimeout(() => abort.abort(new Error("timeout")), this.cfg.maxRunMs);
@@ -241,7 +241,8 @@ export class TaskChat {
     try {
       const res = await this.call(agent, `/api/sessions/${encodeURIComponent(sessionId)}/chat/stream`, {
         method: "POST",
-        body: JSON.stringify({ input }),
+        // system_message は、この発言のあいだだけ付く前提（保存されない）。毎回いまのタスクの内容で渡すので、途中で題や期日が変わっても古くならない
+        body: JSON.stringify({ input, system_message: system }),
         headers: { Accept: "text/event-stream" },
         signal: abort.signal,
       });
@@ -312,13 +313,25 @@ export class TaskChat {
   }
 }
 
-/** エージェントに渡す、このタスクの前提 */
+/**
+ * エージェントに、発言のたびに渡す前提（Hermes の system_message。保存されず、その回だけ付く）。
+ * 「いま、このタスクの画面から話しかけている」ことと、タスクの中身・読み書きの道具を伝える。
+ * これが無いと、エージェントは「どのタスクの話か」を毎回聞き返すことになる。
+ */
 export function systemPrompt(t: ChatTaskInfo): string {
-  const lines = [
-    `あなたは Inkvault のタスクについて、持ち主のとうまさんと話します。`,
-    `対象のタスク: ${t.ref ?? `#${t.id}`}「${t.title}」（状態: ${t.status}${t.project ? ` / プロジェクト: ${t.project}` : ""}${t.due ? ` / 期日: ${t.due}` : ""}）`,
-    t.body.trim() ? `本文:\n${clip(t.body.trim(), 4000)}` : "本文: なし",
-    `Inkvault の道具（MCP）が使えるなら、タスクの確認・コメント・更新にそれを使ってかまいません。頼まれていない変更はしないでください。`,
-  ];
-  return lines.join("\n");
+  const ref = t.ref ?? `#${t.id}`;
+  const meta = [`状態: ${t.status}`, t.project ? `プロジェクト: ${t.project}` : "", t.due ? `期日: ${t.due}` : ""].filter(Boolean).join(" / ");
+  return [
+    `## いまの状況`,
+    `とうまさんは Inkvault アプリで、次のタスクの画面を開き、その中の chat から話しかけています。「これ」「このタスク」「この件」は、すべてこのタスクのことです。どのタスクかを聞き返さず、このタスクを前提に答えてください。`,
+    ``,
+    `- タスク: ${ref}（数字の id: ${t.id}）「${t.title}」`,
+    `- ${meta}`,
+    ``,
+    `## 本文（この発言を受けた時点のもの）`,
+    t.body.trim() ? clip(t.body.trim(), 4000) : "なし",
+    ``,
+    `## 使える道具`,
+    `Inkvault の道具（MCP）が使えるなら、記録（コメント・履歴）まで読むには task_get（id: ${t.id}）、コメントは task_comment、状態の変更は task_status、メモは memo_get が使えます。頼まれていない変更はしないでください。`,
+  ].join("\n");
 }
