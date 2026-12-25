@@ -1,15 +1,17 @@
 // アプリの上のバー。左に今いる場所、右に検索・接続の状態・メニュー。
 // メニューのボタン: 押す → Inbox / 長押し（スマホ）・右クリック（PC）→ 扇形のメニュー。
-// Inbox は扇に入れない（ボタンを押す）。ボタンを中心に、内側の輪（よく使う3つ: Tasks・Memos・Vault）と外側の輪（残りすべて）が、すき間なく扇形で並ぶ。
-// スマホは指を離した項目へ移る、PC は項目を押す。
+// Inbox は扇に入れない（ボタンを押す）。画面の右端・縦の中央を中心に、左向きの半円（180°）で、内側の輪（よく使う3つ: Tasks・Memos・Vault）と外側の輪（残りすべて）が、すき間なく並ぶ。
+// スマホは指を離した項目へ移る（指をそのまま半円までずらして離す）。どこも選ばず離したら、そのまま残して押して選ぶ。PC は項目を押す。
 import { useEffect, useRef, useState } from "react";
 import { Badge, Icon, MENU, useBadges } from "./ui";
 import { haptic } from "./touch";
 
-const LONG_MS = 380;
+const LONG_MS = 220; // 長押しの長さ。普通の押し（〜150ms）とは分け、OS の長押し（約500ms）より先に出す
 const R0 = 36; // 内側の輪の内側（中心のボタンの外）
 const R1 = 126; // 内側の輪と外側の輪の境目
-const R2 = 232; // 外側の輪の外側
+const R2 = 232; // 外側の輪の外側（画面が低い・狭いときは縮める。radii）
+const SPAN = 180; // 扇が開く角度（半円）
+const EDGE = 30; // 中心を画面の右端から離す距離（中心のボタンが半分はみ出さない）
 const GAP = 3; // 扇どうしのすき間（px）
 
 type Item = (typeof MENU)[number];
@@ -33,11 +35,23 @@ function useHash() {
   return h;
 }
 
+/** 輪の半径。画面が低い・狭いときは外縁を縮めて、半円が画面の外にはみ出さないようにする */
+function radii(cx: number, cy: number) {
+  const right = cx > innerWidth / 2;
+  const room = Math.min(right ? cx : innerWidth - cx, cy, innerHeight - cy) - 6;
+  const r2 = Math.max(R0 + 60, Math.min(R2, room));
+  return { r1: R0 + (r2 - R0) * ((R1 - R0) / (R2 - R0)), r2 };
+}
+
+/** 扇を開く中心。画面の右端・縦の中央（昔の三点メニューの位置）。指を置いたボタンの位置とは別 */
+export const fanCenter = () => ({ x: innerWidth - EDGE, y: innerHeight / 2 });
+
 /** 扇形メニューの並び。内側の輪＝FAN の main（よく使う）、外側の輪＝そのほか。
- * 中心はボタンそのもの。ボタンが右寄りなら左下へ、左寄りなら右下へ、下向きの四分円を開く（画面の外にはみ出さない）。
- * 角度は 90°＝真下、180°＝真横（ボタンから画面の内側へ）。各項目は同じ角度ずつ分け合い、輪のすき間は GAP だけ */
+ * 中心が右寄りなら左向き、左寄りなら右向きに、半円（SPAN）を開く。
+ * 角度は 90°＝真下、180°＝真横（中心から画面の内側へ）、270°＝真上。各項目は同じ角度ずつ分け合い、輪のすき間は GAP だけ */
 export function layout(cx: number, cy: number) {
   const right = cx > innerWidth / 2;
+  const { r1: R1x, r2: R2x } = radii(cx, cy);
   const at = (r: number, deg: number) => {
     const a = (Math.PI / 180) * deg;
     const dx = Math.cos(a) * r;
@@ -46,8 +60,8 @@ export function layout(cx: number, cy: number) {
   const f = (n: number) => n.toFixed(1);
   const ring = (items: Item[], r0: number, r1: number, outer: boolean) =>
     items.map((m, i) => {
-      const a0 = 90 + (90 * i) / items.length;
-      const a1 = 90 + (90 * (i + 1)) / items.length;
+      const a0 = 90 + (SPAN * i) / items.length;
+      const a1 = 90 + (SPAN * (i + 1)) / items.length;
       // すき間: 角度は半径に合わせて、半径は両側から GAP/2 ずつ縮める
       const ri0 = r0 + GAP / 2;
       const ri1 = r1 - GAP / 2;
@@ -57,11 +71,11 @@ export function layout(cx: number, cy: number) {
       const p2 = at(ri1, a1 - pa(ri1));
       const p3 = at(ri0, a1 - pa(ri0));
       const p4 = at(ri0, a0 + pa(ri0));
-      const path = `M${f(p1.x)} ${f(p1.y)}A${ri1} ${ri1} 0 0 ${sweep} ${f(p2.x)} ${f(p2.y)}L${f(p3.x)} ${f(p3.y)}A${ri0} ${ri0} 0 0 ${1 - sweep} ${f(p4.x)} ${f(p4.y)}Z`;
+      const path = `M${f(p1.x)} ${f(p1.y)}A${f(ri1)} ${f(ri1)} 0 0 ${sweep} ${f(p2.x)} ${f(p2.y)}L${f(p3.x)} ${f(p3.y)}A${f(ri0)} ${f(ri0)} 0 0 ${1 - sweep} ${f(p4.x)} ${f(p4.y)}Z`;
       const mid = at((r0 + r1) / 2, (a0 + a1) / 2);
       return { m, outer, a0, a1, r0, r1, path, x: mid.x, y: mid.y };
     });
-  return [...ring(FAN.filter((m) => m.main), R0, R1, false), ...ring(FAN.filter((m) => !m.main), R1, R2, true)];
+  return [...ring(FAN.filter((m) => m.main), R0, R1x, false), ...ring(FAN.filter((m) => !m.main), R1x, R2x, true)];
 }
 type Placed = ReturnType<typeof layout>[number];
 
@@ -71,7 +85,8 @@ export function hit(cx: number, cy: number, px: number, py: number): number | nu
   const dx = px - cx;
   const dy = py - cy;
   const r = Math.hypot(dx, dy);
-  const deg = (Math.atan2(dy, right ? dx : -dx) * 180) / Math.PI;
+  let deg = (Math.atan2(dy, right ? dx : -dx) * 180) / Math.PI;
+  if (deg < 0) deg += 360; // 中心より上（270° 側）も同じ向きで数える
   const i = layout(cx, cy).findIndex((p) => r >= p.r0 && r < p.r1 && deg >= p.a0 && deg < p.a1);
   return i < 0 ? null : i;
 }
@@ -145,7 +160,6 @@ export function TopBar({ online }: { online: boolean }) {
   const here = MENU.find((m) => inSection(hash, m));
   const [radial, setRadial] = useState<{ x: number; y: number; sticky: boolean } | null>(null);
   const [hot, setHot] = useState<number | null>(null);
-  const btn = useRef<HTMLButtonElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const longed = useRef(false);
 
@@ -155,10 +169,7 @@ export function TopBar({ online }: { online: boolean }) {
     return () => removeEventListener("hashchange", close);
   }, []);
 
-  const center = () => {
-    const r = btn.current!.getBoundingClientRect();
-    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-  };
+  const center = fanCenter;
   const nearest = (px: number, py: number, c: { x: number; y: number }) => hit(c.x, c.y, px, py);
   const go = (m: Item) => {
     setRadial(null);
@@ -179,7 +190,6 @@ export function TopBar({ online }: { online: boolean }) {
           <Icon name="search" size={19} />
         </a>
         <button
-          ref={btn}
           type="button"
           aria-label="Menu"
           aria-haspopup="menu"
@@ -189,7 +199,6 @@ export function TopBar({ online }: { online: boolean }) {
           onPointerDown={(e) => {
             if (e.button !== 0) return;
             longed.current = false;
-            noSelect(true); // 押している間は、ページの文字を選択させない（長押しで選択されるのを防ぐ）
             try {
               e.currentTarget.setPointerCapture(e.pointerId); // 指が動いても、離すところまでこのボタンが受ける
             } catch {
@@ -199,6 +208,7 @@ export function TopBar({ online }: { online: boolean }) {
             timer.current = setTimeout(() => {
               longed.current = true;
               haptic("tap");
+              noSelect(true); // 長押しが成立したら、ページの文字を選択させない（普通の押しでは全要素のスタイルを引き直さない）
               getSelection()?.removeAllRanges();
               setRadial({ ...center(), sticky: false });
             }, LONG_MS);
@@ -209,10 +219,7 @@ export function TopBar({ online }: { online: boolean }) {
           onPointerUp={(e) => {
             if (timer.current) clearTimeout(timer.current);
             timer.current = null;
-            if (!longed.current) {
-              noSelect(false);
-              return void (location.hash = "#/"); // 普通に押したら Inbox
-            }
+            if (!longed.current) return void (location.hash = "#/"); // 普通に押したら Inbox
             const pick = radial && !radial.sticky ? nearest(e.clientX, e.clientY, radial) : null;
             if (pick !== null) go(layout(radial!.x, radial!.y)[pick].m);
             else if (radial) setRadial({ ...radial, sticky: true }); // どこも選ばず離したら、押して選べる形で残す
@@ -223,12 +230,14 @@ export function TopBar({ online }: { online: boolean }) {
             if (timer.current) clearTimeout(timer.current);
             timer.current = null;
             if (longed.current) setRadial((r) => (r ? { ...r, sticky: true } : r));
-            else noSelect(false);
           }}
           onContextMenu={(e) => {
             e.preventDefault(); // 長押しの OS メニューは出さない
             if (timer.current) clearTimeout(timer.current);
-            if (!longed.current && !radial) setRadial({ ...center(), sticky: true });
+            if (!longed.current && !radial) {
+              noSelect(true);
+              setRadial({ ...center(), sticky: true });
+            }
           }}
           onKeyDown={(e) => {
             if (e.key === "Enter" || e.key === " ") {
