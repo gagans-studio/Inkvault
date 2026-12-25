@@ -348,11 +348,9 @@ export interface MemoList {
 /** タスク（TASK-173）。見回りが元の ID 付きで登録したもの・オーナーが画面で足したもの */
 /**
  * タスクの状態は2つ: Todo（todo）と Done（done）。まだ開いていないものは状態ではなく「未読」（unread）で表す。
- * 「不要」は状態ではなく Done の理由（doneReason）。返事待ち（waiting）はやめた（完了にしておけば、元に新しい動きがあると未読で Todo に戻る）
+ * 返事待ち（waiting）・不要はやめた（完了にしておけば、元に新しい動きがあると未読で Todo に戻る）
  */
 export type AppTaskStatus = "todo" | "done";
-/** Done の理由。null は普通の完了 */
-export type AppTaskDoneReason = "unneeded";
 
 /** AI がカードに付ける選択肢（押すと instruction を担当に渡して任せる） */
 export interface TaskChoice {
@@ -376,7 +374,6 @@ export interface AppTask {
   body: string;
   kind: TaskKind;
   status: AppTaskStatus;
-  doneReason: AppTaskDoneReason | null;
   /** mail / beeper / ops / app（画面で足したもの）など */
   source: string;
   sourceKey: string | null;

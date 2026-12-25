@@ -1,11 +1,10 @@
 // タスクの型・状態・同じ元を見分ける処理・DB の行の読み方
-import type { AppTask, AppTaskDoneReason, AppTaskEvent, AppTaskStatus, TaskKind } from "../shared/types";
+import type { AppTask, AppTaskEvent, AppTaskStatus, TaskKind } from "../shared/types";
 import { parseAliases } from "../shared/aliases";
 import { parseChoices } from "../shared/choices";
 
 export type TaskStatus = AppTaskStatus;
 
-export type TaskDoneReason = AppTaskDoneReason;
 
 export const TASK_STATUSES: TaskStatus[] = ["todo", "done"];
 
@@ -22,7 +21,7 @@ export function normalizeStatus(v: unknown): TaskStatus | undefined {
 /** 期日の無い Todo を見直す日までの日数 */
 export const REVIEW_DAYS = 7;
 
-/** 古い端末や inkvault-task が送ってくる状態名。受け取ったら Done（理由は不要）として扱う */
+/** 古い端末や inkvault-task が送ってくる状態名。受け取ったら Done として扱う */
 export const LEGACY_DISMISSED = "dismissed";
 
 export const OPEN: TaskStatus[] = ["todo"];
@@ -71,7 +70,7 @@ export const NAME_RE = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 
 export const STATUS_LABEL: Record<TaskStatus, string> = { todo: "Todo", done: "Done" };
 
-export const statusLabel = (status: TaskStatus, reason: TaskDoneReason | null) => (status === "done" && reason === "unneeded" ? "Done（不要）" : STATUS_LABEL[status]);
+export const statusLabel = (status: TaskStatus) => STATUS_LABEL[status];
 
 export const KINDS: Record<string, TaskKind> = { confirm: "confirm", ops: "confirm", reply: "reply", todo: "todo" };
 
@@ -145,7 +144,6 @@ export interface Row {
   body: string;
   kind: TaskKind;
   status: TaskStatus;
-  done_reason: TaskDoneReason | null;
   source: string;
   source_key: string | null;
   url: string | null;
@@ -177,7 +175,6 @@ export const toTask = (r: Row): Task => ({
   body: r.body,
   kind: r.kind,
   status: r.status,
-  doneReason: r.done_reason ?? null,
   source: r.source,
   sourceKey: r.source_key,
   url: r.url,

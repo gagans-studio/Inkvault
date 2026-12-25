@@ -9,7 +9,6 @@ import { MAX_CHOICES, choiceId } from "../shared/choices";
 // ボタンの言葉: 押すとタスクがどの状態に移るかで揃える。状態は Todo・Done の2つ（未読は状態ではなく印）。
 // hint は「→ 移る先。起きること」の形
 const LATER: CardOption = { id: "later", label: "あとで", tone: "quiet", hint: "未読のまま、しばらく伏せる" };
-const DISMISS: CardOption = { id: "dismiss", label: "不要", tone: "quiet", hint: "→ Done（不要）" };
 const DONE: CardOption = { id: "ok", label: "完了", tone: "muted", hint: "→ Done。見たので閉じる" };
 
 export function profileOf(profiles: AgentProfile[], id: string | null | undefined): AgentProfile {
@@ -39,7 +38,7 @@ export const isTaskKind = (k: string): k is TaskKind => (TASK_KINDS as string[])
 const KIND_LABEL: Record<TaskKind, string> = { confirm: "確認", reply: "返信", todo: "対応" };
 
 /**
- * カードの選択肢。エージェントが付けた選択肢（最大3つ）が先頭、その下に あとで・完了・不要（CardView が中央の「完了」を光らせる）。
+ * カードの選択肢。エージェントが付けた選択肢（最大3つ）が先頭、その下に あとで・完了（CardView が中央の「完了」を光らせる）。
  * 選択肢を押すと、選んだ内容がタスクの決定として記録され、タスクは Todo になる（任せる先はない）
  */
 export function cardOptions(choices: Task["choices"]): CardOption[] {
@@ -49,7 +48,7 @@ export function cardOptions(choices: Task["choices"]): CardOption[] {
     tone: "default",
     hint: "→ Todo。この選択を記録する",
   }));
-  return [...picked, LATER, DONE, DISMISS];
+  return [...picked, LATER, DONE];
 }
 
 /** 未読のタスクから作るカード */

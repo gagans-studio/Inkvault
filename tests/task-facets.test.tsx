@@ -71,7 +71,7 @@ describe("タスクの並び替え", () => {
 });
 
 const task = (id: number, o: Partial<AppTask>): AppTask =>
-  ({ id, ref: null, parentId: null, tags: [], title: `t${id}`, body: "", kind: "todo", status: "todo", doneReason: null, source: "app", sourceKey: null, url: null, agent: null, propose: [], project: null, due: null, createdBy: "app", kanbanId: null, eventAt: null, decidedAt: null, arrivedAt: 0, createdAt: id, updatedAt: id, ...o }) as AppTask;
+  ({ id, ref: null, parentId: null, tags: [], title: `t${id}`, body: "", kind: "todo", status: "todo", source: "app", sourceKey: null, url: null, agent: null, propose: [], project: null, due: null, createdBy: "app", kanbanId: null, eventAt: null, decidedAt: null, arrivedAt: 0, createdAt: id, updatedAt: id, ...o }) as AppTask;
 
 describe("端末の写し（オフライン）の一覧も、サーバーと同じ結果になる", () => {
   test("プロジェクト・タグ・AND/OR・並び替えが一致する", async () => {

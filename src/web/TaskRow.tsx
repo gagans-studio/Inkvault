@@ -10,7 +10,7 @@ import { Avatar, profileOf } from "./ui";
 import { Author } from "./author";
 import { localDay, tzOffsetMs } from "../shared/time";
 
-/** 状態は2つ（Todo・Done）。未読は状態ではなく印。不要は Done の理由なので、札では小さく添える */
+/** 状態は2つ（Todo・Done）。未読は状態ではなく印 */
 export const STATUS_LABEL: Record<AppTaskStatus, string> = { todo: "Todo", done: "Done" };
 
 export const OPEN: AppTaskStatus[] = ["todo"];
@@ -28,8 +28,8 @@ export const needsReview = (t: Pick<AppTask, "status" | "due" | "reviewAt">, now
 /** 寝かせ中（見直しの日まで）。期日なしの列に薄く出す */
 export const isSleeping = (t: Pick<AppTask, "status" | "due" | "slept" | "reviewAt">, now = Date.now()) => t.status === "todo" && !t.due && t.slept && !!t.reviewAt && t.reviewAt > today(now);
 
-/** 不要で閉じたものは色を落とす */
-export const taskDot = (t: Pick<AppTask, "status" | "doneReason">) => (t.doneReason === "unneeded" ? "var(--color-line-2)" : STATUS_DOT[t.status]);
+/** 状態の色 */
+export const taskDot = (t: Pick<AppTask, "status">) => STATUS_DOT[t.status];
 
 /** 今日の YYYY-MM-DD */
 /** 期限順の区切り */
@@ -89,7 +89,7 @@ export function CheckDot({ t, onToggle, pop = false }: { t: AppTask; onToggle: (
   );
 }
 
-/** 一覧の1行。左の大きな丸を押すだけで完了。長押し（PC は右クリック）でメニュー（開く・完了・期日・不要・削除） */
+/** 一覧の1行。左の大きな丸を押すだけで完了。長押し（PC は右クリック）でメニュー（開く・完了・期日・削除） */
 export function TaskRow({ t, selected, href, onToggle, snap, expand, onChanged }: { t: AppTask; selected: boolean; href: string; onToggle: () => void; snap: Snapshot | null; expand?: { open: boolean; onToggle: () => void }; onChanged?: () => void }) {
   const press = useLongPress(() => openTaskMenu(t, onChanged));
   // 完了にするとき、丸が埋まって、行が上（Done today の方）へ消えていく。そのあとで完了にする
@@ -121,7 +121,6 @@ export function TaskRow({ t, selected, href, onToggle, snap, expand, onChanged }
         <span className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-mute">
           <Author a={t.createdBy} size={16} />
           {t.ref && <CopyRef text={t.ref} className="font-mono text-[10.5px]" />}
-          {t.doneReason === "unneeded" && <span>不要</span>}
           {d && <span className={DUE_CLS[d.tone]}>{d.text}</span>}
           {isSleeping(t) && <span>寝かせ中 {Number(t.reviewAt!.slice(5, 7))}/{Number(t.reviewAt!.slice(8, 10))} まで</span>}
           {t.project && <span className="flex items-center gap-1"><FolderIcon size={11} />{t.project}</span>}

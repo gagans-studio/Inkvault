@@ -1,4 +1,4 @@
-// タスクを長押し（PC は右クリック）したときに下から出るメニュー: 開く・Done・期日・番号のコピー・不要・削除。
+// タスクを長押し（PC は右クリック）したときに下から出るメニュー: 開く・Done・期日・番号のコピー・削除。
 // App に1つだけ置き、どの一覧からでも openTaskMenu で開く。
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { AppTask } from "../shared/types";
@@ -113,7 +113,6 @@ export function TaskMenu() {
                   }}
                 />
               )}
-              {t.doneReason !== "unneeded" && <TileButton icon="skip" label="不要" disabled={busy} onClick={() => void patch({ status: "done", doneReason: "unneeded" })} />}
             </Tiles>
             <div className="flex items-center gap-2 px-3.5 pb-3.5 pt-0.5">
               <span className="flex flex-none items-center text-mute" title="期日"><Glyph name="calendar" size={18} /><span className="sr-only">期日</span></span>

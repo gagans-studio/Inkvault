@@ -1,7 +1,7 @@
 // アプリのタスク（カンバンの /api/tasks とは別）
 import { type Context } from "hono";
 import { TaskError, type TaskStatus } from "../tasks";
-import { LEGACY_DISMISSED, normalizeStatus, statusLabel, type TaskDoneReason } from "../task-model";
+import { LEGACY_DISMISSED, normalizeStatus, statusLabel } from "../task-model";
 import type { RouteContext } from "./context";
 import { memoIdOf } from "../../shared/memo-ref";
 import { isTaskSort, type TaskSort } from "../../shared/task-sort";
@@ -20,7 +20,7 @@ export function tasksRoutes({ app, hub, memos, tasks }: RouteContext) {
             return [id, m ? { id, title: m.title, url: `#/memo/${m.id}`, state: m.archivedAt ? "アーカイブ" : "メモ", stateType: m.archivedAt ? "canceled" : "backlog" } : null];
           }
           const t = tasks?.byRef(id);
-          return [id, t ? { id, title: t.title, url: `#/todo/${t.id}`, state: statusLabel(t.status, t.doneReason), stateType: t.doneReason === "unneeded" ? "canceled" : STATE_TYPE[t.status] } : null];
+          return [id, t ? { id, title: t.title, url: `#/todo/${t.id}`, state: statusLabel(t.status), stateType: STATE_TYPE[t.status] } : null];
         }),
       ),
     });
@@ -33,9 +33,8 @@ export function tasksRoutes({ app, hub, memos, tasks }: RouteContext) {
     if (!Number.isSafeInteger(id) || id <= 0) throw new TaskError("不正なタスクID", 400);
     return id;
   };
-  // 古い端末は dismissed を送ってくる（Done・理由は不要として受ける）
+  // 古い端末は dismissed を送ってくる（Done として受ける）
   const statusOf = (v: unknown): TaskStatus | undefined => (v === LEGACY_DISMISSED ? "done" : normalizeStatus(v));
-  const doneReasonOf = (b: Record<string, unknown>): TaskDoneReason | null | undefined => (b.status === LEGACY_DISMISSED || b.doneReason === "unneeded" ? "unneeded" : b.doneReason === null ? null : undefined);
   const dayParam = (v: string | undefined) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined);
   app.get("/api/apptasks", (c) => {
     if (!tasks) return c.json({ ok: false, error: "タスクは使えない" }, 404);
@@ -93,7 +92,6 @@ export function tasksRoutes({ app, hub, memos, tasks }: RouteContext) {
           project: typeof b.project === "string" || b.project === null ? (b.project as string | null) : undefined,
           due: typeof b.due === "string" || b.due === null ? (b.due as string | null) : undefined,
           status: statusOf(b.status),
-          doneReason: doneReasonOf(b),
           tags: Array.isArray(b.tags) ? (b.tags as unknown[]).filter((x): x is string => typeof x === "string") : undefined,
           aliases: Array.isArray(b.aliases) ? (b.aliases as unknown[]).filter((x): x is string => typeof x === "string") : undefined,
           note: str("note"),

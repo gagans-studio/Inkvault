@@ -28,14 +28,14 @@ function setup() {
 }
 
 describe("model", () => {
-  test("未読 のタスクがカードになる。選択肢はエージェントが付けたもの＋あとで・完了・不要", () => {
+  test("未読 のタスクがカードになる。選択肢はエージェントが付けたもの＋あとで・完了", () => {
     const { tasks, a, b } = setup();
     const cards = deriveCards([], NONE, tasks.unread(), Date.now());
     expect(cards.map((c) => c.appTaskId).sort()).toEqual([a.id, b.id].sort());
     const ca = cards.find((c) => c.appTaskId === a.id)!;
-    expect(ca.options.map((o) => o.id)).toEqual(["choice-1", "later", "ok", "dismiss"]);
+    expect(ca.options.map((o) => o.id)).toEqual(["choice-1", "later", "ok"]);
     expect(ca).toMatchObject({ kind: "reply", statusLabel: "返信", title: "請求書の返信" });
-    expect(cards.find((c) => c.appTaskId === b.id)!.options.map((o) => o.id)).toEqual(["later", "ok", "dismiss"]);
+    expect(cards.find((c) => c.appTaskId === b.id)!.options.map((o) => o.id)).toEqual(["later", "ok"]);
   });
 
   test("同じ種類では長く待っているカードが古い順に先に来て、新しいものは新しい順", () => {
@@ -74,10 +74,10 @@ describe("判断の実行", () => {
     expect(store.decidedAt().has(keyA)).toBe(true);
   });
 
-  test("不要: Done（不要）。元に新しい動きがあれば 未読 に戻る", () => {
+  test("完了のカード操作: Done。元に新しい動きがあれば 未読 に戻る", () => {
     const { hub, tasks, a, keyA } = setup();
-    hub.act(keyA, "dismiss", "要らない", "app");
-    expect(tasks.get(a.id)).toMatchObject({ status: "done", doneReason: "unneeded" });
+    hub.act(keyA, "ok", "確認した", "app");
+    expect(tasks.get(a.id)).toMatchObject({ status: "done" });
     expect(tasks.upsert(mail({ key: "a", eventAt: NOW + 5000 }), "hermes/default", NOW + 6000)).toMatchObject({ action: "reopened" });
   });
 

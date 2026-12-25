@@ -4,12 +4,13 @@ import { Glyph, IconButton } from "./sheet";
 import { ing } from "./dots";
 import type { EditorView } from "@codemirror/view";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { AppTask, AppTaskEvent, AppTaskLinks, AppTaskList, AppTaskStatus, MemoSummary, Snapshot } from "../shared/types";
+import type { AppTask, AppTaskEvent, AppTaskLinks, AppTaskList, MemoSummary, Snapshot } from "../shared/types";
 import { AliasIcon, FolderIcon, json } from "./memo-light";
-import { AliasField, BodyEditor, MdInsertButton, ProjectField, TagField } from "./memo-fields";
+import { AliasField, BodyEditor, MdInsertButton, TagField } from "./memo-fields";
 import { insertMarkdown } from "./live-preview";
 import { Icon, ago } from "./ui";
-import { STATUS_LABEL, SOURCE_LABEL, STATUS_DOT, OPEN, taskDot, dueLabel, DUE_CLS, TaskRow } from "./TaskRow";
+import { STATUS_LABEL, SOURCE_LABEL, taskDot, dueLabel, DUE_CLS, TaskRow, CheckDot } from "./TaskRow";
+import { DueSheet, ProjectSheet } from "./QuickPickers";
 import { AddField } from "./AddField";
 import { createTask, fetchTask, patchTask } from "./task-db";
 import { CopyRef } from "./touch";
@@ -93,8 +94,8 @@ function LinkPicker({ selfId, exclude, onPick, onClose }: { selfId: number; excl
   );
 }
 
-/** 親・サブタスク・待っている／止めている・関連。親は見出しの上にパンくずで、ほかは種類ごとの1枚の板に */
-function LinksSection({ id, task, links, snap, onChanged }: { id: number; task: AppTask; links: AppTaskLinks; snap: Snapshot | null; onChanged: (l: AppTaskLinks, ev?: AppTaskEvent[]) => void }) {
+/** child（サブタスク）と links（つながっているタスク・触れているメモ） */
+function LinksSection({ id, task, links, mentions, snap, onChanged }: { id: number; task: AppTask; links: AppTaskLinks; mentions: MemoSummary[]; snap: Snapshot | null; onChanged: (l: AppTaskLinks, ev?: AppTaskEvent[]) => void }) {
   const [picking, setPicking] = useState(false);
   const [sub, setSub] = useState("");
   const [err, setErr] = useState<string | null>(null);
@@ -122,43 +123,27 @@ function LinksSection({ id, task, links, snap, onChanged }: { id: number; task: 
   };
   const pick = (kind: LinkKind, t: AppTask) => (kind === "parent" ? post("parent", { parent: t.id }) : post("link", { other: t.id, kind, on: true }));
   const linked = useMemo(() => new Set([...(links.parent ? [links.parent.id] : []), ...links.children.map((t) => t.id), ...links.blocks.map((t) => t.id), ...links.blockedBy.map((t) => t.id), ...links.related.map((t) => t.id)]), [links]);
-  const groups: [LinkKind, string, AppTask[], (t: AppTask) => void][] = [
-    ["blocked_by", "待っている", links.blockedBy, (t) => void post("link", { other: t.id, kind: "blocked_by", on: false })],
-    ["blocks", "止めている", links.blocks, (t) => void post("link", { other: t.id, kind: "blocks", on: false })],
-    ["related", "関連", links.related, (t) => void post("link", { other: t.id, kind: "related", on: false })],
-  ];
   const left = links.children.filter((c) => c.status !== "done").length;
-  const row = (kind: LinkKind, t: AppTask, remove: () => void) => (
-    <li key={t.id} className="group flex items-center gap-2.5 px-3 py-2">
-      <span className={kind === "blocked_by" && t.status !== "done" ? "text-orange-ink" : "text-mute"}><LinkGlyph kind={kind} /></span>
-      <a href={`#/todo/${t.id}`} className="flex min-w-0 flex-1 items-center gap-2 text-[13px] no-underline">
-        <span className="size-2 flex-none rounded-full" style={{ background: taskDot(t) }} title={STATUS_LABEL[t.status]} />
-        <span className="flex-none font-mono text-[11px] text-mute">{t.ref ? <CopyRef text={t.ref} /> : `#${t.id}`}</span>
-        <span className={`min-w-0 flex-1 truncate ${t.status === "done" ? "text-mute line-through" : "text-ink"}`}>{t.title}</span>
-      </a>
-      <button onClick={remove} aria-label={`${t.ref ?? t.id} とのつながりを外す`} className="flex size-7 flex-none items-center justify-center rounded-md text-mute opacity-60 hover:bg-chip hover:text-ink hover:opacity-100 sm:opacity-0 sm:group-hover:opacity-100">
-        <Icon name="close" size={14} />
-      </button>
-    </li>
+  const KIND_TEXT: Record<LinkKind, string> = { parent: "親", blocked_by: "待っている", blocks: "止めている", related: "関連" };
+  const off = (kind: LinkKind, t: AppTask) => () => (kind === "parent" ? void post("parent", { parent: null }) : void post("link", { other: t.id, kind, on: false }));
+  // links: つながっているタスク（親・待っている・止めている・関連）と、このタスクに触れているメモを、ひとつの並びにする
+  const taskLinks: [LinkKind, AppTask][] = [
+    ...(links.parent ? [["parent", links.parent] as [LinkKind, AppTask]] : []),
+    ...links.blockedBy.map((t) => ["blocked_by", t] as [LinkKind, AppTask]),
+    ...links.blocks.map((t) => ["blocks", t] as [LinkKind, AppTask]),
+    ...links.related.map((t) => ["related", t] as [LinkKind, AppTask]),
+  ];
+  const removeBtn = (label: string, onClick: () => void) => (
+    <button onClick={onClick} aria-label={label} className="flex size-7 flex-none items-center justify-center rounded-md text-mute opacity-60 hover:bg-chip hover:text-ink hover:opacity-100 sm:opacity-0 sm:group-hover:opacity-100">
+      <Icon name="close" size={14} />
+    </button>
   );
   return (
-    <section className="mt-5 flex flex-col gap-4 border-t border-line pt-3" aria-label="forward link">
-      <div className="-mb-2 text-[11.5px] font-semibold tracking-wide text-mute">forward link</div>
-      {/* 親: パンくずのように */}
-      {links.parent && (
-        <div className="flex min-w-0 items-center gap-1.5 text-[12.5px] text-mute">
-          <LinkGlyph kind="parent" />
-          <a href={`#/todo/${links.parent.id}`} className="min-w-0 truncate text-ink-2 no-underline hover:text-ink">
-            <span className="font-mono text-[11px]">{links.parent.ref ? <CopyRef text={links.parent.ref} /> : null}</span> {links.parent.title}
-          </a>
-          <button onClick={() => void post("parent", { parent: null })} aria-label="親から外す" className="flex size-6 flex-none items-center justify-center rounded text-mute hover:bg-chip hover:text-ink"><Icon name="close" size={12} /></button>
-        </div>
-      )}
-
-      {/* サブタスク */}
-      <div className="flex flex-col gap-1.5">
-        <div className="flex items-center gap-2 text-[12px] font-semibold text-mute">
-          サブタスク
+    <>
+      {/* child: サブタスク */}
+      <section className="mt-5 flex flex-col gap-1.5 border-t border-line pt-3" aria-label="child">
+        <div className="flex items-center gap-2 text-[11.5px] font-semibold tracking-wide text-mute">
+          child
           {links.children.length > 0 && (
             <>
               <span className="h-1 w-16 overflow-hidden rounded-pill bg-line" aria-hidden="true">
@@ -182,41 +167,61 @@ function LinksSection({ id, task, links, snap, onChanged }: { id: number; task: 
             value={sub}
             onChange={setSub}
             onAdd={() => void addSub()}
-            placeholder="サブタスクを追加"
+            placeholder="child を追加"
             className={`flex h-10 items-center gap-2 px-4 text-mute ${links.children.length ? "border-t border-line" : ""}`}
             inputClassName="min-w-0 flex-1 bg-transparent text-[13.5px] text-ink outline-none placeholder:text-mute"
           />
         </div>
-      </div>
+      </section>
 
-      {/* 待っている・止めている・関連 */}
-      <div className="flex flex-col gap-1.5">
-        <div className="flex items-center text-[12px] font-semibold text-mute">
-          待つ・止める・関連
-          {!picking && (
-            <button onClick={() => setPicking(true)} className="ml-auto flex items-center gap-1 rounded-pill px-2.5 py-1 text-[12px] font-normal text-ink-2 hover:bg-chip">
-              <span aria-hidden="true">＋</span>つなぐ
-            </button>
-          )}
-        </div>
-        {groups.some(([, , ts]) => ts.length) ? (
-          <div className="flex flex-col gap-2">
-            {groups.map(([kind, label, ts, remove]) =>
-              ts.length ? (
-                <div key={kind} className="rounded-xl border border-line bg-panel">
-                  <div className="px-3 pt-2 text-[11px] text-mute">{label}<span className="ml-1 tabular-nums">{ts.length}</span></div>
-                  <ul className="m-0 list-none divide-y divide-line p-0">{ts.map((t) => row(kind, t, () => remove(t)))}</ul>
-                </div>
-              ) : null,
+      {/* links: つながっているタスクとメモ */}
+      <section className="mt-5 flex flex-col gap-1.5 border-t border-line pt-3" aria-label="links">
+        <div className="flex items-center text-[11.5px] font-semibold tracking-wide text-mute">
+          links
+          <span className="ml-auto flex items-center gap-1">
+            {task.ref && (
+              <a href={`#/memo/new?${new URLSearchParams({ link: task.ref, ...(task.project ? { project: task.project } : {}) })}`} className="flex items-center gap-1 rounded-pill px-2.5 py-1 text-[12px] font-normal text-ink-2 no-underline hover:bg-chip" aria-label="このタスクにつなげてメモを書く">
+                <Glyph name="plus" size={14} />メモ
+              </a>
             )}
-          </div>
+            {!picking && (
+              <button onClick={() => setPicking(true)} className="flex items-center gap-1 rounded-pill px-2.5 py-1 text-[12px] font-normal text-ink-2 hover:bg-chip">
+                <Glyph name="plus" size={14} />タスク
+              </button>
+            )}
+          </span>
+        </div>
+        {taskLinks.length + mentions.length > 0 ? (
+          <ul className="m-0 list-none divide-y divide-line rounded-xl border border-line bg-panel p-0">
+            {taskLinks.map(([kind, t]) => (
+              <li key={`${kind}-${t.id}`} className="group flex items-center gap-2.5 px-3 py-2">
+                <span className={kind === "blocked_by" && t.status !== "done" ? "text-orange-ink" : "text-mute"}><LinkGlyph kind={kind} /></span>
+                <a href={`#/todo/${t.id}`} className="flex min-w-0 flex-1 items-center gap-2 text-[13px] no-underline">
+                  <span className="size-2 flex-none rounded-full" style={{ background: taskDot(t) }} title={STATUS_LABEL[t.status]} />
+                  <span className="flex-none font-mono text-[11px] text-mute">{t.ref ? <CopyRef text={t.ref} /> : `#${t.id}`}</span>
+                  <span className={`min-w-0 flex-1 truncate ${t.status === "done" ? "text-mute line-through" : "text-ink"}`}>{t.title}</span>
+                </a>
+                <span className="flex-none text-[10.5px] text-mute">{KIND_TEXT[kind]}</span>
+                {removeBtn(`${t.ref ?? t.id} とのつながりを外す`, off(kind, t))}
+              </li>
+            ))}
+            {mentions.map((m) => (
+              <li key={`memo-${m.id}`}>
+                <a href={`#/memo/${m.id}`} className="flex items-center gap-2.5 px-3 py-2 text-[13px] text-ink no-underline hover:bg-chip/60">
+                  <span className="text-mute"><Icon name="memo" size={14} /></span>
+                  <span className="min-w-0 flex-1 truncate">{m.title}</span>
+                  <span className="flex-none text-[10.5px] text-mute">メモ · {ago(m.updatedAt)}</span>
+                </a>
+              </li>
+            ))}
+          </ul>
         ) : (
-          !picking && <div className="rounded-xl border border-dashed border-line-2 px-3 py-2.5 text-[12.5px] text-mute">待っている・止めている・関連のタスクはありません</div>
+          !picking && <div className="rounded-xl border border-dashed border-line-2 px-3 py-2.5 text-[12.5px] text-mute">まだありません。メモに [[{task.ref ?? "TASK-123"}]] と書くか、「タスク」でつなぐと、ここに出ます</div>
         )}
         {picking && <LinkPicker selfId={id} exclude={linked} onPick={pick} onClose={() => setPicking(false)} />}
         {err && <div className="text-[12px] text-orange-ink" role="alert">{err}</div>}
-      </div>
-    </section>
+      </section>
+    </>
   );
 }
 
@@ -224,20 +229,6 @@ function LinksSection({ id, task, links, snap, onChanged }: { id: number; task: 
 const linkCount = (l: AppTaskLinks) => (l.parent ? 1 : 0) + l.children.length + l.blocks.length + l.blockedBy.length + l.related.length;
 
 const KIND_LABEL: Record<AppTaskEvent["kind"], string> = { create: "登録", update: "更新", reopen: "未読で Todo へ", decide: "判断", kanban: "任せ中へ", done: "完了", comment: "コメント", ignored: "無視" };
-
-function StatusButton({ status, on, outlined, onPick }: { status: AppTaskStatus; on: boolean; outlined?: boolean; onPick: () => void }) {
-  return (
-    <button
-      role="radio"
-      aria-checked={on}
-      onClick={() => !on && onPick()}
-      className={`flex flex-none items-center gap-1 whitespace-nowrap rounded-pill border px-1.5 py-1.5 text-[12px] min-[390px]:px-2 ${on ? "border-ink bg-ink font-semibold text-paper" : `${outlined ? "border-line-2" : "border-transparent"} text-ink-2 hover:border-ink`}`}
-    >
-      <span className="size-1.5 flex-none rounded-full" style={{ background: STATUS_DOT[status] }} />
-      {STATUS_LABEL[status]}
-    </button>
-  );
-}
 
 export function TaskDetail({ id, snap, onChanged, onBack }: { id: number; snap: Snapshot | null; onChanged: () => void; onBack: () => void }) {
   const [task, setTask] = useState<AppTask | null>(null);
@@ -326,10 +317,16 @@ export function TaskDetail({ id, snap, onChanged, onBack }: { id: number; snap: 
   };
   useEffect(() => () => void flush(), [flush]);
 
-  const setStatus = async (status: AppTaskStatus) => {
+  // 題の左の丸（一覧と同じ）。押すと完了、完了なら Todo に戻す
+  const [popped, setPopped] = useState(false);
+  const toggleDone = async () => {
+    if (!task) return;
+    const toDone = task.status !== "done";
+    setPopped(toDone);
     await flush();
-    await patch({ status });
+    await patch({ status: toDone ? "done" : "todo" });
   };
+  const [pick, setPick] = useState<"project" | "due" | null>(null);
 
   const sendComment = async () => {
     const text = comment.trim();
@@ -373,37 +370,25 @@ export function TaskDetail({ id, snap, onChanged, onBack }: { id: number; snap: 
                   未読のカードがあります。カードで選ぶ <span className="ml-auto">›</span>
                 </a>
               )}
-              <textarea
-                value={task.title}
-                onChange={(e) => edit({ title: e.target.value.replace(/\n/g, "") })}
-                onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && (e.preventDefault(), viewRef.current?.focus())}
-                rows={1}
-                aria-label="題"
-                ref={(el) => {
-                  if (el) {
-                    el.style.height = "auto";
-                    el.style.height = `${el.scrollHeight}px`;
-                  }
-                }}
-                className={`mt-2 block w-full resize-none overflow-hidden bg-transparent text-[21px] font-bold leading-tight tracking-tight outline-none ${closed ? "text-mute line-through" : "text-ink"}`}
-              />
-
-              {/* 状態 */}
-              <div className="mt-5 flex max-w-[440px] items-center gap-1" role="radiogroup" aria-label="状態">
-                {OPEN.map((s) => (
-                  <StatusButton key={s} status={s} on={task.status === s} outlined onPick={() => void setStatus(s)} />
-                ))}
-                <StatusButton status="done" on={task.status === "done"} outlined onPick={() => void setStatus("done")} />
+              <div className="mt-2 flex items-start gap-2.5">
+                <span className="pt-px">
+                  <CheckDot t={task} onToggle={() => void toggleDone()} pop={popped && closed} />
+                </span>
+                <textarea
+                  value={task.title}
+                  onChange={(e) => edit({ title: e.target.value.replace(/\n/g, "") })}
+                  onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && (e.preventDefault(), viewRef.current?.focus())}
+                  rows={1}
+                  aria-label="題"
+                  ref={(el) => {
+                    if (el) {
+                      el.style.height = "auto";
+                      el.style.height = `${el.scrollHeight}px`;
+                    }
+                  }}
+                  className={`block min-w-0 flex-1 resize-none overflow-hidden bg-transparent pt-1 text-[21px] font-bold leading-tight tracking-tight outline-none ${closed ? "text-mute line-through" : "text-ink"}`}
+                />
               </div>
-              {closed && (
-                <button
-                  aria-pressed={task.doneReason === "unneeded"}
-                  onClick={() => void patch({ status: "done", doneReason: task.doneReason === "unneeded" ? null : "unneeded" })}
-                  className={`mt-1.5 rounded-pill border px-3 py-1 text-[12px] ${task.doneReason === "unneeded" ? "border-ink font-semibold text-ink" : "border-line text-mute hover:border-ink"}`}
-                >
-                  理由: 不要
-                </button>
-              )}
 
               <div
                 className="pt-5"
@@ -444,7 +429,9 @@ export function TaskDetail({ id, snap, onChanged, onBack }: { id: number; snap: 
               <div className="flex flex-col gap-0.5 text-[13.5px]">
                 <div className="flex items-center gap-3">
                   <span className="flex w-28 flex-none items-center gap-2 text-mute"><FolderIcon />プロジェクト</span>
-                  <ProjectField value={task.project ?? ""} options={projectNames} onChange={(v) => edit({ project: v || null })} />
+                  <button onClick={() => setPick("project")} className="flex min-h-8 min-w-0 items-center rounded-lg px-2 text-left text-ink hover:bg-chip/60" aria-label={`プロジェクト: ${task.project ?? "なし"}`}>
+                    <span className={`truncate ${task.project ? "" : "text-mute"}`}>{task.project ?? "なし"}</span>
+                  </button>
                 </div>
                 <div className="flex items-start gap-3">
                   <span className="flex min-h-8 w-28 flex-none items-center gap-2 text-mute">#　タグ</span>
@@ -456,8 +443,10 @@ export function TaskDetail({ id, snap, onChanged, onBack }: { id: number; snap: 
                 </div>
                 <div className="flex items-center gap-3">
                   <span className="flex w-28 flex-none items-center gap-2 text-mute"><Icon name="calendar" size={14} />期日</span>
-                  <input type="date" value={task.due ?? ""} onChange={(e) => edit({ due: e.target.value || null })} aria-label="期日" className="min-h-8 bg-transparent text-ink outline-none" />
-                  {d && <span className={`text-[12px] ${DUE_CLS[d.tone]}`}>{d.text}</span>}
+                  <button onClick={() => setPick("due")} className="flex min-h-8 items-center gap-2 rounded-lg px-2 text-left hover:bg-chip/60" aria-label={`期日: ${task.due ?? "なし"}`}>
+                    <span className={task.due ? "text-ink" : "text-mute"}>{task.due ?? "なし"}</span>
+                    {d && <span className={`text-[12px] ${DUE_CLS[d.tone]}`}>{d.text}</span>}
+                  </button>
                 </div>
                 {task.url && task.source !== "imported" && (
                   <div className="flex items-center gap-3">
@@ -471,24 +460,7 @@ export function TaskDetail({ id, snap, onChanged, onBack }: { id: number; snap: 
               </div>
 
 
-                {links && <LinksSection id={id} task={task} links={links} snap={snap} onChanged={(l, ev) => { setLinks(l); if (ev) setEvents(ev); onChanged(); }} />}
-              {/* backward links: このタスクに触れているメモ（本文に [[番号]] があるもの） */}
-                  <div className="mt-5 border-t border-line pt-3" role="group" aria-label="backward links">
-                    <div className="flex items-baseline pb-1.5 text-[11.5px] font-semibold tracking-wide text-mute">
-                      backward links
-                      {task.ref && (
-                        <a href={`#/memo/new?${new URLSearchParams({ link: task.ref, ...(task.project ? { project: task.project } : {}) })}`} className="ml-auto font-normal text-ink-2" aria-label="メモを書く" title="メモを書く"><Glyph name="plus" size={16} /></a>
-                      )}
-                    </div>
-                    {mentions.length === 0 && <div className="text-[12.5px] text-mute">まだありません。メモに [[{task.ref ?? "TASK-123"}]] と書くと、ここに出ます</div>}
-                    {mentions.map((m) => (
-                      <a key={m.id} href={`#/memo/${m.id}`} className="-mx-2 flex items-center gap-2 rounded-lg px-2 py-1.5 text-[13.5px] text-ink no-underline hover:bg-chip/60">
-                        <Icon name="memo" size={14} />
-                        <span className="min-w-0 flex-1 truncate">{m.title}</span>
-                        <span className="flex-none text-[11px] text-mute">{ago(m.updatedAt)}</span>
-                      </a>
-                    ))}
-                  </div>
+                {links && <LinksSection id={id} task={task} links={links} mentions={mentions} snap={snap} onChanged={(l, ev) => { setLinks(l); if (ev) setEvents(ev); onChanged(); }} />}
                 </div>
               ),
             },
@@ -524,6 +496,8 @@ export function TaskDetail({ id, snap, onChanged, onBack }: { id: number; snap: 
           ]}
         />
       )}
+      {pick === "project" && task && <ProjectSheet projects={projectNames} value={task.project ?? ""} onPick={(v) => edit({ project: v || null })} onClose={() => setPick(null)} />}
+      {pick === "due" && task && <DueSheet value={task.due} onPick={(v) => edit({ due: v })} onClose={() => setPick(null)} />}
     </div>
   );
 }

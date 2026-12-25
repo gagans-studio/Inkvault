@@ -41,10 +41,10 @@ describe("Inbox のカード", () => {
   });
 });
 
-test("選択肢は エージェントの選択肢（最大3つ）＋あとで・完了・不要。「任せる」「自分でやる」「下書き」は無い", () => {
-  expect(cardOptions(undefined).map((o) => o.id)).toEqual(["later", "ok", "dismiss"]);
+test("選択肢は エージェントの選択肢（最大3つ）＋あとで・完了。「任せる」「自分でやる」「下書き」は無い", () => {
+  expect(cardOptions(undefined).map((o) => o.id)).toEqual(["later", "ok"]);
   const two = cardOptions([{ label: "A", instruction: "a" }, { label: "B", instruction: "b" }]);
-  expect(two.map((o) => o.id)).toEqual(["choice-1", "choice-2", "later", "ok", "dismiss"]);
+  expect(two.map((o) => o.id)).toEqual(["choice-1", "choice-2", "later", "ok"]);
   expect(two.find((o) => o.id === "ok")).toMatchObject({ label: "完了", tone: "muted" });
   expect(two[0].tone).toBe("default");
   const four = cardOptions(["1", "2", "3", "4"].map((x) => ({ label: x, instruction: x })));

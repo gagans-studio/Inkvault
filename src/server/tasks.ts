@@ -11,7 +11,7 @@ import { normalizeTags } from "./memos";
 import { normalizeAliases } from "../shared/aliases";
 import { normalizeChoices } from "../shared/choices";
 import { SearchIndex } from "./search";
-import { type TaskStatus, type TaskDoneReason, TASK_STATUSES, LEGACY_DISMISSED, LEGACY_OPEN, normalizeStatus, REVIEW_DAYS, statusLabel, OPEN, type Task, type TaskEvent, TaskError, type TaskInput, GONE, type UpsertResult, NAME_RE, STATUS_LABEL, KINDS, clean, LOOSE_KEY_SOURCES, keyParts, sameLooseKey, titleScore, TITLE_WINDOW_MS, TAGS, OPEN_CHILDREN, type Row, toTask } from "./task-model";
+import { type TaskStatus, TASK_STATUSES, LEGACY_DISMISSED, LEGACY_OPEN, normalizeStatus, REVIEW_DAYS, statusLabel, OPEN, type Task, type TaskEvent, TaskError, type TaskInput, GONE, type UpsertResult, NAME_RE, STATUS_LABEL, KINDS, clean, LOOSE_KEY_SOURCES, keyParts, sameLooseKey, titleScore, TITLE_WINDOW_MS, TAGS, OPEN_CHILDREN, type Row, toTask } from "./task-model";
 import { config } from "./config";
 import { localDay, tzOffsetMs } from "../shared/time";
 import { MAX_FACET_VALUES, type TagMode } from "../shared/memo-filter";
@@ -135,16 +135,10 @@ export class TaskStore {
       this.event(w.id, "decide", "app", "返事待ちから完了へ（状態を4つにしたため）", now);
     }
     // 2026-11-08: 「不要」を状態から Done の理由へ。#92 のころのカードの不要（状態は done、記録に「不要」）も合わせる
-    if (!cols.includes("done_reason")) {
-      db.exec("ALTER TABLE tasks ADD COLUMN done_reason TEXT");
-      db.exec(`UPDATE tasks SET done_reason = 'unneeded' WHERE status = 'done' AND (
-        (SELECT text FROM task_events e WHERE e.task_id = tasks.id AND e.kind = 'decide' ORDER BY e.at DESC, e.id DESC LIMIT 1) GLOB '不要*'
-        OR (SELECT text FROM task_events e WHERE e.task_id = tasks.id AND e.kind = 'decide' ORDER BY e.at DESC, e.id DESC LIMIT 1) GLOB '返信不要*')`);
-    }
-    db.exec("UPDATE tasks SET status = 'done', done_reason = 'unneeded' WHERE status = 'dismissed'");
-    // Done から出たら理由は消える（戻す処理が何か所もあるので、DB で揃える）
-    db.exec(`CREATE TRIGGER IF NOT EXISTS tasks_done_reason AFTER UPDATE OF status ON tasks WHEN NEW.status != 'done' AND NEW.done_reason IS NOT NULL
-      BEGIN UPDATE tasks SET done_reason = NULL WHERE id = NEW.id; END`);
+    // 2026-12-26: 「不要」（Done の理由）を廃止。古い dismissed は Done にし、理由の列とそのトリガーは消す
+    db.exec("UPDATE tasks SET status = 'done' WHERE status = 'dismissed'");
+    db.exec("DROP TRIGGER IF EXISTS tasks_done_reason");
+    if (cols.includes("done_reason")) db.exec("ALTER TABLE tasks DROP COLUMN done_reason");
     for (const t of this.list({ status: TASK_STATUSES, limit: 500 })) this.index(t);
   }
 
@@ -154,7 +148,6 @@ export class TaskStore {
   }
 
   private index(t: Task) {
-    if (t.doneReason === "unneeded") return this.search.remove("apptask", String(t.id));
     const meta = [t.ref, t.project, t.due ? `期日 ${t.due}` : "", t.sourceKey ? `${t.source} ${t.sourceKey}` : t.source, ...(t.aliases ?? [])].filter(Boolean).join(" ");
     this.search.upsert("apptask", String(t.id), t.title, `${meta}\n${t.body}`, t.updatedAt);
   }
@@ -289,7 +282,6 @@ export class TaskStore {
    *   開いている → 中身が変わっていれば書き換える（状態はそのまま）
    *   完了 → 元に判断より新しい動き（eventAt）があれば未読の Todo に戻す。無ければ何もしない
    * キーで無ければ、ops の揺れたキー → 題名がほぼ同じもの、の順に同じ件を探す。
-   * そうして見つけたものがカードで「不要」にした件なら、新しい動きがあっても開き直さない
    */
   upsert(input: TaskInput, author: string, now = Date.now()): UpsertResult {
     const v = this.normalize(input);
@@ -299,9 +291,7 @@ export class TaskStore {
       if (!exact && this.wasDeleted(v.source, v.key)) return { action: "ignored", reason: "オーナーが削除済み", task: null as unknown as Task };
       const cur = exact ?? this.byLooseKey(v.source, v.key) ?? this.byTitle(v.title, now);
       if (cur && !exact) {
-        // 別のキーで来た同じ件。「不要」にしたものは、催促メールや言い換えでは開き直さない
-        if (cur.doneReason === "unneeded")
-          return { action: "ignored", reason: `「不要」にした ${cur.ref ?? `#${cur.id}`} と同じ件`, task: cur };
+        // 別のキーで来た同じ件
         const note = `同じ件が別の元からも来た（${v.source}: ${v.key}）`;
         if (!this.db.query("SELECT 1 FROM task_events WHERE task_id = ? AND text = ?").get(cur.id, note)) this.event(cur.id, "update", author, note, now);
       }
@@ -344,19 +334,18 @@ export class TaskStore {
    */
   setStatusBy(id: number, input: string, note: string, author: string, now = Date.now()): Task {
     const t = this.must(id);
-    const reason: TaskDoneReason | null = input === LEGACY_DISMISSED ? "unneeded" : null;
-    const status = reason ? "done" : normalizeStatus(input);
+    const status = input === LEGACY_DISMISSED ? "done" : normalizeStatus(input);
     if (!status) throw new TaskError("状態は todo・done", 400);
-    if (t.status === status && t.doneReason === reason) return t;
-    return this.decide(id, status, note, author, now, statusLabel(status, reason), reason);
+    if (t.status === status) return t;
+    return this.decide(id, status, note, author, now, statusLabel(status));
   }
 
   /** オーナーの判断。note はタスクの記録に残す */
-  decide(id: number, status: TaskStatus, note: string, author: string, now = Date.now(), label = "", doneReason: TaskDoneReason | null = null): Task {
+  decide(id: number, status: TaskStatus, note: string, author: string, now = Date.now(), label = ""): Task {
     return this.db.transaction(() => {
       const cur = this.must(id);
       const at = Math.max(now, cur.updatedAt + 1);
-      this.db.query("UPDATE tasks SET status = ?, done_reason = ?, decided_at = ?, updated_at = ?, unread = 0 WHERE id = ?").run(status, status === "done" ? doneReason : null, at, at, id);
+      this.db.query("UPDATE tasks SET status = ?, decided_at = ?, updated_at = ?, unread = 0 WHERE id = ?").run(status, at, at, id);
       this.event(id, "decide", author, [label || status, note.trim()].filter(Boolean).join(": "), at);
       return this.fresh(id);
     })();
@@ -423,7 +412,7 @@ export class TaskStore {
    */
   update(
     id: number,
-    patch: { title?: string; body?: string; project?: string | null; due?: string | null; status?: TaskStatus; doneReason?: TaskDoneReason | null; tags?: string[]; aliases?: string[]; note?: string; baseUpdatedAt?: number; /** 寝かせる日（YYYY-MM-DD）。null で起こす（見直しの日を今日から数え直す） */ sleepUntil?: string | null },
+    patch: { title?: string; body?: string; project?: string | null; due?: string | null; status?: TaskStatus; tags?: string[]; aliases?: string[]; note?: string; baseUpdatedAt?: number; /** 寝かせる日（YYYY-MM-DD）。null で起こす（見直しの日を今日から数え直す） */ sleepUntil?: string | null },
     author: string,
     now = Date.now(),
   ): Task {
@@ -437,8 +426,6 @@ export class TaskStore {
       const body = patch.body !== undefined ? patch.body.slice(0, 20_000) : cur.body;
       const project = patch.project !== undefined ? clean(patch.project ?? "") || null : cur.project;
       const status = normalizeStatus(patch.status) ?? cur.status;
-      // 理由は Done のときだけ。指定が無ければ、Done のままなら今の理由を残す
-      const doneReason = status !== "done" ? null : patch.doneReason !== undefined ? patch.doneReason : cur.status === "done" ? cur.doneReason : null;
       const changed: string[] = [];
       if (title !== cur.title) changed.push("題");
       if (body !== cur.body) changed.push("本文");
@@ -448,7 +435,7 @@ export class TaskStore {
       if (tags.join("\n") !== cur.tags.join("\n")) changed.push(`タグ → ${tags.length ? tags.map((t) => `#${t}`).join(" ") : "未仕訳"}`);
       const aliases = patch.aliases !== undefined ? normalizeAliases(patch.aliases) : (cur.aliases ?? []);
       if (aliases.join("\n") !== (cur.aliases ?? []).join("\n")) changed.push(`エイリアス → ${aliases.length ? aliases.join("、") : "なし"}`);
-      const statusChanged = status !== cur.status || doneReason !== cur.doneReason;
+      const statusChanged = status !== cur.status;
       // 見直し: 期日があれば無い。期日を外した・Todo に戻した・起こしたときは今日から数え直す。寝かせると、その日まで薄く出す
       const sleepUntil = patch.sleepUntil !== undefined ? (patch.sleepUntil ? clean(patch.sleepUntil) : null) : undefined;
       if (sleepUntil && !/^\d{4}-\d{2}-\d{2}$/.test(sleepUntil)) throw new TaskError("寝かせる日は YYYY-MM-DD", 400);
@@ -470,14 +457,14 @@ export class TaskStore {
       const at = Math.max(now, cur.updatedAt + 1);
       this.db
         .query(
-          `UPDATE tasks SET title = ?, body = ?, project_id = ?, due = ?, status = ?, done_reason = ?, updated_at = ?,
+          `UPDATE tasks SET title = ?, body = ?, project_id = ?, due = ?, status = ?, updated_at = ?,
              decided_at = CASE WHEN ? THEN ? ELSE decided_at END, unread = 0, review_at = ?, slept = ? WHERE id = ?`,
         )
-        .run(title, body, this.projectId(project, at), due, status, doneReason, at, statusChanged ? 1 : 0, at, reviewAt, slept ? 1 : 0, id);
+        .run(title, body, this.projectId(project, at), due, status, at, statusChanged ? 1 : 0, at, reviewAt, slept ? 1 : 0, id);
       if (patch.tags !== undefined) this.setTags(id, tags);
       if (patch.aliases !== undefined) this.db.query("UPDATE tasks SET aliases = ? WHERE id = ?").run(JSON.stringify(aliases), id);
       if (changed.length) this.event(id, "update", author, changed.join("・"), at);
-      if (statusChanged || patch.note?.trim()) this.event(id, "decide", author, [statusChanged ? statusLabel(status, doneReason) : "", patch.note?.trim() ?? ""].filter(Boolean).join(": "), at);
+      if (statusChanged || patch.note?.trim()) this.event(id, "decide", author, [statusChanged ? statusLabel(status) : "", patch.note?.trim() ?? ""].filter(Boolean).join(": "), at);
       return this.fresh(id);
     })();
   }
@@ -678,9 +665,9 @@ export class TaskStore {
     const { where, args } = this.filters(opts);
     const wanted = opts.status ?? OPEN;
     const statuses = wanted.filter((s): s is TaskStatus => (TASK_STATUSES as string[]).includes(s));
-    // dismissed だけ指定されたら、Done のうち理由が不要のもの（inkvault-task の --status dismissed）
-    const unneeded = wanted.includes(LEGACY_DISMISSED) ? " OR (t.status = 'done' AND t.done_reason = 'unneeded')" : "";
-    where.unshift(`(t.status IN (${statuses.map(() => "?").join(",") || "''"})${unneeded})`);
+    // 古い dismissed の指定は Done として扱う（inkvault-task の --status dismissed）
+    if (wanted.includes(LEGACY_DISMISSED) && !statuses.includes("done")) statuses.push("done");
+    where.unshift(`(t.status IN (${statuses.map(() => "?").join(",") || "''"}))`);
     args.unshift(...statuses);
     const limit = Math.min(Math.max(opts.limit ?? 100, 1), 500);
     return (
