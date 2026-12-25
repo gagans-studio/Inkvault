@@ -57,7 +57,7 @@ hub.setTasks(tasks);
 const agentProfiles = new AgentProfiles(store.db, join(config.dataDir, "avatars"), () => hub.changed());
 hub.setProfiles(agentProfiles);
 config.nameOf = (id) => hub.agents().find((p) => p.id.toLowerCase() === id.toLowerCase())?.name ?? id;
-const ops = new AgentOps(memos, tasks, () => hub.changed(), habits, agentProfiles);
+const ops = new AgentOps(memos, tasks, () => hub.changed(), habits, agentProfiles, projects);
 // 番号の無いタスク（番号を付ける仕組みの前に作られたもの）に番号を付ける
 const assignRefs = () => {
   if (tasks.assignRefs() > 0) hub.changed();

@@ -85,6 +85,7 @@ export const TOOLS: Tool[] = [
     inputSchema: obj({ name: str("表示名（40字まで）"), role: str("役割。名前の下に出す短い説明（40字まで）"), color: str("色 #RRGGBB"), avatar: str("顔の画像の base64（data:image/png;base64, が付いていてもよい）") }),
   },
   { name: "habit_list", op: "habit.list", description: "習慣の一覧（読むだけ。チェックはオーナーが画面で付ける）", inputSchema: obj({}) },
+  { name: "project_list", op: "project.list", description: "プロジェクトの一覧（読むだけ）。name を task_add / memo_create の project にそのまま渡す（無い名前を渡すと新しいプロジェクトができるので、先にここで既存の名前を確かめる）。q で名前を絞れる", inputSchema: obj({ q: str("名前に含まれる語（省略で全部）") }) },
 ];
 
 type Rpc = { jsonrpc?: string; id?: string | number | null; method?: string; params?: Record<string, unknown> };
