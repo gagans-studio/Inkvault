@@ -37,6 +37,16 @@ export const config = {
   nameOf: ((id: string) => id) as (id: string) => string,
   /** チーム。TeamStore が保存した内容に入れ替える */
   teams: [...DEFAULT_TEAMS] as Team[],
+  /** タスクごとのエージェントとの会話（Hermes の API サーバー）。鍵が空なら使えない */
+  hermesUrl: env("INKVAULT_HERMES_URL", "http://127.0.0.1:8642"),
+  hermesKey: env("INKVAULT_HERMES_KEY"),
+  /** 名前を付けずに呼ぶエージェント（Hermes の default プロファイル）。ほかは /p/<名前> */
+  hermesDefaultAgent: env("INKVAULT_HERMES_DEFAULT_AGENT", "mica"),
+  /** 会話の相手に出す名前（MCP でつながっているものに足す）。カンマ区切り */
+  chatAgents: env("INKVAULT_CHAT_AGENTS").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean),
+  /** 1回の返事を待つ上限（分）・同時に動かせる数 */
+  chatMaxMin: Number(env("INKVAULT_CHAT_MAX_MIN", "15")),
+  chatMaxRuns: Number(env("INKVAULT_CHAT_MAX_RUNS", "4")),
   /** タスクの番号の頭（TASK-123 の TASK） */
   taskRefPrefix: env("INKVAULT_TASK_PREFIX", "TASK"),
 };

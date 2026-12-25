@@ -1,0 +1,307 @@
+// タスクごとのエージェントとの会話。Hermes の API サーバー（/api/sessions）に直接話しかける。
+//
+// - 会話の正本は Hermes のセッション（名前は inkvault-task-<タスク>-<エージェント>）。Inkvault は履歴を読んで見せるだけ
+// - Hermes は「受け取り側が切れたら実行を止める」。画面を閉じても続くよう、ストリームはこのサーバーが持ち、
+//   画面には別の SSE で中継する（切れても番号で続きから受け直せる）
+// - 鍵（INKVAULT_HERMES_KEY）はこのサーバーの中だけ。画面にもログにも出さない
+import { CHAT_AGENT_RE, chatSessionId, itemsFromMessages, type ChatEvent, type ChatItem } from "../shared/task-chat";
+
+export interface TaskChatConfig {
+  /** 例: http://127.0.0.1:8642 */
+  url: string;
+  /** Hermes の API_SERVER_KEY。空ならこの機能は使えない */
+  key: string;
+  /** 名前を付けずに呼ぶ側のエージェント（Hermes の default プロファイル）。ほかは /p/<名前> */
+  defaultAgent: string;
+  /** 1回の返事を待つ上限（ミリ秒） */
+  maxRunMs: number;
+  /** 同時に動かせる数 */
+  maxRuns: number;
+}
+
+export class ChatError extends Error {
+  constructor(
+    message: string,
+    public status: 400 | 404 | 409 | 429 | 502 | 503,
+  ) {
+    super(message);
+  }
+}
+
+export interface ChatTaskInfo {
+  id: number;
+  ref?: string | null;
+  title: string;
+  body: string;
+  project?: string | null;
+  due?: string | null;
+  status: string;
+}
+
+type Listener = (ev: ChatEvent) => void;
+
+interface Conv {
+  key: string;
+  /** 通し番号。実行をまたいで増える（画面が続きから受け直せるように） */
+  seq: number;
+  /** いまの（直近の）実行の出来事 */
+  events: ChatEvent[];
+  /** いまの実行の最初の番号 - 1（画面が「この実行の頭から」受け直すために返す） */
+  runBase: number;
+  /** 実行前の履歴の行数。実行中は、履歴をここまでに切って返す（実行の中身は出来事から組み立てる） */
+  baseRows: number;
+  running: boolean;
+  runId: string;
+  abort: AbortController | null;
+  listeners: Set<Listener>;
+}
+
+/** SSE の1フレーム（event: と data:）を順に取り出す */
+export function createSseParser(onFrame: (event: string, data: string) => void) {
+  let buf = "";
+  return (chunk: string) => {
+    buf += chunk.replace(/\r\n/g, "\n");
+    let i: number;
+    while ((i = buf.indexOf("\n\n")) >= 0) {
+      const raw = buf.slice(0, i);
+      buf = buf.slice(i + 2);
+      let event = "message";
+      const data: string[] = [];
+      for (const line of raw.split("\n")) {
+        if (line.startsWith(":")) continue;
+        if (line.startsWith("event:")) event = line.slice(6).trim();
+        else if (line.startsWith("data:")) data.push(line.slice(5).replace(/^ /, ""));
+      }
+      if (data.length) onFrame(event, data.join("\n"));
+    }
+  };
+}
+
+const clip = (s: string, n = 300) => (s.length > n ? `${s.slice(0, n)}…` : s);
+
+export class TaskChat {
+  private convs = new Map<string, Conv>();
+
+  constructor(
+    private cfg: TaskChatConfig,
+    private fetchFn: typeof fetch = fetch,
+  ) {}
+
+  get enabled(): boolean {
+    return !!this.cfg.key && !!this.cfg.url;
+  }
+
+  private base(agent: string): string {
+    const root = this.cfg.url.replace(/\/+$/, "");
+    return agent === this.cfg.defaultAgent ? root : `${root}/p/${encodeURIComponent(agent)}`;
+  }
+
+  private call(agent: string, path: string, init: RequestInit = {}): Promise<Response> {
+    return this.fetchFn(`${this.base(agent)}${path}`, {
+      ...init,
+      headers: { Authorization: `Bearer ${this.cfg.key}`, "Content-Type": "application/json", ...(init.headers as Record<string, string> | undefined) },
+    });
+  }
+
+  private conv(taskId: number, agent: string): Conv {
+    const key = `${taskId}:${agent}`;
+    let c = this.convs.get(key);
+    if (!c) {
+      c = { key, seq: 0, events: [], runBase: 0, baseRows: 0, running: false, runId: "", abort: null, listeners: new Set() };
+      this.convs.set(key, c);
+    }
+    return c;
+  }
+
+  private check(agent: string) {
+    if (!this.enabled) throw new ChatError("エージェントとの会話は設定されていません", 503);
+    if (!CHAT_AGENT_RE.test(agent)) throw new ChatError("不正なエージェント名", 400);
+  }
+
+  private emit(c: Conv, type: string, data: Record<string, unknown>) {
+    const ev: ChatEvent = { seq: ++c.seq, type, data };
+    c.events.push(ev);
+    for (const l of c.listeners) {
+      try {
+        l(ev);
+      } catch {
+        // 1つの画面の失敗で、ほかの画面を止めない
+      }
+    }
+  }
+
+  /** Hermes のセッションの履歴の行（無ければ null） */
+  private async rows(taskId: number, agent: string): Promise<Record<string, unknown>[] | null> {
+    let res: Response;
+    try {
+      res = await this.call(agent, `/api/sessions/${encodeURIComponent(chatSessionId(taskId, agent))}/messages?limit=500`);
+    } catch (e) {
+      throw new ChatError(`Hermes につながりません: ${clip(String(e instanceof Error ? e.message : e), 120)}`, 502);
+    }
+    if (res.status === 404) return null;
+    if (res.status === 401 || res.status === 403) throw new ChatError("Hermes の鍵が合いません（INKVAULT_HERMES_KEY）", 502);
+    if (!res.ok) throw new ChatError(`Hermes が ${res.status} を返しました`, 502);
+    const j = (await res.json()) as { data?: Record<string, unknown>[] };
+    return Array.isArray(j.data) ? j.data : [];
+  }
+
+  /** 履歴と、いま動いているか・画面が受け直す起点の番号 */
+  async history(taskId: number, agent: string): Promise<{ items: ChatItem[]; running: boolean; after: number }> {
+    this.check(agent);
+    const c = this.conv(taskId, agent);
+    const rows = (await this.rows(taskId, agent)) ?? [];
+    if (c.running) return { items: itemsFromMessages(rows.slice(0, c.baseRows)), running: true, after: c.runBase };
+    return { items: itemsFromMessages(rows), running: false, after: c.seq };
+  }
+
+  /** 出来事を受け取る。after より後のものを先に渡し、以降は届くたびに渡す */
+  subscribe(taskId: number, agent: string, after: number, cb: Listener): () => void {
+    this.check(agent);
+    const c = this.conv(taskId, agent);
+    for (const ev of c.events) if (ev.seq > after) cb(ev);
+    c.listeners.add(cb);
+    return () => c.listeners.delete(cb);
+  }
+
+  private activeRuns(): number {
+    let n = 0;
+    for (const c of this.convs.values()) if (c.running) n++;
+    return n;
+  }
+
+  /** 発言を送る。返事の中身は subscribe の出来事で届く（ここでは始めるところまで） */
+  async send(task: ChatTaskInfo, agent: string, text: string): Promise<void> {
+    this.check(agent);
+    const input = text.trim();
+    if (!input) throw new ChatError("発言が空です", 400);
+    if (input.length > 20_000) throw new ChatError("発言が長すぎます（2万字まで）", 400);
+    const c = this.conv(task.id, agent);
+    if (c.running) throw new ChatError("まだ返事の途中です。終わるか止めてから送ってください", 409);
+    if (this.activeRuns() >= this.cfg.maxRuns) throw new ChatError("同時に動かせる数に達しています。少し待ってください", 429);
+    const sessionId = chatSessionId(task.id, agent);
+    c.running = true; // 場所を先に取る（同時に2回送られても1つだけ通す）
+    try {
+      const rows = await this.rows(task.id, agent);
+      if (rows === null) {
+        const r = await this.call(agent, "/api/sessions", {
+          method: "POST",
+          body: JSON.stringify({ id: sessionId, title: `Inkvault ${task.ref ?? `#${task.id}`} ${task.title}`.slice(0, 120), system_prompt: systemPrompt(task) }),
+        });
+        if (!r.ok && r.status !== 409) throw new ChatError(`会話を作れませんでした（Hermes が ${r.status}）`, 502);
+      }
+      c.baseRows = rows?.length ?? 0;
+    } catch (e) {
+      c.running = false;
+      throw e;
+    }
+    c.events = [];
+    c.runBase = c.seq;
+    c.runId = "";
+    c.abort = new AbortController();
+    this.emit(c, "user.message", { text: input });
+    void this.pump(c, agent, sessionId, input);
+  }
+
+  private async pump(c: Conv, agent: string, sessionId: string, input: string) {
+    const abort = c.abort!;
+    let ended = false;
+    const timer = setTimeout(() => abort.abort(new Error("timeout")), this.cfg.maxRunMs);
+    const feed = createSseParser((name, raw) => {
+      let data: Record<string, unknown> = {};
+      try {
+        data = JSON.parse(raw) as Record<string, unknown>;
+      } catch {
+        return;
+      }
+      if (name === "done" || name === "run.started") {
+        if (typeof data.run_id === "string") c.runId = data.run_id;
+        return;
+      }
+      if (typeof data.run_id === "string" && !c.runId) c.runId = data.run_id;
+      if (name.startsWith("run.") || name === "error") ended = true;
+      this.emit(c, name, data);
+    });
+    try {
+      const res = await this.call(agent, `/api/sessions/${encodeURIComponent(sessionId)}/chat/stream`, {
+        method: "POST",
+        body: JSON.stringify({ input }),
+        headers: { Accept: "text/event-stream" },
+        signal: abort.signal,
+      });
+      if (!res.ok || !res.body) {
+        const detail = await res.text().catch(() => "");
+        let msg = detail;
+        try {
+          const j = JSON.parse(detail) as { error?: { message?: string } };
+          msg = j.error?.message ?? detail;
+        } catch {
+          // 本文が JSON でなければそのまま
+        }
+        throw new Error(`Hermes が ${res.status} を返しました${msg ? `: ${clip(msg)}` : ""}`);
+      }
+      const reader = res.body.getReader();
+      const dec = new TextDecoder();
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        feed(dec.decode(value, { stream: true }));
+      }
+    } catch (e) {
+      if (!ended) {
+        const timedOut = abort.signal.aborted && String((abort.signal.reason as Error | undefined)?.message) === "timeout";
+        const stopped = abort.signal.aborted && !timedOut;
+        if (stopped) this.emit(c, "run.cancelled", {});
+        else this.emit(c, "run.failed", { error: timedOut ? `時間切れです（${Math.round(this.cfg.maxRunMs / 60000)}分）` : clip(String(e instanceof Error ? e.message : e)) });
+        ended = true;
+      }
+    } finally {
+      clearTimeout(timer);
+      if (!ended) this.emit(c, "run.failed", { error: "Hermes との接続が途中で切れました" });
+      c.running = false;
+      c.abort = null;
+    }
+  }
+
+  /** 承認（コマンドの実行の許可）に答える */
+  async approve(taskId: number, agent: string, requestId: string, choice: string): Promise<void> {
+    this.check(agent);
+    const c = this.conv(taskId, agent);
+    const req = [...c.events].reverse().find((e) => e.type === "approval.request" && e.data.request_id === requestId);
+    if (!c.running || !req) throw new ChatError("この承認はもう受け付けていません", 409);
+    const choices = Array.isArray(req.data.choices) ? (req.data.choices as unknown[]).map(String) : ["once", "deny"];
+    if (!choices.includes(choice)) throw new ChatError("選べない答えです", 400);
+    const runId = String(req.data.run_id ?? c.runId);
+    const body: Record<string, unknown> = { choice, request_id: requestId };
+    if (typeof req.data.execution_generation === "number") body.execution_generation = req.data.execution_generation;
+    const r = await this.call(agent, `/v1/runs/${encodeURIComponent(runId)}/approval`, { method: "POST", body: JSON.stringify(body) });
+    if (!r.ok) throw new ChatError(`承認を送れませんでした（Hermes が ${r.status}）`, 502);
+    this.emit(c, "approval.answered", { request_id: requestId, choice });
+  }
+
+  /** 返事の途中で止める */
+  async stop(taskId: number, agent: string): Promise<void> {
+    this.check(agent);
+    const c = this.conv(taskId, agent);
+    if (!c.running) return;
+    if (c.runId) {
+      try {
+        const r = await this.call(agent, `/v1/runs/${encodeURIComponent(c.runId)}/stop`, { method: "POST", body: "{}" });
+        if (r.ok) return; // 止まると Hermes が run.cancelled を流す
+      } catch {
+        // 止める口が使えなければ、つなぎを切る（Hermes は受け取り側が切れると実行を止める）
+      }
+    }
+    c.abort?.abort();
+  }
+}
+
+/** エージェントに渡す、このタスクの前提 */
+export function systemPrompt(t: ChatTaskInfo): string {
+  const lines = [
+    `あなたは Inkvault のタスクについて、持ち主のとうまさんと話します。`,
+    `対象のタスク: ${t.ref ?? `#${t.id}`}「${t.title}」（状態: ${t.status}${t.project ? ` / プロジェクト: ${t.project}` : ""}${t.due ? ` / 期日: ${t.due}` : ""}）`,
+    t.body.trim() ? `本文:\n${clip(t.body.trim(), 4000)}` : "本文: なし",
+    `Inkvault の道具（MCP）が使えるなら、タスクの確認・コメント・更新にそれを使ってかまいません。頼まれていない変更はしないでください。`,
+  ];
+  return lines.join("\n");
+}

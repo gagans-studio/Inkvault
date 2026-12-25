@@ -14,6 +14,7 @@ import { AddField } from "./AddField";
 import { createTask, fetchTask, patchTask } from "./task-db";
 import { CopyRef } from "./touch";
 import { Skeleton } from "./loading";
+import { TaskChat } from "./TaskChat";
 
 type LinkKind = "parent" | "blocks" | "blocked_by" | "related";
 
@@ -468,6 +469,9 @@ export function TaskDetail({ id, snap, onChanged, onBack }: { id: number; snap: 
                   </a>
                 ))}
               </section>
+
+              {/* エージェントと話す（Hermes の会話。オフラインでは出さない） */}
+              {!offlineView && <TaskChat taskId={id} preferred={task?.agent} />}
 
               {/* 記録とコメント */}
               <section className="mt-6 border-t border-line pt-4" aria-label="記録">
