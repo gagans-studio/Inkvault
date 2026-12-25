@@ -1,8 +1,10 @@
 // タスクのすぐ追加の欄で使う、プロジェクトと期限の選択ポップアップ（ブラウザ標準の select・日付入力は使わない）。
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { DUE_PRESETS, monthGrid, weekdayOf } from "../shared/due-presets";
 import { localDay } from "../shared/time";
-import { FolderIcon } from "./memo-light";
+import { TAG_SEP } from "../shared/tag-path";
+import { ProjectGlyph, useProjectEmojis } from "./memo-light";
+import { type TagNode, tagTree } from "./tag-tree";
 import { Glyph, Sheet, SheetCard } from "./sheet";
 
 const WEEK = ["日", "月", "火", "水", "木", "金", "土"];
@@ -10,28 +12,59 @@ const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}（
 
 const ROW = "flex min-h-12 w-full items-center gap-3 px-4 text-left text-[14.5px] text-ink hover:bg-chip/60";
 
-/** プロジェクトを選ぶ。選ぶとすぐ閉じる */
+/** プロジェクトを選ぶ。ネスト（仕事/A社）は束に畳んで、押すと開く。選ぶとすぐ閉じる */
 export function ProjectSheet({ projects, value, onPick, onClose }: { projects: string[]; value: string; onPick: (p: string) => void; onClose: () => void }) {
+  const emojis = useProjectEmojis();
+  const names = new Set(projects);
+  // 選んでいるものの上の束は、はじめから開いておく
+  const [open, setOpen] = useState<ReadonlySet<string>>(() => {
+    const s = new Set<string>();
+    const parts = value.split(TAG_SEP);
+    for (let k = 1; k < parts.length; k++) s.add(parts.slice(0, k).join(TAG_SEP));
+    return s;
+  });
+  const toggle = (path: string) => setOpen((o) => { const n = new Set(o); if (n.has(path)) n.delete(path); else n.add(path); return n; });
   const choose = (p: string) => {
     onPick(p);
     onClose();
+  };
+  const pad = (depth: number) => ({ paddingLeft: 16 + depth * 20 });
+  const row = (path: string, label: string, depth: number) => (
+    <li key={`p-${path}`} role="option" aria-selected={path === value}>
+      <button onClick={() => choose(path)} style={pad(depth)} className={`${ROW} ${path === value ? "font-semibold" : ""}`}>
+        <span className="flex-none text-mute"><ProjectGlyph emoji={emojis[path]} size={16} /></span>
+        <span className="min-w-0 flex-1 truncate">{label}</span>
+        {path === value && <Glyph name="check" size={18} />}
+      </button>
+    </li>
+  );
+  const walk = (n: TagNode, depth: number): ReactNode => {
+    if (n.children.length === 0) return row(n.path, n.label, depth);
+    const isOpen = open.has(n.path);
+    return (
+      <li key={`g-${n.path}`} role="presentation">
+        <button onClick={() => toggle(n.path)} aria-expanded={isOpen} style={pad(depth)} className={`${ROW} font-medium`}>
+          <span className="flex-none text-mute"><ProjectGlyph emoji={emojis[n.path]} size={16} /></span>
+          <span className="min-w-0 flex-1 truncate">{n.label}</span>
+          <span className="flex-none text-[11px] text-mute tabular-nums">{n.count + (n.isTag ? 1 : 0)}</span>
+          <span className={`flex-none text-mute transition-transform ${isOpen ? "rotate-90" : ""}`} aria-hidden="true"><svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round"><path d="M9 6l6 6-6 6" /></svg></span>
+        </button>
+        {isOpen && (
+          <ul role="group" className="m-0 list-none p-0">
+            {names.has(n.path) && row(n.path, n.label, depth + 1)}
+            {n.children.map((c) => walk(c, depth + 1))}
+          </ul>
+        )}
+      </li>
+    );
   };
   return (
     <Sheet label="プロジェクトを選ぶ" onClose={onClose}>
       <SheetCard>
         <div className="px-4 pb-1 pt-3.5 text-[12px] font-semibold text-mute">プロジェクト</div>
         <ul role="listbox" aria-label="プロジェクト" className="m-0 max-h-[52vh] list-none overflow-y-auto p-0 pb-1.5">
-          {[["", "プロジェクトなし"], ...projects.map((p) => [p, p])].map(([p, label]) => (
-            <li key={p} role="option" aria-selected={p === value}>
-              <button onClick={() => choose(p)} className={`${ROW} ${p === value ? "font-semibold" : ""}`}>
-                <span className="flex-none text-mute">
-                  <FolderIcon size={16} />
-                </span>
-                <span className="min-w-0 flex-1 truncate">{label}</span>
-                {p === value && <Glyph name="check" size={18} />}
-              </button>
-            </li>
-          ))}
+          {row("", "プロジェクトなし", 0)}
+          {tagTree(projects).map((n) => walk(n, 0))}
         </ul>
       </SheetCard>
     </Sheet>

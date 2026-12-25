@@ -416,7 +416,8 @@ function ProjectBranch({ n, depth, ...pp }: ProjectTreeProps & { n: TagNode; dep
 
 /** プロジェクトの1行（名前・絵文字・状態・まとめる・消す）。入力は今の階層での名前を見せ、触ると「/」込みの全体を直せる */
 function ProjectRow({ p, label, depth, all, run, patchProject, ask }: ProjectTreeProps & { p: Project; label: string; depth: number; self?: boolean }) {
-  const empty = p.openTasks === 0 && p.memos === 0;
+  // アーカイブしたメモ・完了したタスクが残っていても、消せない（サーバーと同じ数え方）
+  const empty = p.inUse === 0;
   const others = all.filter((x) => x.id !== p.id);
   const data = { projects: all };
   return (
@@ -454,7 +455,7 @@ function ProjectRow({ p, label, depth, all, run, patchProject, ask }: ProjectTre
                               const into = Number(e.target.value);
                               const target = data.projects.find((x) => x.id === into);
                               if (target)
-                                ask(`「${p.name}」のメモ・タスクを「${target.name}」にまとめて、「${p.name}」を消します。\nメモ ${p.memos} 件・タスク ${p.openTasks + p.doneTasks} 件が「${target.name}」に移ります。元には戻せません。`, () => void run(`「${target.name}」にまとめた`, () => fetch(`/api/projects/${p.id}/merge`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ into }) })), "まとめる");
+                                ask(`「${p.name}」のメモ・タスクを「${target.name}」にまとめて、「${p.name}」を消します。\nメモ・タスク ${p.inUse} 件（アーカイブ・完了したものも含む）が「${target.name}」に移ります。元には戻せません。`, () => void run(`「${target.name}」にまとめた`, () => fetch(`/api/projects/${p.id}/merge`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ into }) })), "まとめる");
                             }}
                             aria-label={`${p.name} をまとめる先`}
                             className="absolute inset-0 cursor-pointer opacity-0"
@@ -466,7 +467,7 @@ function ProjectRow({ p, label, depth, all, run, patchProject, ask }: ProjectTre
                       )}
                       <button
                         disabled={!empty}
-                        title={empty ? undefined : "タスクとメモが無いときだけ消せます（先にまとめる）"}
+                        title={empty ? undefined : `メモ・タスクが ${p.inUse} 件残っています（アーカイブ・完了したものも含む）。消すには、先にまとめます`}
                         onClick={() => ask(`「${p.name}」を消します。メモもタスクも入っていないプロジェクトなので、ほかには影響しません。`, () => void run(`「${p.name}」を消した`, () => fetch(`/api/projects/${p.id}`, { method: "DELETE" })), "消す")}
                         className="flex min-h-8 flex-none items-center gap-1 rounded-lg px-2 text-red-ink hover:bg-red-soft disabled:text-mute disabled:opacity-40 disabled:hover:bg-transparent"
                       >
