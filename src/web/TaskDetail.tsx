@@ -15,6 +15,7 @@ import { createTask, fetchTask, patchTask } from "./task-db";
 import { CopyRef } from "./touch";
 import { Skeleton } from "./loading";
 import { TaskChat } from "./TaskChat";
+import { FoldCard } from "./FoldCard";
 
 type LinkKind = "parent" | "blocks" | "blocked_by" | "related";
 
@@ -141,7 +142,8 @@ function LinksSection({ id, task, links, snap, onChanged }: { id: number; task: 
     </li>
   );
   return (
-    <section className="mt-5 flex flex-col gap-4" aria-label="つながり">
+    <section className="mt-5 flex flex-col gap-4 border-t border-line pt-3" aria-label="forward link">
+      <div className="-mb-2 text-[11.5px] font-semibold tracking-wide text-mute">forward link</div>
       {/* 親: パンくずのように */}
       {links.parent && (
         <div className="flex min-w-0 items-center gap-1.5 text-[12.5px] text-mute">
@@ -190,7 +192,7 @@ function LinksSection({ id, task, links, snap, onChanged }: { id: number; task: 
       {/* 待っている・止めている・関連 */}
       <div className="flex flex-col gap-1.5">
         <div className="flex items-center text-[12px] font-semibold text-mute">
-          つながり
+          待つ・止める・関連
           {!picking && (
             <button onClick={() => setPicking(true)} className="ml-auto flex items-center gap-1 rounded-pill px-2.5 py-1 text-[12px] font-normal text-ink-2 hover:bg-chip">
               <span aria-hidden="true">＋</span>つなぐ
@@ -217,6 +219,9 @@ function LinksSection({ id, task, links, snap, onChanged }: { id: number; task: 
     </section>
   );
 }
+
+/** forward link の数（親・サブタスク・待っている・止めている・関連） */
+const linkCount = (l: AppTaskLinks) => (l.parent ? 1 : 0) + l.children.length + l.blocks.length + l.blockedBy.length + l.related.length;
 
 const KIND_LABEL: Record<AppTaskEvent["kind"], string> = { create: "登録", update: "更新", reopen: "未読で Todo へ", decide: "判断", kanban: "任せ中へ", done: "完了", comment: "コメント", ignored: "無視" };
 
@@ -251,6 +256,8 @@ export function TaskDetail({ id, snap, onChanged, onBack }: { id: number; snap: 
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState<"idle" | "dirty" | "saving" | "saved" | "error">("idle");
   const [comment, setComment] = useState("");
+  // 3枚のカード（chat・meta・log）。最初は畳む
+  const [open, setOpen] = useState({ chat: false, meta: false, log: false });
   const viewRef = useRef<EditorView | null>(null);
   // 本文を書いている間（とメニューを開いている間）だけ、右下に Markdown の差し込みボタンを出す
   const [bodyFocused, setBodyFocused] = useState(false);
@@ -398,8 +405,39 @@ export function TaskDetail({ id, snap, onChanged, onBack }: { id: number; snap: 
                 </button>
               )}
 
-              {/* プロパティ */}
-              <div className="mt-4 flex flex-col gap-0.5 border-b border-line pb-4 text-[13.5px]">
+              <div
+                className="pt-5"
+                onFocus={() => {
+                  if (blurTimer.current) clearTimeout(blurTimer.current);
+                  setBodyFocused(true);
+                }}
+                onBlur={() => {
+                  // ボタンを押した瞬間の blur で消えないよう、少し待つ（差し込むと本文にフォーカスが戻る）
+                  if (blurTimer.current) clearTimeout(blurTimer.current);
+                  blurTimer.current = setTimeout(() => setBodyFocused(false), 250);
+                }}
+              >
+                <BodyEditor initial={task.body} onChange={(body) => edit({ body })} viewRef={viewRef} autoFocus={false} readOnly={false} minClass="min-h-[96px] [&_.cm-content]:!pb-6" hint="メモ・手順（Markdown）" />
+              </div>
+              {(bodyFocused || mdMenu) && (
+                <div className="pointer-events-none fixed bottom-[max(env(safe-area-inset-bottom),20px)] right-5 z-10">
+                  <div className="pointer-events-auto">
+                    <MdInsertButton onPick={(k) => viewRef.current && insertMarkdown(viewRef.current, k)} onOpenChange={setMdMenu} />
+                  </div>
+                </div>
+              )}
+
+
+              {/* chat: エージェントと話す（Hermes の会話。オフラインでは出さない） */}
+              {!offlineView && (
+                <FoldCard label="chat" open={open.chat} onOpenChange={(v) => setOpen((o) => ({ ...o, chat: v }))} summary="エージェントと話す">
+                  <TaskChat taskId={id} preferred={task?.agent} />
+                </FoldCard>
+              )}
+
+              {/* meta: プロジェクト〜期日・forward link・backward links */}
+              <FoldCard label="meta" open={open.meta} onOpenChange={(v) => setOpen((o) => ({ ...o, meta: v }))} summary={[task.project, d?.text, links && linkCount(links) ? `forward ${linkCount(links)}` : null, mentions.length ? `backward ${mentions.length}` : null].filter(Boolean).join(" · ") || "プロジェクト・期日・リンク"}>
+              <div className="flex flex-col gap-0.5 text-[13.5px]">
                 <div className="flex items-center gap-3">
                   <span className="flex w-28 flex-none items-center gap-2 text-mute"><FolderIcon />プロジェクト</span>
                   <ProjectField value={task.project ?? ""} options={projectNames} onChange={(v) => edit({ project: v || null })} />
@@ -428,54 +466,29 @@ export function TaskDetail({ id, snap, onChanged, onBack }: { id: number; snap: 
                 )}
               </div>
 
-              {links && <LinksSection id={id} task={task} links={links} snap={snap} onChanged={(l, ev) => { setLinks(l); if (ev) setEvents(ev); onChanged(); }} />}
 
-              <div
-                className="pt-4"
-                onFocus={() => {
-                  if (blurTimer.current) clearTimeout(blurTimer.current);
-                  setBodyFocused(true);
-                }}
-                onBlur={() => {
-                  // ボタンを押した瞬間の blur で消えないよう、少し待つ（差し込むと本文にフォーカスが戻る）
-                  if (blurTimer.current) clearTimeout(blurTimer.current);
-                  blurTimer.current = setTimeout(() => setBodyFocused(false), 250);
-                }}
-              >
-                <BodyEditor initial={task.body} onChange={(body) => edit({ body })} viewRef={viewRef} autoFocus={false} readOnly={false} minClass="min-h-[96px] [&_.cm-content]:!pb-6" hint="メモ・手順（Markdown）" />
-              </div>
-              {(bodyFocused || mdMenu) && (
-                <div className="pointer-events-none fixed bottom-[max(env(safe-area-inset-bottom),20px)] right-5 z-10">
-                  <div className="pointer-events-auto">
-                    <MdInsertButton onPick={(k) => viewRef.current && insertMarkdown(viewRef.current, k)} onOpenChange={setMdMenu} />
+                {links && <LinksSection id={id} task={task} links={links} snap={snap} onChanged={(l, ev) => { setLinks(l); if (ev) setEvents(ev); onChanged(); }} />}
+              {/* backward links: このタスクに触れているメモ（本文に [[番号]] があるもの） */}
+                  <div className="mt-5 border-t border-line pt-3" role="group" aria-label="backward links">
+                    <div className="flex items-baseline pb-1.5 text-[11.5px] font-semibold tracking-wide text-mute">
+                      backward links
+                      {task.ref && (
+                        <a href={`#/memo/new?${new URLSearchParams({ link: task.ref, ...(task.project ? { project: task.project } : {}) })}`} className="ml-auto font-normal text-ink-2" aria-label="メモを書く" title="メモを書く"><Glyph name="plus" size={16} /></a>
+                      )}
+                    </div>
+                    {mentions.length === 0 && <div className="text-[12.5px] text-mute">まだありません。メモに [[{task.ref ?? "TASK-123"}]] と書くと、ここに出ます</div>}
+                    {mentions.map((m) => (
+                      <a key={m.id} href={`#/memo/${m.id}`} className="-mx-2 flex items-center gap-2 rounded-lg px-2 py-1.5 text-[13.5px] text-ink no-underline hover:bg-chip/60">
+                        <Icon name="memo" size={14} />
+                        <span className="min-w-0 flex-1 truncate">{m.title}</span>
+                        <span className="flex-none text-[11px] text-mute">{ago(m.updatedAt)}</span>
+                      </a>
+                    ))}
                   </div>
-                </div>
-              )}
+              </FoldCard>
 
-              {/* このタスクに触れているメモ（本文に [[番号]] があるもの） */}
-              <section className="mt-6 border-t border-line pt-4" aria-label="関連するメモ">
-                <div className="flex items-baseline pb-2 text-[12px] font-semibold text-mute">
-                  このタスクに触れているメモ
-                  {task.ref && (
-                    <a href={`#/memo/new?${new URLSearchParams({ link: task.ref, ...(task.project ? { project: task.project } : {}) })}`} className="ml-auto font-normal text-ink-2" aria-label="メモを書く" title="メモを書く"><Glyph name="plus" size={16} /></a>
-                  )}
-                </div>
-                {mentions.length === 0 && <div className="text-[12.5px] text-mute">まだありません。メモに [[{task.ref ?? "TASK-123"}]] と書くと、ここに出ます</div>}
-                {mentions.map((m) => (
-                  <a key={m.id} href={`#/memo/${m.id}`} className="-mx-2 flex items-center gap-2 rounded-lg px-2 py-1.5 text-[13.5px] text-ink no-underline hover:bg-chip/60">
-                    <Icon name="memo" size={14} />
-                    <span className="min-w-0 flex-1 truncate">{m.title}</span>
-                    <span className="flex-none text-[11px] text-mute">{ago(m.updatedAt)}</span>
-                  </a>
-                ))}
-              </section>
-
-              {/* エージェントと話す（Hermes の会話。オフラインでは出さない） */}
-              {!offlineView && <TaskChat taskId={id} preferred={task?.agent} />}
-
-              {/* 記録とコメント */}
-              <section className="mt-6 border-t border-line pt-4" aria-label="記録">
-                <div className="pb-2 text-[12px] font-semibold text-mute">記録</div>
+              {/* log: 記録とコメント */}
+              <FoldCard label="log" open={open.log} onOpenChange={(v) => setOpen((o) => ({ ...o, log: v }))} summary={events.length ? `${events.length} 件 · 最新 ${ago(events[0].at)}` : "まだ記録はありません"}>
                 <div className="mb-3 flex items-center gap-2 rounded-lg border border-line-2 bg-panel px-3">
                   <input
                     value={comment}
@@ -497,7 +510,7 @@ export function TaskDetail({ id, snap, onChanged, onBack }: { id: number; snap: 
                     </li>
                   ))}
                 </ol>
-              </section>
+              </FoldCard>
             </>
           )}
         </div>

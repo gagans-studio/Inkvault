@@ -1,6 +1,6 @@
 // タスクの行（一覧・ツリーで共通）
 import { ing, Dots } from "./dots";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { AppTask, AppTaskStatus, Snapshot } from "../shared/types";
 import { FolderIcon, json } from "./memo-light";
 import { fetchTask } from "./task-db";
@@ -64,8 +64,8 @@ export function dueLabel(due: string | null, now = Date.now()): { text: string; 
 
 export const DUE_CLS = { late: "text-red-ink font-semibold", today: "text-orange-ink font-semibold", soon: "text-ink-2", later: "text-mute" } as const;
 
-/** 状態の丸（大きい）。押すだけで完了（完了なら「やる」に戻す）。開いているサブタスクがあれば、その数を中に出す。周りも押せる */
-export function CheckDot({ t, onToggle }: { t: AppTask; onToggle: () => void }) {
+/** 状態の丸。押すだけで完了（完了なら「やる」に戻す）。開いているサブタスクがあれば、その数を中に出す。周りも押せる */
+export function CheckDot({ t, onToggle, pop = false }: { t: AppTask; onToggle: () => void; pop?: boolean }) {
   const done = t.status === "done";
   const n = done ? 0 : (t.openChildren ?? 0);
   return (
@@ -76,10 +76,15 @@ export function CheckDot({ t, onToggle }: { t: AppTask; onToggle: () => void }) 
         onToggle();
       }}
       aria-label={done ? `「${t.title}」をやるに戻す` : `「${t.title}」を完了にする${n ? `（サブタスク ${n} 件）` : ""}`}
-      className={`-m-2 box-content flex size-7 flex-none items-center justify-center rounded-full border-2 bg-clip-content p-2 font-bold tabular-nums leading-none ${n > 9 ? "text-[10px]" : "text-[12px]"}`}
-      style={{ borderColor: taskDot(t), background: done ? taskDot(t) : "transparent", color: done ? "var(--color-paper)" : "var(--color-ink-2)" }}
+      className="-m-1 flex flex-none items-center justify-center p-1"
     >
-      {done ? "✓" : n ? (n > 99 ? "99" : n) : ""}
+      {/* 見た目の丸（36px。元は約 48px）。押せる範囲は、周りを足して 44px */}
+      <span
+        className={`flex size-9 items-center justify-center rounded-full border-2 font-bold tabular-nums leading-none ${n > 9 ? "text-[10px]" : "text-[12px]"} ${done && pop ? "gh-pop" : ""}`}
+        style={{ borderColor: taskDot(t), background: done ? taskDot(t) : "transparent", color: done ? "var(--color-paper)" : "var(--color-ink-2)" }}
+      >
+        {done ? "✓" : n ? (n > 99 ? "99" : n) : ""}
+      </span>
     </button>
   );
 }
@@ -87,12 +92,27 @@ export function CheckDot({ t, onToggle }: { t: AppTask; onToggle: () => void }) 
 /** 一覧の1行。左の大きな丸を押すだけで完了。長押し（PC は右クリック）でメニュー（開く・完了・期日・不要・削除） */
 export function TaskRow({ t, selected, href, onToggle, snap, expand, onChanged }: { t: AppTask; selected: boolean; href: string; onToggle: () => void; snap: Snapshot | null; expand?: { open: boolean; onToggle: () => void }; onChanged?: () => void }) {
   const press = useLongPress(() => openTaskMenu(t, onChanged));
+  // 完了にするとき、丸が埋まって、行が上（Done today の方）へ消えていく。そのあとで完了にする
+  const [leaving, setLeaving] = useState(false);
+  const row = useRef<HTMLAnchorElement>(null);
+  const complete = () => {
+    if (t.status !== "todo" || leaving || matchMedia("(prefers-reduced-motion: reduce)").matches) return onToggle();
+    const el = row.current;
+    if (el) {
+      el.style.maxHeight = `${el.offsetHeight}px`;
+      void el.offsetHeight; // 縮める前の高さを確定させる
+    }
+    setLeaving(true);
+    setTimeout(onToggle, 380);
+    // 失敗して行が残ったときは戻す
+    setTimeout(() => setLeaving(false), 3000);
+  };
   const d = dueLabel(t.due);
   const src = t.source === "imported" ? "" : (SOURCE_LABEL[t.source] ?? t.source);
   const agent = t.status === "todo" && t.agent && snap ? profileOf(snap.agents, t.agent) : null;
   return (
-    <a href={href} {...press} aria-current={selected ? "page" : undefined} className={`mx-2 flex min-w-0 select-none items-start gap-3 rounded-lg py-2.5 pl-4 pr-2.5 text-ink no-underline [-webkit-touch-callout:none] ${selected ? "bg-chip" : "hover:bg-chip/60"} ${isSleeping(t) ? "opacity-55" : ""}`}>
-      <span className="pt-0.5"><CheckDot t={t} onToggle={onToggle} /></span>
+    <a ref={row} href={href} {...press} aria-current={selected ? "page" : undefined} className={`mx-2 flex min-w-0 select-none items-start gap-3 rounded-lg py-2.5 pl-4 pr-2.5 text-ink no-underline [-webkit-touch-callout:none] ${selected ? "bg-chip" : "hover:bg-chip/60"} ${isSleeping(t) ? "opacity-55" : ""} ${leaving ? "gh-leave" : ""}`} style={leaving ? { maxHeight: 0 } : undefined}>
+      <span className="pt-0.5"><CheckDot t={leaving ? { ...t, status: "done" } : t} onToggle={complete} pop={leaving} /></span>
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className={`flex items-baseline gap-1.5 text-[14px] leading-snug ${t.status === "done" ? "text-mute line-through" : t.unread ? "font-bold" : "font-medium"}`}>
           {t.unread && <span className="size-2 flex-none translate-y-[-1px] self-center rounded-full bg-orange" role="img" aria-label="未読" />}

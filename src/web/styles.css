@@ -711,3 +711,30 @@ html[data-kbd] .pl-switch {
 }
 /* 長押し中は文字を選択させない */
 .gh-noselect, .gh-noselect * { -webkit-user-select: none !important; user-select: none !important; -webkit-touch-callout: none !important; }
+
+/* タスクの丸を押したとき: 丸が弾み、行が上（Done today の方）へ消えていく */
+.gh-leave {
+  overflow: hidden;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(-34px) scale(0.97);
+  padding-top: 0 !important;
+  padding-bottom: 0 !important;
+  transition:
+    transform 340ms cubic-bezier(0.4, 0, 0.9, 0.4),
+    opacity 280ms ease-in 60ms,
+    max-height 300ms ease-in 80ms,
+    padding 300ms ease-in 80ms;
+}
+@keyframes gh-pop {
+  0% { transform: scale(0.8); }
+  55% { transform: scale(1.22); }
+  100% { transform: scale(1); }
+}
+.gh-pop {
+  animation: gh-pop 240ms ease-out both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .gh-leave { transition: none; }
+  .gh-pop { animation: none; }
+}
