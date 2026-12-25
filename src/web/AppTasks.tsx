@@ -6,7 +6,9 @@ import type { AppTask, AppTaskList, Snapshot } from "../shared/types";
 import { FolderIcon } from "./memo-light";
 import { PageHead } from "./pagehead";
 import { createTask, fetchTaskList, patchTask, taskSync, TaskSyncBadge } from "./task-db";
-import { IconButton } from "./sheet";
+import { Glyph, IconButton } from "./sheet";
+import { DueSheet, ProjectSheet } from "./QuickPickers";
+import { dueShort } from "../shared/due-presets";
 import { needsReview, topLevel, TaskNode } from "./TaskRow";
 import { TaskDetail } from "./TaskDetail";
 import { Skeleton } from "./loading";
@@ -52,8 +54,11 @@ function ReviewActions({ t, onChanged }: { t: AppTask; onChanged: () => void }) 
   );
 }
 
-/** すぐ足す欄（いつも下に出す）。プロジェクトも選べる。キーボードの確定キーに頼らず、＋を押せば足せる */
-function Composer({ projects, project, setProject, value, onChange, onAdd, inputRef }: { projects: string[]; project: string; setProject: (p: string) => void; value: string; onChange: (v: string) => void; onAdd: () => void; inputRef: React.RefObject<HTMLInputElement | null> }) {
+/** すぐ足す欄（いつも下に出す）。プロジェクトと期限はアイコンで、押すとポップアップから選ぶ。キーボードの確定キーに頼らず、＋を押せば足せる */
+function Composer({ projects, project, setProject, due, setDue, value, onChange, onAdd, inputRef }: { projects: string[]; project: string; setProject: (p: string) => void; due: string | null; setDue: (d: string | null) => void; value: string; onChange: (v: string) => void; onAdd: () => void; inputRef: React.RefObject<HTMLInputElement | null> }) {
+  const [pop, setPop] = useState<"project" | "due" | null>(null);
+  const today = localDay();
+  const icon = (on: boolean) => `relative flex size-10 flex-none items-center justify-center rounded-full ${on ? "bg-lime-soft text-lime-ink" : "bg-chip text-mute"}`;
   return (
     <form
       onSubmit={(e) => {
@@ -61,23 +66,22 @@ function Composer({ projects, project, setProject, value, onChange, onAdd, input
         onAdd();
       }}
       aria-label="タスクをすぐ追加"
-      className="flex flex-none items-center gap-2 border-t border-line bg-ground px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2"
+      className="flex flex-none items-center gap-1.5 border-t border-line bg-ground px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2"
     >
-      <label className="flex h-10 min-w-0 max-w-[40%] flex-none items-center gap-1 rounded-lg bg-chip pl-2.5 pr-1 text-mute">
-        <FolderIcon size={13} />
-        <span className="sr-only">プロジェクト</span>
-        <select value={project} onChange={(e) => setProject(e.target.value)} className="min-w-0 max-w-[9.5rem] truncate bg-transparent py-2 text-[12.5px] text-ink outline-none">
-          <option value="">プロジェクトなし</option>
-          {projects.map((p) => (
-            <option key={p} value={p}>{p}</option>
-          ))}
-        </select>
-      </label>
-      <input ref={inputRef} value={value} onChange={(e) => onChange(e.target.value)} enterKeyHint="done" aria-label="タスクを追加" placeholder="タスクを追加" className="h-10 min-w-0 flex-1 rounded-lg border border-line-2 bg-panel px-3 text-[14px] text-ink outline-none placeholder:text-mute" />
       {/* 押してもキーボードを閉じない（続けて足せるように） */}
+      <button type="button" onPointerDown={(e) => e.preventDefault()} onClick={() => setPop("project")} aria-label={`プロジェクト: ${project || "なし"}`} title={project || "プロジェクトなし"} className={icon(!!project)}>
+        <FolderIcon size={18} />
+      </button>
+      <button type="button" onPointerDown={(e) => e.preventDefault()} onClick={() => setPop("due")} aria-label={`期限: ${due ?? "なし"}`} title={due ?? "期限なし"} className={icon(!!due)}>
+        <Glyph name="calendar" size={18} />
+        {due && <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-pill bg-ink px-1.5 text-[9.5px] font-semibold leading-[14px] text-paper">{dueShort(due, today)}</span>}
+      </button>
+      <input ref={inputRef} value={value} onChange={(e) => onChange(e.target.value)} enterKeyHint="done" aria-label="タスクを追加" placeholder="タスクを追加" className="h-10 min-w-0 flex-1 rounded-lg border border-line-2 bg-panel px-3 text-[14px] text-ink outline-none placeholder:text-mute focus:border-ink" />
       <button type="submit" aria-label="追加" onPointerDown={(e) => e.preventDefault()} className="flex size-10 flex-none items-center justify-center rounded-full bg-ink text-paper">
         <svg width={18} height={18} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.4} aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
       </button>
+      {pop === "project" && <ProjectSheet projects={projects} value={project} onPick={setProject} onClose={() => setPop(null)} />}
+      {pop === "due" && <DueSheet value={due} onPick={setDue} onClose={() => setPop(null)} />}
     </form>
   );
 }
@@ -144,6 +148,8 @@ export function TasksScreen({ snap, id }: { snap: Snapshot | null; id: number | 
   const [adding, setAdding] = useState("");
   /** 追加するときのプロジェクト。絞り込み中はそのプロジェクトが初期値 */
   const [addProject, setAddProject] = useState(project ?? "");
+  /** 追加するときの期限（YYYY-MM-DD）。足したら外す */
+  const [addDue, setAddDue] = useState<string | null>(null);
   const addRef = useRef<HTMLInputElement>(null);
   /** すぐ追加の欄で選べるプロジェクト（開いているタスクが無いものも含む全部） */
   const [allProjects, setAllProjects] = useState<string[]>([]);
@@ -193,8 +199,9 @@ export function TasksScreen({ snap, id }: { snap: Snapshot | null; id: number | 
     const title = adding.trim();
     if (!title) return;
     try {
-      const t = await createTask({ title, project: addProject || null });
+      const t = await createTask({ title, project: addProject || null, due: addDue });
       setAdding("");
+      setAddDue(null);
       reload();
       // 広い画面では足したものを右に開く
       if (matchMedia("(min-width: 1024px)").matches) location.hash = listHref(hashParams(), t.id);
@@ -274,7 +281,7 @@ export function TasksScreen({ snap, id }: { snap: Snapshot | null; id: number | 
         <ul className="m-0 list-none p-0 pt-1">{rest.map(node)}</ul>
       </div>
       {/* 4. いつも下に出る、すぐ追加の欄 */}
-      <Composer projects={[...new Set([...allProjects, ...projectNames])]} project={addProject} setProject={setAddProject} value={adding} onChange={setAdding} onAdd={() => void add()} inputRef={addRef} />
+      <Composer projects={[...new Set([...allProjects, ...projectNames])]} project={addProject} setProject={setAddProject} due={addDue} setDue={setAddDue} value={adding} onChange={setAdding} onAdd={() => void add()} inputRef={addRef} />
     </div>
   );
 
