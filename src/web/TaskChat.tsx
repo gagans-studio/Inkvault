@@ -39,7 +39,7 @@ export function TaskChat({ taskId, preferred }: { taskId: number; preferred?: st
     return (
       <section className="mt-6 border-t border-line pt-4" aria-label="話す">
         <div className="pb-1 text-[12px] font-semibold text-mute">話す</div>
-        <div className="text-[12.5px] text-mute">エージェントと話すには、サーバーに INKVAULT_HERMES_KEY（Hermes の API サーバーの鍵）を設定してください。</div>
+        <div className="text-[12.5px] text-mute">エージェントと話すには、サーバーに Hermes の鍵を設定してください（mica は INKVAULT_HERMES_KEY、ほかは INKVAULT_HERMES_KEY_名前。値は各プロファイルの API_SERVER_KEY）。</div>
       </section>
     );
   return (

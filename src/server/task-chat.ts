@@ -3,14 +3,16 @@
 // - 会話の正本は Hermes のセッション（名前は inkvault-task-<タスク>-<エージェント>）。Inkvault は履歴を読んで見せるだけ
 // - Hermes は「受け取り側が切れたら実行を止める」。画面を閉じても続くよう、ストリームはこのサーバーが持ち、
 //   画面には別の SSE で中継する（切れても番号で続きから受け直せる）
-// - 鍵（INKVAULT_HERMES_KEY）はこのサーバーの中だけ。画面にもログにも出さない
+// - 鍵（INKVAULT_HERMES_KEY・INKVAULT_HERMES_KEY_<名前>）はこのサーバーの中だけ。名前つきのプロファイルは、自分の鍵でないと通らない。画面にもログにも出さない
 import { CHAT_AGENT_RE, chatSessionId, itemsFromMessages, type ChatEvent, type ChatItem } from "../shared/task-chat";
 
 export interface TaskChatConfig {
   /** 例: http://127.0.0.1:8642 */
   url: string;
-  /** Hermes の API_SERVER_KEY。空ならこの機能は使えない */
+  /** 名前なしで呼ぶ側（default プロファイル）の API_SERVER_KEY。空なら、その相手とは話せない */
   key: string;
+  /** 名前つきのプロファイルの鍵（それぞれ自分の API_SERVER_KEY。default の鍵では通らない） */
+  keys?: Record<string, string>;
   /** 名前を付けずに呼ぶ側のエージェント（Hermes の default プロファイル）。ほかは /p/<名前> */
   defaultAgent: string;
   /** 1回の返事を待つ上限（ミリ秒） */
@@ -88,7 +90,22 @@ export class TaskChat {
   ) {}
 
   get enabled(): boolean {
-    return !!this.cfg.key && !!this.cfg.url;
+    return this.agentIds().length > 0 && !!this.cfg.url;
+  }
+
+  private keyOf(agent: string): string {
+    return agent === this.cfg.defaultAgent ? this.cfg.key : this.cfg.keys?.[agent] ?? "";
+  }
+
+  /** 鍵がある（＝話せる）相手。名前なしの相手が先 */
+  agentIds(): string[] {
+    const ids = Object.keys(this.cfg.keys ?? {}).filter((id) => id !== this.cfg.defaultAgent && this.keyOf(id));
+    return [...(this.cfg.key ? [this.cfg.defaultAgent] : []), ...ids];
+  }
+
+  /** この相手の鍵を入れる環境変数の名前（案内用） */
+  keyVar(agent: string): string {
+    return agent === this.cfg.defaultAgent ? "INKVAULT_HERMES_KEY" : `INKVAULT_HERMES_KEY_${agent.toUpperCase()}`;
   }
 
   private base(agent: string): string {
@@ -99,7 +116,7 @@ export class TaskChat {
   private call(agent: string, path: string, init: RequestInit = {}): Promise<Response> {
     return this.fetchFn(`${this.base(agent)}${path}`, {
       ...init,
-      headers: { Authorization: `Bearer ${this.cfg.key}`, "Content-Type": "application/json", ...(init.headers as Record<string, string> | undefined) },
+      headers: { Authorization: `Bearer ${this.keyOf(agent)}`, "Content-Type": "application/json", ...(init.headers as Record<string, string> | undefined) },
     });
   }
 
@@ -114,8 +131,8 @@ export class TaskChat {
   }
 
   private check(agent: string) {
-    if (!this.enabled) throw new ChatError("エージェントとの会話は設定されていません", 503);
     if (!CHAT_AGENT_RE.test(agent)) throw new ChatError("不正なエージェント名", 400);
+    if (!this.keyOf(agent) || !this.cfg.url) throw new ChatError(`${agent} との会話は設定されていません（${this.keyVar(agent)} に、そのプロファイルの API_SERVER_KEY を入れてください）`, 503);
   }
 
   private emit(c: Conv, type: string, data: Record<string, unknown>) {
@@ -139,7 +156,7 @@ export class TaskChat {
       throw new ChatError(`Hermes につながりません: ${clip(String(e instanceof Error ? e.message : e), 120)}`, 502);
     }
     if (res.status === 404) return null;
-    if (res.status === 401 || res.status === 403) throw new ChatError("Hermes の鍵が合いません（INKVAULT_HERMES_KEY）", 502);
+    if (res.status === 401 || res.status === 403) throw new ChatError(`Hermes の鍵が合いません（${this.keyVar(agent)}。${agent === this.cfg.defaultAgent ? "default" : `${agent} のプロファイル`}の API_SERVER_KEY と同じ値にしてください）`, 502);
     if (!res.ok) throw new ChatError(`Hermes が ${res.status} を返しました`, 502);
     const j = (await res.json()) as { data?: Record<string, unknown>[] };
     return Array.isArray(j.data) ? j.data : [];

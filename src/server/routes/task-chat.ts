@@ -6,21 +6,11 @@ import { ChatError } from "../task-chat";
 import type { RouteContext } from "./context";
 
 export function taskChatRoutes({ app, cfg, hub, tasks, chat }: RouteContext) {
-  /** 会話できる相手: MCP でつながっているもの＋設定で足したもの＋名前なしで呼ぶ相手 */
-  const agents = () => {
-    const seen = new Set<string>();
-    const out: { id: string; name: string }[] = [];
-    const add = (id: string, name: string) => {
-      const k = id.toLowerCase();
-      if (!CHAT_AGENT_RE.test(k) || seen.has(k)) return;
-      seen.add(k);
-      out.push({ id: k, name });
-    };
-    add(cfg.hermesDefaultAgent, cfg.nameOf(cfg.hermesDefaultAgent));
-    for (const p of hub.agents()) add(p.id, p.name);
-    for (const id of cfg.chatAgents) add(id, cfg.nameOf(id));
-    return out;
-  };
+  /** 会話できる相手 = 鍵が入っているプロファイル（名前なしの相手が先）。名前は MCP で付けたものがあればそれ */
+  const agents = () =>
+    (chat?.agentIds() ?? [])
+      .filter((id) => CHAT_AGENT_RE.test(id))
+      .map((id) => ({ id, name: hub.agents().find((p) => p.id.toLowerCase() === id)?.name ?? cfg.nameOf(id) }));
 
   const fail = (c: Context, e: unknown) => {
     if (e instanceof ChatError) return c.json({ ok: false, error: e.message }, e.status);

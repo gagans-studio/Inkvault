@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { createApp } from "../src/server/app";
-import { config as base } from "../src/server/config";
+import { config as base, hermesKeysFrom } from "../src/server/config";
 import { Hub } from "../src/server/hub";
 import { Store } from "../src/server/store";
 import { TaskStore } from "../src/server/tasks";
@@ -108,7 +108,8 @@ beforeAll(() => {
     async fetch(req) {
       const u = new URL(req.url);
       calls.push(`${req.method} ${u.pathname}`);
-      if (req.headers.get("authorization") !== `Bearer ${KEY}`) return Response.json({ error: { message: "Invalid gateway API key (API_SERVER_KEY)", code: "gateway_auth_failed" } }, { status: 401 });
+      const prof = u.pathname.match(/^\/p\/([^/]+)/)?.[1];
+      if (req.headers.get("authorization") !== `Bearer ${prof ? `${KEY}-${prof}` : KEY}`) return Response.json({ error: { message: "Invalid gateway API key (API_SERVER_KEY)", code: "gateway_auth_failed" } }, { status: 401 });
       const path = u.pathname.replace(/^\/p\/[^/]+/, "");
       const m = path.match(/^\/api\/sessions\/([^/]+)(\/.*)?$/);
       if (req.method === "POST" && path === "/api/sessions") {
@@ -194,15 +195,15 @@ afterEach(async () => {
   while ((active > 0 || made.some((c) => [...(c as unknown as { convs: Map<string, { running: boolean }> }).convs.values()].some((v) => v.running))) && Date.now() < end) await Bun.sleep(10);
 });
 
-function setup(over: Partial<{ key: string; maxRunMs: number; maxRuns: number }> = {}) {
+function setup(over: Partial<{ key: string; keys: Record<string, string>; maxRunMs: number; maxRuns: number }> = {}) {
   sessions.clear();
   calls.length = 0;
   const store = new Store(":memory:");
   const tasks = new TaskStore(store.db, "TASK");
   const t = tasks.create({ title: "見積を出す", body: "金額は税込で", due: "2026-12-30" }, "owner");
-  const chat = new TaskChat({ url: `http://127.0.0.1:${mock.port}`, key: over.key ?? KEY, defaultAgent: "mica", maxRunMs: over.maxRunMs ?? 5000, maxRuns: over.maxRuns ?? 4 });
+  const chat = new TaskChat({ url: `http://127.0.0.1:${mock.port}`, key: over.key ?? KEY, keys: over.keys ?? { reki: `${KEY}-reki` }, defaultAgent: "mica", maxRunMs: over.maxRunMs ?? 5000, maxRuns: over.maxRuns ?? 4 });
   made.push(chat);
-  const cfg = { ...base, devNoAuth: true, chatAgents: ["reki"] };
+  const cfg = { ...base, devNoAuth: true };
   const app = createApp(cfg, new Hub(cfg, store, null), store, ".", { tasks, chat });
   const post = (path: string, body: unknown) => app.request(`/api/task-chat/${t.id}/${path}`, { method: "POST", body: JSON.stringify(body), headers: { "Content-Type": "application/json" } });
   return { app, chat, tasks, t, post };
@@ -215,13 +216,31 @@ const until = async (f: () => boolean, ms = 3000) => {
 
 describe("タスクの会話（Hermes の API サーバーにつなぐ）", () => {
   test("鍵が無ければ使えない（相手の一覧も空）", async () => {
-    const { app, post } = setup({ key: "" });
+    const { app, post } = setup({ key: "", keys: {} });
     const j = (await (await app.request("/api/task-chat/agents")).json()) as { enabled: boolean; agents: unknown[] };
     expect(j).toEqual({ enabled: false, agents: [] });
-    expect((await post("reki/send", { text: "hi" })).status).toBe(503);
+    expect((await post("mica/send", { text: "hi" })).status).toBe(404);
   });
 
-  test("相手の一覧は、名前なしで呼ぶ相手＋設定で足した相手", async () => {
+  test("鍵のある相手だけ話せる（名前つきの鍵が無ければ、その相手は出ない）", async () => {
+    const { app, post } = setup({ keys: {} });
+    const j = (await (await app.request("/api/task-chat/agents")).json()) as { agents: { id: string }[] };
+    expect(j.agents.map((a) => a.id)).toEqual(["mica"]);
+    expect((await post("reki/send", { text: "hi" })).status).toBe(404);
+  });
+
+  test("名前つきの相手に default の鍵を使い回さない（鍵違いの案内に、その相手の変数名が出る）", async () => {
+    const { post } = setup({ keys: { reki: KEY } });
+    const r = await post("reki/send", { text: "hi" });
+    expect(r.status).toBe(502);
+    expect(await r.text()).toContain("INKVAULT_HERMES_KEY_REKI");
+  });
+
+  test("INKVAULT_HERMES_KEY_<名前> を読む", () => {
+    expect(hermesKeysFrom({ INKVAULT_HERMES_KEY_REKI: " k1 ", INKVAULT_HERMES_KEY_Aoi: "k2", INKVAULT_HERMES_KEY_X: "", INKVAULT_HERMES_KEY: "d", OTHER: "z" })).toEqual({ reki: "k1", aoi: "k2" });
+  });
+
+  test("相手の一覧は、名前なしで呼ぶ相手＋鍵のある相手", async () => {
     const { app } = setup();
     const j = (await (await app.request("/api/task-chat/agents")).json()) as { enabled: boolean; agents: { id: string }[] };
     expect(j.enabled).toBe(true);
@@ -315,7 +334,7 @@ describe("タスクの会話（Hermes の API サーバーにつなぐ）", () =
 
   test("鍵が違えば 502 で、鍵の値は返さない", async () => {
     const { post } = setup({ key: "wrong" });
-    const r = await post("reki/send", { text: "hi" });
+    const r = await post("mica/send", { text: "hi" });
     expect(r.status).toBe(502);
     const t = await r.text();
     expect(t).toContain("INKVAULT_HERMES_KEY");
