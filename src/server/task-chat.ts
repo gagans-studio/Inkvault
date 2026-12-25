@@ -4,7 +4,7 @@
 // - Hermes は「受け取り側が切れたら実行を止める」。画面を閉じても続くよう、ストリームはこのサーバーが持ち、
 //   画面には別の SSE で中継する（切れても番号で続きから受け直せる）
 // - 鍵（INKVAULT_HERMES_KEY・INKVAULT_HERMES_KEY_<名前>）はこのサーバーの中だけ。名前つきのプロファイルは、自分の鍵でないと通らない。画面にもログにも出さない
-import { CHAT_AGENT_RE, chatSessionId, itemsFromMessages, type ChatEvent, type ChatItem } from "../shared/task-chat";
+import { CHAT_AGENT_RE, CONTEXT_CLOSE, CONTEXT_OPEN, chatSessionId, hasContext, itemsFromMessages, type ChatEvent, type ChatItem } from "../shared/task-chat";
 
 export interface TaskChatConfig {
   /** 例: http://127.0.0.1:8642 */
@@ -197,16 +197,19 @@ export class TaskChat {
     if (this.activeRuns() >= this.cfg.maxRuns) throw new ChatError("同時に動かせる数に達しています。少し待ってください", 429);
     const sessionId = chatSessionId(task.id, agent);
     c.running = true; // 場所を先に取る（同時に2回送られても1つだけ通す）
+    let first = true;
     try {
       const rows = await this.rows(task.id, agent);
       if (rows === null) {
         const r = await this.call(agent, "/api/sessions", {
           method: "POST",
-          body: JSON.stringify({ id: sessionId, title: `Inkvault ${task.ref ?? `#${task.id}`} ${task.title}`.slice(0, 120), system_prompt: systemPrompt(task) }),
+          body: JSON.stringify({ id: sessionId, title: `Inkvault ${task.ref ?? `#${task.id}`} ${task.title}`.slice(0, 120) }),
         });
         if (!r.ok && r.status !== 409) throw new ChatError(`会話を作れませんでした（Hermes が ${r.status}）`, 502);
       }
       c.baseRows = rows?.length ?? 0;
+      // 前提は、会話の最初の発言にだけ付ける（以前からある会話は、まだ入っていなければ次の発言に1回だけ）
+      first = !rows || !hasContext(rows);
     } catch (e) {
       c.running = false;
       throw e;
@@ -216,7 +219,7 @@ export class TaskChat {
     c.runId = "";
     c.abort = new AbortController();
     this.emit(c, "user.message", { text: input });
-    void this.pump(c, agent, sessionId, input);
+    void this.pump(c, agent, sessionId, first ? `${CONTEXT_OPEN}\n${systemPrompt(task)}\n${CONTEXT_CLOSE}\n\n${input}` : input);
   }
 
   private async pump(c: Conv, agent: string, sessionId: string, input: string) {
@@ -312,13 +315,25 @@ export class TaskChat {
   }
 }
 
-/** エージェントに渡す、このタスクの前提 */
+/**
+ * エージェントに、会話の最初の発言で1回だけ渡す前提（発言の前に囲んで付ける。履歴は Hermes が持つので、以降の発言には付けない）。
+ * 「いま、このタスクの画面から話しかけている」ことと、タスクの中身・読み書きの道具を伝える。
+ * これが無いと、エージェントは「どのタスクの話か」を毎回聞き返すことになる。
+ */
 export function systemPrompt(t: ChatTaskInfo): string {
-  const lines = [
-    `あなたは Inkvault のタスクについて、持ち主のとうまさんと話します。`,
-    `対象のタスク: ${t.ref ?? `#${t.id}`}「${t.title}」（状態: ${t.status}${t.project ? ` / プロジェクト: ${t.project}` : ""}${t.due ? ` / 期日: ${t.due}` : ""}）`,
-    t.body.trim() ? `本文:\n${clip(t.body.trim(), 4000)}` : "本文: なし",
-    `Inkvault の道具（MCP）が使えるなら、タスクの確認・コメント・更新にそれを使ってかまいません。頼まれていない変更はしないでください。`,
-  ];
-  return lines.join("\n");
+  const ref = t.ref ?? `#${t.id}`;
+  const meta = [`状態: ${t.status}`, t.project ? `プロジェクト: ${t.project}` : "", t.due ? `期日: ${t.due}` : ""].filter(Boolean).join(" / ");
+  return [
+    `## いまの状況`,
+    `とうまさんは Inkvault アプリで、次のタスクの画面を開き、その中の chat から話しかけています。この会話のあいだ、「これ」「このタスク」「この件」は、すべてこのタスクのことです。どのタスクかを聞き返さず、このタスクを前提に答えてください。（この囲みは会話の最初にだけ付いています）`,
+    ``,
+    `- タスク: ${ref}（数字の id: ${t.id}）「${t.title}」`,
+    `- ${meta}`,
+    ``,
+    `## 本文（会話を始めた時点のもの。あとで変わっていることもあるので、最新は task_get で）`,
+    t.body.trim() ? clip(t.body.trim(), 4000) : "なし",
+    ``,
+    `## 使える道具`,
+    `Inkvault の道具（MCP）が使えるなら、記録（コメント・履歴）まで読むには task_get（id: ${t.id}）、コメントは task_comment、状態の変更は task_status、メモは memo_get が使えます。頼まれていない変更はしないでください。`,
+  ].join("\n");
 }
