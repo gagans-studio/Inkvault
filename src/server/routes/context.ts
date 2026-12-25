@@ -13,6 +13,7 @@ import type { ProjectStore } from "../projects";
 import type { ShareStore } from "../share";
 import type { Store } from "../store";
 import type { TaskStore } from "../tasks";
+import type { TaskChat } from "../task-chat";
 
 /** アプリにつなぐ部品。無いものは、その機能だけ使えない */
 export interface AppServices {
@@ -21,6 +22,8 @@ export interface AppServices {
   /** E2EE の金庫（本文は端末で暗号化）。エージェントには見えない */
   vault?: MemoStore;
   tasks?: TaskStore;
+  /** タスクごとのエージェントとの会話（Hermes の API サーバーにつなぐ） */
+  chat?: TaskChat;
   projects?: ProjectStore;
   habits?: HabitStore;
   webPush?: WebPush;

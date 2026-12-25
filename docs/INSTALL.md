@@ -54,7 +54,9 @@ Android アプリは [Releases](../../../releases) から入れて、最初の�
 | 名前 | 意味 |
 |---|---|
 | `INKVAULT_ALLOWED_LOGINS` | 開けるログイン（カンマ区切り）。変えるときは VPS の設定を直す |
-| `INKVAULT_HERMES_API` | Hermes の API を自分で指定するとき。無ければ自動で見つける |
+| `INKVAULT_HERMES_KEY` | Hermes の API サーバーの鍵（`API_SERVER_KEY`）。**入れると**タスクの「話す」が使える。空なら出ない |
+| `INKVAULT_HERMES_URL`・`INKVAULT_HERMES_DEFAULT_AGENT` | Hermes の API サーバーの住所（既定 `http://127.0.0.1:8642`）と、名前なしで呼ぶ（default プロファイルの）エージェント（既定 `mica`）。ほかは `/p/<名前>` |
+| `INKVAULT_CHAT_AGENTS`・`INKVAULT_CHAT_MAX_MIN`・`INKVAULT_CHAT_MAX_RUNS` | 話す相手に足す名前（カンマ区切り。MCP でつながっているものは自動）・1回の返事を待つ上限（既定15分）・同時に動かせる数（既定4） |
 | `INKVAULT_OWNER_NAME`・`INKVAULT_DEVELOPER`・`INKVAULT_REPO_URL` | 呼び名の既定、設定に出す開発者とリポジトリ |
 | `INKVAULT_TASK_PREFIX` | タスク番号の頭（既定 `TASK`） |
 

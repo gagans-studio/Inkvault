@@ -16,6 +16,7 @@ import { AgentOps } from "./agent-ops";
 import { AgentProfiles } from "./agent-profiles";
 import { chmodSync, readFileSync, rmSync } from "node:fs";
 import { Store } from "./store";
+import { TaskChat } from "./task-chat";
 
 const store = new Store(join(config.dataDir, "inkvault.db"));
 const feed = new NotifyFeed(store.db);
@@ -63,7 +64,8 @@ const assignRefs = () => {
 };
 setTimeout(assignRefs, 15_000);
 setInterval(assignRefs, 10 * 60_000);
-const app = createApp(config, hub, store, webRoot, { shares, agentRun: (op, args, author) => ops.run(op, args, author), memos, vault, tasks, habits, webPush, projects, feed });
+const chat = new TaskChat({ url: config.hermesUrl, key: config.hermesKey, defaultAgent: config.hermesDefaultAgent, maxRunMs: config.chatMaxMin * 60_000, maxRuns: config.chatMaxRuns });
+const app = createApp(config, hub, store, webRoot, { chat, shares, agentRun: (op, args, author) => ops.run(op, args, author), memos, vault, tasks, habits, webPush, projects, feed });
 
 export default {
   hostname: config.host,

@@ -1,0 +1,369 @@
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { createApp } from "../src/server/app";
+import { config as base } from "../src/server/config";
+import { Hub } from "../src/server/hub";
+import { Store } from "../src/server/store";
+import { TaskStore } from "../src/server/tasks";
+import { TaskChat, createSseParser } from "../src/server/task-chat";
+import { applyChatEvent, itemsFromMessages, toolSummary, chatSessionId, type ChatItem, type ChatTool } from "../src/shared/task-chat";
+
+// ---- 画面に出す項目の組み立て（Hermes の出来事の形は、Hermes の api_server.py のとおり） ----
+describe("出来事から項目を組み立てる", () => {
+  const run = (evs: [string, Record<string, unknown>][]) => evs.reduce<ChatItem[]>((a, [type, data]) => applyChatEvent(a, { type, data }), []);
+
+  test("考え中・本文・道具・最後の返事が、順番どおりに並ぶ", () => {
+    const items = run([
+      ["user.message", { text: "進めて" }],
+      ["tool.progress", { tool_name: "_thinking", delta: "まず" }],
+      ["tool.progress", { tool_name: "_thinking", delta: "調べる" }],
+      ["tool.started", { tool_name: "terminal", tool_call_id: "c1", preview: "ls", args: { command: "ls -la" } }],
+      ["tool.completed", { tool_name: "terminal", tool_call_id: "c1", preview: "ls", args: { command: "ls -la" } }],
+      ["assistant.delta", { delta: "でき" }],
+      ["assistant.delta", { delta: "ました" }],
+      ["assistant.completed", { content: "できました" }],
+      ["run.completed", { usage: {} }],
+    ]);
+    expect(items.map((i) => i.kind)).toEqual(["user", "thinking", "tool", "assistant"]);
+    expect((items[1] as { text: string }).text).toBe("まず調べる");
+    expect((items[2] as ChatTool).status).toBe("done");
+    expect((items[2] as ChatTool).args).toEqual({ command: "ls -la" });
+    expect((items[3] as { text: string; streaming: boolean })).toMatchObject({ text: "できました", streaming: false });
+  });
+
+  test("並行の同名の道具は tool_call_id で取り違えない", () => {
+    const items = run([
+      ["tool.started", { tool_name: "x", tool_call_id: "a" }],
+      ["tool.started", { tool_name: "x", tool_call_id: "b" }],
+      ["tool.failed", { tool_name: "x", tool_call_id: "a" }],
+    ]);
+    expect(items.map((i) => (i as ChatTool).status)).toEqual(["error", "running"]);
+  });
+
+  test("途中の発言（commentary）は、すでに流れたものなら足さない", () => {
+    expect(run([["assistant.commentary", { text: "確認します", already_streamed: true }]])).toEqual([]);
+    expect(run([["assistant.commentary", { text: "確認します" }]]).length).toBe(1);
+  });
+
+  test("承認の依頼と答え、止めたとき・失敗したとき", () => {
+    const a = run([["approval.request", { run_id: "r", request_id: "q1", command: "rm x", choices: ["once", "deny"] }]]);
+    expect(a[0]).toMatchObject({ kind: "approval", answered: null });
+    const b = applyChatEvent(a, { type: "approval.answered", data: { request_id: "q1", choice: "once" } });
+    expect(b[0]).toMatchObject({ answered: "once" });
+    const stopped = run([["tool.started", { tool_name: "t" }], ["run.cancelled", {}]]);
+    expect((stopped[0] as ChatTool).status).toBe("error");
+    expect(stopped[1]).toEqual({ kind: "note", text: "止めました" });
+    expect(run([["run.failed", { error: "boom" }]])[0]).toEqual({ kind: "error", text: "うまくいきませんでした: boom" });
+    expect(run([["error", { message: "bad" }]])[0]).toEqual({ kind: "error", text: "bad" });
+  });
+
+  test("知らない run.<状態> は終わった扱い（動いたままにしない）", () => {
+    const items = run([["tool.started", { tool_name: "t" }], ["run.interrupted", {}]]);
+    expect((items[0] as ChatTool).status).toBe("error");
+  });
+
+  test("履歴の行から組み立てる（thinking・tool_calls・tool の結果）", () => {
+    const items = itemsFromMessages([
+      { role: "user", content: "調べて", timestamp: 1_780_000_000 },
+      { role: "assistant", content: "", reasoning_content: "考える", tool_calls: [{ id: "c1", function: { name: "web_search", arguments: '{"query":"inkvault"}' } }] },
+      { role: "tool", tool_call_id: "c1", tool_name: "web_search", content: "結果の本文" },
+      { role: "assistant", content: [{ type: "text", text: "見つけました" }] },
+    ]);
+    expect(items.map((i) => i.kind)).toEqual(["user", "thinking", "tool", "assistant"]);
+    const t = items[2] as ChatTool;
+    expect(t).toMatchObject({ name: "web_search", args: { query: "inkvault" }, result: "結果の本文", status: "done" });
+    expect(toolSummary(t)).toBe("inkvault");
+    expect((items[0] as { at: number }).at).toBe(1_780_000_000_000);
+  });
+
+  test("セッション名は決まった形", () => {
+    expect(chatSessionId(12, "reki")).toBe("inkvault-task-12-reki");
+  });
+});
+
+describe("SSE の読み取り", () => {
+  test("分割されて届いても、CRLF でも、フレームごとに取り出す", () => {
+    const got: [string, string][] = [];
+    const feed = createSseParser((e, d) => got.push([e, d]));
+    feed("event: a\r\ndata: {\"x\":1}\r\n\r\n: keepalive\n\nevent: b\ndata: 1\n");
+    feed("data: 2\n\n");
+    expect(got).toEqual([["a", '{"x":1}'], ["b", "1\n2"]]);
+  });
+});
+
+// ---- Hermes の API サーバーの代わり（鍵・/p/<名前>・/api/sessions・/chat/stream・/v1/runs/:id/* を、実物と同じ形で返す） ----
+const KEY = "test-key";
+interface Sess { rows: Record<string, unknown>[]; system?: string }
+const sessions = new Map<string, Sess>();
+const calls: string[] = [];
+const waiters = new Map<string, (v: string) => void>();
+let active = 0;
+const made: TaskChat[] = [];
+let mock: ReturnType<typeof Bun.serve>;
+
+const frame = (event: string, data: Record<string, unknown>) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+
+beforeAll(() => {
+  mock = Bun.serve({
+    port: 0,
+    async fetch(req) {
+      const u = new URL(req.url);
+      calls.push(`${req.method} ${u.pathname}`);
+      if (req.headers.get("authorization") !== `Bearer ${KEY}`) return Response.json({ error: { message: "Invalid gateway API key (API_SERVER_KEY)", code: "gateway_auth_failed" } }, { status: 401 });
+      const path = u.pathname.replace(/^\/p\/[^/]+/, "");
+      const m = path.match(/^\/api\/sessions\/([^/]+)(\/.*)?$/);
+      if (req.method === "POST" && path === "/api/sessions") {
+        const b = (await req.json()) as { id: string; system_prompt?: string };
+        if (sessions.has(b.id)) return Response.json({ error: { message: "exists" } }, { status: 409 });
+        sessions.set(b.id, { rows: [], system: b.system_prompt });
+        return Response.json({ object: "hermes.session" }, { status: 201 });
+      }
+      if (m && req.method === "GET" && m[2] === "/messages") {
+        const s = sessions.get(m[1]);
+        if (!s) return Response.json({ error: { message: "Session not found" } }, { status: 404 });
+        return Response.json({ object: "list", session_id: m[1], data: s.rows });
+      }
+      if (m && req.method === "POST" && m[2] === "/chat/stream") {
+        const s = sessions.get(m[1])!;
+        const { input } = (await req.json()) as { input: string };
+        const runId = `run_${sessions.size}_${s.rows.length}`;
+        const enc = new TextEncoder();
+        const stream = new ReadableStream({
+          async start(ctl) {
+            active++;
+            const w = (e: string, d: Record<string, unknown>) => {
+              try {
+                ctl.enqueue(enc.encode(frame(e, { run_id: runId, ...d })));
+              } catch {
+                // 受け取り側が切れたあと（止めた・時間切れ）は、書けなくてよい
+              }
+            };
+            w("run.started", { user_message: { role: "user", content: input } });
+            w("tool.progress", { tool_name: "_thinking", delta: "考え中" });
+            if (input === "approve") {
+              w("approval.request", { request_id: "q1", command: "rm -rf x", description: "危険", choices: ["once", "deny"] });
+              const choice = await new Promise<string>((r) => waiters.set(runId, r));
+              w("tool.started", { tool_name: "terminal", tool_call_id: "c1", preview: "rm", args: { command: "rm -rf x" } });
+              w("tool.completed", { tool_name: "terminal", tool_call_id: "c1", preview: "rm", args: { command: "rm -rf x" } });
+              w("assistant.delta", { delta: `選択: ${choice}` });
+              w("assistant.completed", { content: `選択: ${choice}` });
+              w("run.completed", { usage: {} });
+            } else if (input === "slow") {
+              w("assistant.delta", { delta: "..." });
+              const why = await new Promise<string>((r) => waiters.set(runId, r));
+              w("assistant.completed", { content: "" });
+              w(why === "stop" ? "run.cancelled" : "run.completed", {});
+            } else if (input === "boom") {
+              w("error", { message: "モデルが落ちました" });
+            } else {
+              w("tool.started", { tool_name: "inkvault", tool_call_id: "c1", preview: "task_get", args: { id: 1 } });
+              w("tool.completed", { tool_name: "inkvault", tool_call_id: "c1", preview: "task_get", args: { id: 1 } });
+              w("assistant.delta", { delta: "了解" });
+              w("assistant.delta", { delta: "です" });
+              w("assistant.completed", { content: "了解です" });
+              s.rows.push({ role: "user", content: input }, { role: "assistant", content: "", tool_calls: [{ id: "c1", function: { name: "inkvault", arguments: '{"id":1}' } }] }, { role: "tool", tool_call_id: "c1", content: "ok" }, { role: "assistant", content: "了解です" });
+              w("run.completed", { usage: { total_tokens: 10 } });
+            }
+            w("done", {});
+            active--;
+            try {
+              ctl.close();
+            } catch {
+              // すでに閉じている
+            }
+          },
+        });
+        return new Response(stream, { headers: { "Content-Type": "text/event-stream" } });
+      }
+      const r = path.match(/^\/v1\/runs\/([^/]+)\/(approval|stop)$/);
+      if (r && req.method === "POST") {
+        const b = (await req.json()) as { choice?: string; request_id?: string };
+        calls.push(`  body ${JSON.stringify(b)}`);
+        waiters.get(r[1])?.(r[2] === "stop" ? "stop" : b.choice ?? "");
+        return Response.json({ ok: true });
+      }
+      return new Response("not found", { status: 404 });
+    },
+  });
+});
+afterAll(() => mock.stop(true));
+// 前のテストの実行を残さない（動いているものを止めて、終わるまで待つ）
+afterEach(async () => {
+  for (const r of waiters.values()) r("stop");
+  waiters.clear();
+  const end = Date.now() + 2000;
+  while ((active > 0 || made.some((c) => [...(c as unknown as { convs: Map<string, { running: boolean }> }).convs.values()].some((v) => v.running))) && Date.now() < end) await Bun.sleep(10);
+});
+
+function setup(over: Partial<{ key: string; maxRunMs: number; maxRuns: number }> = {}) {
+  sessions.clear();
+  calls.length = 0;
+  const store = new Store(":memory:");
+  const tasks = new TaskStore(store.db, "TASK");
+  const t = tasks.create({ title: "見積を出す", body: "金額は税込で", due: "2026-12-30" }, "owner");
+  const chat = new TaskChat({ url: `http://127.0.0.1:${mock.port}`, key: over.key ?? KEY, defaultAgent: "mica", maxRunMs: over.maxRunMs ?? 5000, maxRuns: over.maxRuns ?? 4 });
+  made.push(chat);
+  const cfg = { ...base, devNoAuth: true, chatAgents: ["reki"] };
+  const app = createApp(cfg, new Hub(cfg, store, null), store, ".", { tasks, chat });
+  const post = (path: string, body: unknown) => app.request(`/api/task-chat/${t.id}/${path}`, { method: "POST", body: JSON.stringify(body), headers: { "Content-Type": "application/json" } });
+  return { app, chat, tasks, t, post };
+}
+const until = async (f: () => boolean, ms = 3000) => {
+  const end = Date.now() + ms;
+  while (!f() && Date.now() < end) await Bun.sleep(10);
+  expect(f()).toBe(true);
+};
+
+describe("タスクの会話（Hermes の API サーバーにつなぐ）", () => {
+  test("鍵が無ければ使えない（相手の一覧も空）", async () => {
+    const { app, post } = setup({ key: "" });
+    const j = (await (await app.request("/api/task-chat/agents")).json()) as { enabled: boolean; agents: unknown[] };
+    expect(j).toEqual({ enabled: false, agents: [] });
+    expect((await post("reki/send", { text: "hi" })).status).toBe(503);
+  });
+
+  test("相手の一覧は、名前なしで呼ぶ相手＋設定で足した相手", async () => {
+    const { app } = setup();
+    const j = (await (await app.request("/api/task-chat/agents")).json()) as { enabled: boolean; agents: { id: string }[] };
+    expect(j.enabled).toBe(true);
+    expect(j.agents.map((a) => a.id)).toEqual(["mica", "reki"]);
+  });
+
+  test("一覧に無い相手・存在しないタスクには送れない", async () => {
+    const { post, app } = setup();
+    expect((await post("stranger/send", { text: "hi" })).status).toBe(404);
+    expect((await app.request("/api/task-chat/9999/reki")).status).toBe(404);
+    expect((await post("reki/send", { text: "  " })).status).toBe(400);
+  });
+
+  test("送る → 会話を作る（題・本文を前提に）→ 返事が流れる → 履歴に道具の結果まで残る", async () => {
+    const { app, chat, t, post } = setup();
+    const got: { type: string; seq: number }[] = [];
+    chat.subscribe(t.id, "reki", 0, (e) => got.push(e));
+    expect((await post("reki/send", { text: "進めて" })).status).toBe(200);
+    await until(() => got.some((e) => e.type === "run.completed"));
+    expect(got.map((e) => e.type)).toEqual(["user.message", "tool.progress", "tool.started", "tool.completed", "assistant.delta", "assistant.delta", "assistant.completed", "run.completed"]);
+    const s = sessions.get(chatSessionId(t.id, "reki"))!;
+    expect(s.system).toContain("見積を出す");
+    expect(s.system).toContain("金額は税込で");
+    expect(calls.some((c) => c === `POST /p/reki/api/sessions/${chatSessionId(t.id, "reki")}/chat/stream`)).toBe(true);
+    const h = (await (await app.request(`/api/task-chat/${t.id}/reki`)).json()) as { items: ChatItem[]; running: boolean; after: number };
+    expect(h.running).toBe(false);
+    expect(h.items.map((i) => i.kind)).toEqual(["user", "tool", "assistant"]);
+    expect((h.items[1] as ChatTool).result).toBe("ok");
+    expect(h.after).toBe(got.at(-1)!.seq);
+    // 名前なしの相手は /p/ を付けない
+    await post("mica/send", { text: "やあ" });
+    await until(() => calls.some((c) => c.includes(`POST /api/sessions/${chatSessionId(t.id, "mica")}/chat/stream`)));
+  });
+
+  test("途中で受け直すと、続きから届く（番号）", async () => {
+    const { chat, t, post } = setup();
+    const a: number[] = [];
+    chat.subscribe(t.id, "reki", 0, (e) => a.push(e.seq));
+    await post("reki/send", { text: "進めて" });
+    await until(() => a.length >= 8);
+    const b: number[] = [];
+    chat.subscribe(t.id, "reki", a[3], (e) => b.push(e.seq));
+    expect(b).toEqual(a.slice(4));
+  });
+
+  test("返事の途中は、2つ目を送れない。履歴は実行前までで、中身は出来事から", async () => {
+    const { app, chat, t, post } = setup();
+    const got: { type: string; data: Record<string, unknown> }[] = [];
+    chat.subscribe(t.id, "reki", 0, (e) => got.push(e));
+    await post("reki/send", { text: "slow" });
+    await until(() => got.some((e) => e.type === "assistant.delta"));
+    expect((await post("reki/send", { text: "もう1つ" })).status).toBe(409);
+    const h = (await (await app.request(`/api/task-chat/${t.id}/reki`)).json()) as { items: ChatItem[]; running: boolean; after: number };
+    expect(h.running).toBe(true);
+    expect(h.items).toEqual([]);
+    expect(h.after).toBe(0);
+    expect((await post("reki/stop", {})).status).toBe(200);
+    await until(() => got.some((e) => e.type === "run.cancelled"));
+    await until(() => !chat["conv"](t.id, "reki").running);
+    expect(calls.some((c) => /POST \/p\/reki\/v1\/runs\/.+\/stop/.test(c))).toBe(true);
+    // 止めたあとは、また送れる
+    expect((await post("reki/send", { text: "進めて" })).status).toBe(200);
+  });
+
+  test("承認: 選べる答えだけ通り、Hermes に request_id つきで届く", async () => {
+    const { chat, t, post } = setup();
+    const got: { type: string; data: Record<string, unknown> }[] = [];
+    chat.subscribe(t.id, "reki", 0, (e) => got.push(e));
+    await post("reki/send", { text: "approve" });
+    await until(() => got.some((e) => e.type === "approval.request"));
+    expect((await post("reki/approval", { requestId: "q1", choice: "always" })).status).toBe(400);
+    expect((await post("reki/approval", { requestId: "nope", choice: "once" })).status).toBe(409);
+    expect((await post("reki/approval", { requestId: "q1", choice: "once" })).status).toBe(200);
+    await until(() => got.some((e) => e.type === "run.completed"));
+    expect(calls).toContain('  body {"choice":"once","request_id":"q1"}');
+    const items = got.reduce<ChatItem[]>((a, e) => applyChatEvent(a, e), []);
+    expect(items.find((i) => i.kind === "approval")).toMatchObject({ answered: "once" });
+    expect(items.at(-1)).toMatchObject({ kind: "assistant", text: "選択: once" });
+  });
+
+  test("Hermes のエラーは、止まらずに画面へ知らせて、また送れる", async () => {
+    const { chat, t, post } = setup();
+    const got: { type: string; data: Record<string, unknown> }[] = [];
+    chat.subscribe(t.id, "reki", 0, (e) => got.push(e));
+    await post("reki/send", { text: "boom" });
+    await until(() => got.some((e) => e.type === "error"));
+    await until(() => !chat["conv"](t.id, "reki").running);
+    expect(got.map((e) => e.type)).not.toContain("run.failed");
+    expect((await post("reki/send", { text: "進めて" })).status).toBe(200);
+  });
+
+  test("鍵が違えば 502 で、鍵の値は返さない", async () => {
+    const { post } = setup({ key: "wrong" });
+    const r = await post("reki/send", { text: "hi" });
+    expect(r.status).toBe(502);
+    const t = await r.text();
+    expect(t).toContain("INKVAULT_HERMES_KEY");
+    expect(t).not.toContain("wrong");
+  });
+
+  test("時間切れは run.failed で知らせて、場所を空ける", async () => {
+    const { chat, t, post } = setup({ maxRunMs: 150 });
+    const got: { type: string; data: Record<string, unknown> }[] = [];
+    chat.subscribe(t.id, "reki", 0, (e) => got.push(e));
+    await post("reki/send", { text: "slow" });
+    await until(() => got.some((e) => e.type === "run.failed"));
+    expect(String(got.find((e) => e.type === "run.failed")!.data.error)).toContain("時間切れ");
+    await until(() => !chat["conv"](t.id, "reki").running);
+  });
+
+  test("同時に動かせる数を超えると 429", async () => {
+    const { t, post, chat } = setup({ maxRuns: 1 });
+    const got: { type: string }[] = [];
+    chat.subscribe(t.id, "reki", 0, (e) => got.push(e));
+    await post("reki/send", { text: "slow" });
+    expect((await post("mica/send", { text: "hi" })).status).toBe(429);
+    await post("reki/stop", {});
+    await until(() => got.some((e) => e.type === "run.cancelled"));
+  });
+
+  test("画面への中継（SSE）は、番号つきで流れる", async () => {
+    const { app, chat, t, post } = setup();
+    await post("reki/send", { text: "進めて" });
+    await until(() => chat["conv"](t.id, "reki").running === false);
+    const res = await app.request(`/api/task-chat/${t.id}/reki/stream?after=0`);
+    expect(res.headers.get("content-type")).toContain("text/event-stream");
+    const reader = res.body!.getReader();
+    let text = "";
+    const end = Date.now() + 3000;
+    while (!text.includes("run.completed") && Date.now() < end) text += new TextDecoder().decode((await reader.read()).value);
+    await reader.cancel();
+    expect(text).toContain("id: 1\n");
+    expect(text).toContain("event: chat");
+    expect(text).toContain('"type":"user.message"');
+    // Last-Event-ID があれば、そこより後だけ
+    const res2 = await app.request(`/api/task-chat/${t.id}/reki/stream`, { headers: { "Last-Event-ID": "7" } });
+    const r2 = res2.body!.getReader();
+    let t2 = "";
+    const end2 = Date.now() + 3000;
+    while (!t2.includes("run.completed") && Date.now() < end2) t2 += new TextDecoder().decode((await r2.read()).value);
+    await r2.cancel();
+    expect(t2).not.toContain("id: 7\n");
+    expect(t2).toContain("id: 8\n");
+  });
+});
