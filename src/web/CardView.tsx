@@ -41,13 +41,13 @@ const DOT: Record<Card["kind"], string> = {
 };
 const MAX_DOTS = 14;
 
-/** 残りの Inbox（このカードを含む）。1枚＝1つの印で、色はカードの種類（ホームの輪と同じ）。今のカードは大きく */
+/** 残りの未読（このカードを含む）。1枚＝1つの印で、色はカードの種類（ホームの輪と同じ）。今のカードは大きく */
 function Remaining({ cards, current }: { cards: Card[]; current: string }) {
   const n = cards.length;
   const isCurrent = cards.some((c) => c.key === current);
   const shown = cards.slice(0, MAX_DOTS);
   return (
-    <div className="flex items-center gap-2.5 px-4 pt-3" role="status" aria-label={isCurrent ? `残り ${n} 枚（このカードを含む）` : `Inbox ${n} 枚`}>
+    <div className="flex items-center gap-2.5 px-4 pt-3" role="status" aria-label={isCurrent ? `残り ${n} 枚（このカードを含む）` : `未読 ${n} 枚`}>
       <div className="flex min-w-0 flex-1 items-center gap-1" aria-hidden="true">
         {shown.map((c) => (
           <span
@@ -58,7 +58,7 @@ function Remaining({ cards, current }: { cards: Card[]; current: string }) {
         ))}
         {n > MAX_DOTS && <span className="flex-none text-[11px] text-mute">+{n - MAX_DOTS}</span>}
       </div>
-      <span className="flex-none text-xs font-bold tabular-nums text-ink-2">{isCurrent ? (n === 1 ? "これで最後" : `残り ${n} 枚`) : n ? `Inbox ${n} 枚` : "Inbox なし"}</span>
+      <span className="flex-none text-xs font-bold tabular-nums text-ink-2">{isCurrent ? (n === 1 ? "これで最後" : `残り ${n} 枚`) : n ? `未読 ${n} 枚` : "未読なし"}</span>
     </div>
   );
 }
@@ -120,7 +120,7 @@ export function CardView({ snap, cardKey }: { snap: Snapshot | null; cardKey: st
   /** 押したら、もう判断済みだった */
   const [stale, setStale] = useState(false);
 
-  // 伏せているカードも開ける（並びは Inbox のあと）
+  // 伏せているカードも開ける（並びは 未読のあと）
   const cards = [...(snap?.cards ?? []), ...(snap?.snoozed ?? [])];
   const idx = cards.findIndex((c) => c.key === cardKey);
   const card = idx >= 0 ? cards[idx] : null;
@@ -160,14 +160,14 @@ export function CardView({ snap, cardKey }: { snap: Snapshot | null; cardKey: st
 
   /**
    * 判断したあとに開くカード: 今のカードの次（3枚目を判断したら、繰り上がった新しい3枚目＝前の4枚目）。
-   * 最後のカードなら1つ前、無ければホームへ。伏せたカードは Inbox のあとに並ぶ
+   * 最後のカードなら1つ前、無ければホームへ。伏せたカードは 未読のあとに並ぶ
    */
   const nextHref = (key = cardKey) => {
     const s = snapRef.current;
     const list = [...(s?.cards ?? []), ...(s?.snoozed ?? [])];
     const i = list.findIndex((c) => c.key === key);
     const after = i < 0 ? list : [...list.slice(i + 1), ...list.slice(0, i).reverse()];
-    // 伏せたカードには飛ばない（Inbox が残っていれば Inbox を先に）
+    // 伏せたカードには飛ばない（未読が残っていれば未読を先に）
     const live = new Set((s?.cards ?? []).map((c) => c.key));
     const pick = after.find((c) => live.has(c.key)) ?? null;
     return pick ? `#/card/${encodeURIComponent(pick.key)}` : "#/";

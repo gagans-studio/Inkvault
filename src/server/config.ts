@@ -1,7 +1,6 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { DEFAULT_TEAMS, type Team } from "../shared/types";
-import { parseStaleRule } from "../shared/stale";
 
 const env = (k: string, d = "") => process.env[k] ?? d;
 
@@ -40,8 +39,6 @@ export const config = {
   teams: [...DEFAULT_TEAMS] as Team[],
   /** タスクの番号の頭（TASK-123 の TASK） */
   taskRefPrefix: env("INKVAULT_TASK_PREFIX", "TASK"),
-  /** タスクの滞留とみなす日数（最後に動いてから）。例: doing=1,todo=14,inbox=7（書かない状態は既定、0 で見ない） */
-  staleRule: parseStaleRule(env("INKVAULT_STALE_DAYS")),
 };
 
 export type Config = typeof config;

@@ -10,7 +10,7 @@ import type { AppTask } from "../src/shared/types";
 
 const seed = () => {
   const s = new TaskStore(new Store(":memory:").db);
-  const mk = (title: string, o: { project?: string; tags?: string[]; due?: string; status?: "inbox" | "todo" | "doing" | "done" }, at: number) => s.create({ title, ...o }, "app", at);
+  const mk = (title: string, o: { project?: string; tags?: string[]; due?: string; status?: "todo" | "done" }, at: number) => s.create({ title, ...o }, "app", at);
   mk("a", { project: "仕事/A社", tags: ["旅", "宿"], due: "2026-12-30" }, 1000);
   mk("b", { project: "仕事/B社", tags: ["旅"] }, 2000);
   mk("c", { tags: ["宿/予約"], due: "2026-12-25" }, 3000);
@@ -19,7 +19,7 @@ const seed = () => {
   mk("done1", { project: "私用", tags: ["旅"], status: "done" }, 6000);
   return s;
 };
-const titles = (s: TaskStore, o: Record<string, unknown>) => s.view({ status: ["inbox", "todo", "doing"], ...o } as never).tasks.map((t) => t.title);
+const titles = (s: TaskStore, o: Record<string, unknown>) => s.view({ status: ["todo"], ...o } as never).tasks.map((t) => t.title);
 
 describe("タスクの絞り込み（プロジェクト・タグ）: メモと同じ基準", () => {
   test("タグは AND / OR、束の名前（宿）を選ぶと 宿/予約 も入る。終わったものは開いている一覧に出ない", () => {
@@ -71,12 +71,12 @@ describe("タスクの並び替え", () => {
 });
 
 const task = (id: number, o: Partial<AppTask>): AppTask =>
-  ({ id, ref: null, parentId: null, tags: [], title: `t${id}`, body: "", kind: "todo", status: "todo", doneReason: null, source: "app", sourceKey: null, url: null, agent: null, propose: [], project: null, due: null, createdBy: "app", kanbanId: null, eventAt: null, decidedAt: null, inboxAt: 0, createdAt: id, updatedAt: id, ...o }) as AppTask;
+  ({ id, ref: null, parentId: null, tags: [], title: `t${id}`, body: "", kind: "todo", status: "todo", doneReason: null, source: "app", sourceKey: null, url: null, agent: null, propose: [], project: null, due: null, createdBy: "app", kanbanId: null, eventAt: null, decidedAt: null, arrivedAt: 0, createdAt: id, updatedAt: id, ...o }) as AppTask;
 
 describe("端末の写し（オフライン）の一覧も、サーバーと同じ結果になる", () => {
   test("プロジェクト・タグ・AND/OR・並び替えが一致する", async () => {
     const s = seed();
-    const all = s.view({ status: ["inbox", "todo", "doing"] }).tasks.map((t) => task(t.id, t));
+    const all = s.view({ status: ["todo"] }).tasks.map((t) => task(t.id, t));
     const db: TaskDb = { allTasks: async () => all, getTask: async () => undefined, putTask: async () => {}, deleteTask: async () => {}, allPending: async () => [], putPending: async () => {}, deletePending: async () => {} };
     const sync = new TaskSync(db, {} as TaskApi, () => 1);
     const cases = [
@@ -91,8 +91,8 @@ describe("端末の写し（オフライン）の一覧も、サーバーと同�
       { sort: "updated" as const },
     ];
     for (const o of cases) {
-      const server = s.view({ status: ["inbox", "todo", "doing"], ...o } as never).tasks.map((t) => t.id);
-      const local = (await sync.list({ status: ["inbox", "todo", "doing"], ...o })).tasks.map((t) => t.id);
+      const server = s.view({ status: ["todo"], ...o } as never).tasks.map((t) => t.id);
+      const local = (await sync.list({ status: ["todo"], ...o })).tasks.map((t) => t.id);
       expect(local).toEqual(server);
     }
     expect((await sync.list({})).tags?.map((t) => t.name)).toEqual(["旅", "宿", "宿/予約", "食"]);

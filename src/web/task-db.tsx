@@ -132,6 +132,13 @@ export async function fetchTask(rawId: number): Promise<TaskDetailData> {
   if (id < 0) return localDetail(id);
   try {
     const d = await call<TaskDetailData>(`/api/apptasks/${id}`);
+    // 開いたら既読にする（一覧の未読の印は、既読になったあとに取り直して消す）
+    if (d.task.unread) {
+      d.task = { ...d.task, unread: false };
+      void call(`/api/apptasks/${id}/read`, { method: "POST" })
+        .then(() => dispatchEvent(new Event("inkvault-task-read")))
+        .catch(() => {});
+    }
     if (!(await taskSync.adopt(d.task))) {
       const mine = await taskSync.get(id);
       if (mine) return { ...d, task: mine };

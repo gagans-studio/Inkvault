@@ -12,22 +12,22 @@ const fresh = () => new TaskStore(new Store(":memory:").db);
 const mail = (over: Record<string, unknown> = {}) => ({ source: "mail", key: "thread-1", title: "田中商事 請求書", body: "返信の要否", kind: "reply", ...over });
 
 describe("タスクの登録（同じ元は1件）", () => {
-  test("初回は Inbox、同じ元は1件のまま、中身が変われば更新", () => {
+  test("初回は 未読、同じ元は1件のまま、中身が変われば更新", () => {
     const s = fresh();
     const a = s.upsert(mail(), "hermes/default", 1000);
-    expect(a).toMatchObject({ action: "created", task: { status: "inbox", kind: "reply", sourceKey: "thread-1", createdBy: "hermes/default" } });
+    expect(a).toMatchObject({ action: "created", task: { status: "todo", unread: true, kind: "reply", sourceKey: "thread-1", createdBy: "hermes/default" } });
     expect(s.upsert(mail(), "hermes/default", 2000).action).toBe("unchanged");
-    expect(s.upsert(mail({ body: "期限が明日" }), "hermes/default", 3000)).toMatchObject({ action: "updated", task: { body: "期限が明日", status: "inbox" } });
+    expect(s.upsert(mail({ body: "期限が明日" }), "hermes/default", 3000)).toMatchObject({ action: "updated", task: { body: "期限が明日", status: "todo", unread: true } });
     expect(s.list().length).toBe(1);
   });
 
-  test("完了（不要）は、同じ元に新しい動きが無ければ起こさない。新しい動きがあれば Inbox に戻す（2026-10-29 から）", () => {
+  test("完了（不要）は、同じ元に新しい動きが無ければ起こさない。新しい動きがあれば 未読 に戻す（2026-10-29 から）", () => {
     const s = fresh();
     const { task } = s.upsert(mail(), "hermes/default", 1000);
     s.decide(task.id, "done", "", "app", 2000, "", "unneeded");
     expect(s.upsert(mail(), "hermes/default", 3000)).toMatchObject({ action: "ignored", task: { status: "done", doneReason: "unneeded" } });
-    expect(s.inbox()).toEqual([]);
-    expect(s.upsert(mail({ eventAt: 5000 }), "hermes/default", 6000)).toMatchObject({ action: "reopened", task: { status: "inbox" } });
+    expect(s.unread()).toEqual([]);
+    expect(s.upsert(mail({ eventAt: 5000 }), "hermes/default", 6000)).toMatchObject({ action: "reopened", task: { status: "todo", unread: true } });
   });
 
   test("ops はキーが回ごとに揺れても同じ件にまとめる（本番で不要にしたものが再浮上していた）", () => {
@@ -40,7 +40,7 @@ describe("タスクの登録（同じ元は1件）", () => {
     // 次の回: 言い方が変わっただけ・新しい動きなし → 出さない
     for (const k of ["domain:example-voters.com:icann-verify", "domain:example-voters.com", "supabase:oauth-approval", "aws:bedrock-subscription"])
       expect(s.upsert(ops(k, { title: "言い方違い" }), "hermes/default", 3000)).toMatchObject({ action: "ignored" });
-    expect(s.inbox()).toEqual([]);
+    expect(s.unread()).toEqual([]);
     // 新しい動きがあれば戻る
     expect(s.upsert(ops("domain:example-voters.com", { eventAt: 4000 }), "hermes/default", 4000)).toMatchObject({ action: "reopened", task: { id: a.id } });
     // 別の件はまとめない
@@ -102,15 +102,15 @@ describe("タスクの登録（同じ元は1件）", () => {
     expect(s.update(t.id, { title: "y" }, "app", 5000).doneReason).toBe("unneeded");
     expect(s.update(t.id, { status: "todo" }, "app", 6000)).toMatchObject({ status: "todo", doneReason: null });
     s.decide(t.id, "done", "", "app", 7000, "", "unneeded");
-    s.decide(t.id, "inbox", "", "app", 8000);
+    s.decide(t.id, "todo", "", "app", 8000);
     expect(s.get(t.id)?.doneReason).toBeNull();
   });
 
-  test("不要で閉じた件も、同じキーに新しい動きがあれば理由を消して Inbox に戻る", () => {
+  test("不要で閉じた件も、同じキーに新しい動きがあれば理由を消して 未読 に戻る", () => {
     const s = fresh();
     const t = s.upsert(mail({ eventAt: 900 }), "hermes/default", 1000).task;
     s.decide(t.id, "done", "", "app", 2000, "", "unneeded");
-    expect(s.upsert(mail({ eventAt: 3000 }), "hermes/default", 3000)).toMatchObject({ action: "reopened", task: { status: "inbox", doneReason: null } });
+    expect(s.upsert(mail({ eventAt: 3000 }), "hermes/default", 3000)).toMatchObject({ action: "reopened", task: { status: "todo", unread: true, doneReason: null } });
   });
 
   test("Done の一覧は既定で承認の記録を外す。未完了の承認依頼は残り、件数も合う", () => {
@@ -119,12 +119,12 @@ describe("タスクの登録（同じ元は1件）", () => {
     s.upsert({ source: "mail", key: "m", title: "メール" }, "hermes/default", 1000);
     const done = s.upsert({ source: "mail", key: "n", title: "済みメール" }, "hermes/default", 1000).task;
     s.decide(done.id, "done", "", "app", 2000);
-    const mk = (key: string, status: string) => store.db.query("INSERT INTO tasks (title, body, kind, status, source, source_key, created_by, inbox_at, created_at, updated_at) VALUES (?, '', 'confirm', ?, 'perm', ?, 'dev', 1, 1, 1)").run(key, status, key);
+    const mk = (key: string, status: string) => store.db.query("INSERT INTO tasks (title, body, kind, status, source, source_key, created_by, arrived_at, created_at, updated_at) VALUES (?, '', 'confirm', ?, 'perm', ?, 'dev', 1, 1, 1)").run(key, status, key);
     mk("p1", "done");
-    mk("p2", "inbox");
+    mk("p2", "todo");
     const hidden = s.view({ status: ["done"], hideDoneApprovals: true });
     expect(hidden.tasks.map((t) => t.title)).toEqual(["済みメール"]);
-    expect(hidden.counts).toMatchObject({ inbox: 2, done: 1 });
+    expect(hidden.counts).toMatchObject({ todo: 2, done: 1 });
     expect(s.view({ status: ["done"] }).tasks.length).toBe(2);
   });
 
@@ -134,26 +134,26 @@ describe("タスクの登録（同じ元は1件）", () => {
     s.decide(t.id, "done", "", "app", 2000, "不要", "unneeded");
     expect(s.upsert({ source: "mail", key: "1924", title: "acme: LIFF SDK を v2.31.1 以降へ更新（11/24 に旧版の利用制限）", eventAt: 3000 }, "hermes/default", 3000)).toMatchObject({ action: "ignored", task: { id: t.id, status: "done" } });
     expect(s.upsert({ source: "ops", key: "line:liff-sdk", title: "LINE：LIFF SDK を v2.31.1 以降へ更新", eventAt: 4000 }, "hermes/default", 4000).action).toBe("ignored");
-    expect(s.inbox()).toEqual([]);
+    expect(s.unread()).toEqual([]);
     // 「確認した」などで済みにしたものは、新しい動きがあれば戻る
     const u = s.upsert({ source: "beeper", key: "79:1", title: "田中さん ログイン通知の確認・YouTube公開URLの反映報告", eventAt: 900 }, "hermes/default", 1000).task;
     s.decide(u.id, "done", "", "app", 2000, "確認した");
     expect(s.upsert({ source: "beeper", key: "79:2", title: "田中さん：YouTube外部公開URLの反映報告（①②の回答）", eventAt: 3000 }, "hermes/default", 3000)).toMatchObject({ action: "reopened", task: { id: u.id } });
   });
 
-  test("済みは、判断より後に元の動きがあったときだけ Inbox に戻す", () => {
+  test("済みは、判断より後に元の動きがあったときだけ 未読 に戻す", () => {
     const s = fresh();
     const { task } = s.upsert(mail({ eventAt: 500 }), "hermes/default", 1000);
     s.decide(task.id, "done", "確認", "app", 2000);
     expect(s.upsert(mail({ eventAt: 1500 }), "hermes/default", 3000).action).toBe("ignored"); // 判断より前の動き
     expect(s.upsert(mail(), "hermes/default", 3000).action).toBe("ignored"); // 動きの時刻なし
     const r = s.upsert(mail({ eventAt: 2500, body: "先方から返信が来た" }), "hermes/default", 4000);
-    expect(r).toMatchObject({ action: "reopened", task: { status: "inbox", body: "先方から返信が来た" } });
-    expect(r.task.inboxAt).toBeGreaterThan(2000);
+    expect(r).toMatchObject({ action: "reopened", task: { status: "todo", unread: true, body: "先方から返信が来た" } });
+    expect(r.task.arrivedAt).toBeGreaterThan(2000);
     expect(s.events(task.id).map((e) => e.kind)).toEqual(["reopen", "decide", "create"]);
   });
 
-  test("完了は、新しい動き（返事が来た）で Inbox に戻る。自分でやる（todo）は戻さない", () => {
+  test("完了は、新しい動き（返事が来た）で 未読 に戻る。自分でやる（todo）は戻さない", () => {
     const s = fresh();
     const a = s.upsert(mail(), "x", 1000).task;
     s.decide(a.id, "done", "", "app", 2000);
@@ -182,7 +182,7 @@ describe("タスクからカード", () => {
     return { hub, tasks };
   }
 
-  test("Inbox のタスクがカードになり、「不要」（完了・不要）で消えて、同じ元は新しい動きがあったときだけ戻る", () => {
+  test("未読 のタスクがカードになり、「不要」（完了・不要）で消えて、同じ元は新しい動きがあったときだけ戻る", () => {
     const { hub, tasks } = setup();
     tasks.upsert(mail({ agent: "acct" }), "hermes/default");
     const card = hub.cards().find((c) => c.key.startsWith("apptask:"))!;
@@ -232,17 +232,17 @@ describe("タスクからカード", () => {
     const card = hub.cards().find((c) => c.key === `apptask:${task.id}`)!;
     expect(card.options.map((o) => o.id)).toEqual(["later", "ok", "dismiss"]);
     expect(() => hub.act(card.key, "handle", "来週で", "app")).toThrow("選択肢");
-    expect(tasks.get(task.id)!.status).toBe("inbox");
+    expect(tasks.get(task.id)!.unread).toBe(true);
   });
 
-  test("「完了」は done に、「あとで」は伏せるだけ（タスクは Inbox のまま）", () => {
+  test("「完了」は done に、「あとで」は伏せるだけ（タスクは 未読 のまま）", () => {
     const { hub, tasks } = setup();
     const a = tasks.upsert(mail({ key: "a" }), "x").task;
     const b = tasks.upsert(mail({ key: "b", title: "山田工業 見積" }), "x").task;
     hub.act(`apptask:${a.id}`, "ok", "", "app");
     hub.act(`apptask:${b.id}`, "later", "週明けに", "app");
     expect(tasks.get(a.id)!.status).toBe("done");
-    expect(tasks.get(b.id)!.status).toBe("inbox");
+    expect(tasks.get(b.id)!.unread).toBe(true);
     expect(hub.cards("only").some((c) => c.key === `apptask:${b.id}`)).toBe(true);
     expect(tasks.events(b.id)[0]).toMatchObject({ kind: "comment", text: "週明けに" });
   });
@@ -256,9 +256,9 @@ describe("タスクの画面（段階2）", () => {
     const u = s.update(t.id, { body: "先方は木曜まで", due: null, baseUpdatedAt: t.updatedAt }, "app", 2000);
     expect(u).toMatchObject({ body: "先方は木曜まで", due: null });
     expect(() => s.update(t.id, { title: "x", baseUpdatedAt: t.updatedAt }, "app", 3000)).toThrow(/ほかで書き換え/);
-    expect(s.update(t.id, { status: "doing" }, "app", 4000)).toMatchObject({ status: "doing", decidedAt: 4000 });
+    expect(s.update(t.id, { status: "done" }, "app", 4000)).toMatchObject({ status: "done", decidedAt: 4000 });
     expect(s.events(t.id).map((e) => [e.kind, e.text])).toEqual([
-      ["decide", "AI-Driven"],
+      ["decide", "Done"],
       ["update", "本文・期日 → なし"],
       ["create", "画面で追加"],
     ]);
@@ -274,11 +274,11 @@ describe("タスクの画面（段階2）", () => {
     s.upsert(mail(), "hermes/default");
     const v = s.view({});
     expect(v.tasks.map((t) => t.title)).toEqual(["a", "b", "田中商事 請求書", "c"]); // 期日の無いものは新しい順
-    expect(v.counts).toMatchObject({ inbox: 1, todo: 3, done: 0 });
+    expect(v.counts).toMatchObject({ todo: 4, done: 0 });
     expect(v.projects).toEqual([{ name: "P", count: 1 }]);
     expect(s.view({ project: "P" }).tasks.map((t) => t.title)).toEqual(["b"]);
     expect(s.view({ project: "" }).tasks.length).toBe(3);
-    expect(s.view({ status: ["inbox"] }).tasks.map((t) => t.source)).toEqual(["mail"]);
+    expect(s.unread().map((t) => t.source)).toEqual(["mail"]);
   });
 
   test("アプリ全体の検索に載り、不要にすると外れる", () => {
@@ -326,7 +326,109 @@ describe("状態は4つ（2026-10-29）", () => {
     const b = new TaskStore(db);
     expect(b.get(t.id)?.status).toBe("done");
     expect(b.events(t.id)[0].text).toBe("返事待ちから完了へ（状態を4つにしたため）");
-    // 新しい動きがあれば、これまでの返事待ちと同じく Inbox に戻る
+    // 新しい動きがあれば、これまでの返事待ちと同じく 未読 に戻る
     expect(b.upsert({ source: "mail", key: "w1", title: "返事待ちだったもの", eventAt: Date.now() + 1000 }, "x").action).toBe("reopened");
+  });
+});
+
+describe("Inbox をやめて未読にした（2026-12-26）", () => {
+  const DAY = 86_400_000;
+
+  test("起動のとき、Inbox・AI-Driven のものは Todo にして既読にする。期日なしには見直しの日が付く。列名も直る", () => {
+    const { Database } = require("bun:sqlite") as typeof import("bun:sqlite");
+    const db = new Database(":memory:");
+    const a = new TaskStore(db);
+    const x = a.upsert(mail({ key: "k1" }), "x", 1000).task;
+    const y = a.create({ title: "任せ中だったもの", due: "2026-12-30" }, "app", 1000);
+    const z = a.create({ title: "期日なし" }, "app", 1000);
+    db.exec("ALTER TABLE tasks RENAME COLUMN arrived_at TO inbox_at");
+    db.exec("ALTER TABLE tasks DROP COLUMN unread");
+    db.exec("ALTER TABLE tasks DROP COLUMN review_at");
+    db.exec("ALTER TABLE tasks DROP COLUMN slept");
+    db.query("UPDATE tasks SET status = 'inbox' WHERE id = ?").run(x.id);
+    db.query("UPDATE tasks SET status = 'doing' WHERE id = ?").run(y.id);
+    const b = new TaskStore(db);
+    expect(b.get(x.id)).toMatchObject({ status: "todo", unread: false });
+    expect(b.get(y.id)).toMatchObject({ status: "todo", unread: false, reviewAt: null });
+    expect(b.get(z.id)!.reviewAt).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(b.unread()).toEqual([]);
+    expect(b.get(x.id)!.arrivedAt).toBe(x.arrivedAt);
+  });
+
+  test("見回りが入れたものは未読の Todo。開く（markRead）と既読。画面で足したものは最初から既読", () => {
+    const s = fresh();
+    const t = s.upsert(mail(), "hermes/default", 1000).task;
+    expect(t).toMatchObject({ status: "todo", unread: true });
+    expect(s.create({ title: "自分で足した" }, "app", 1000)).toMatchObject({ unread: false });
+    expect(s.unread().map((x) => x.id)).toEqual([t.id]);
+    const r = s.markRead(t.id);
+    expect(r.unread).toBe(false);
+    expect(r.updatedAt).toBe(t.updatedAt); // 開いただけでは更新時刻を動かさない
+    expect(s.unread()).toEqual([]);
+  });
+
+  test("状態を付けて入れた計画の段・子（todo / 古い doing）は既読の Todo", () => {
+    const s = fresh();
+    expect(s.upsert(mail({ key: "a", status: "todo" }), "x", 1000).task).toMatchObject({ status: "todo", unread: false });
+    expect(s.upsert(mail({ key: "b", status: "doing" }), "x", 1000).task).toMatchObject({ status: "todo", unread: false });
+  });
+
+  test("古い状態名（inbox・doing）は Todo として受ける。エージェントが inbox に戻そうとしても Todo のまま", () => {
+    const s = fresh();
+    const t = s.create({ title: "x" }, "app", 1000);
+    expect(s.setStatusBy(t.id, "doing", "", "reki", 2000).status).toBe("todo");
+    expect(s.setStatusBy(t.id, "done", "", "reki", 3000).status).toBe("done");
+    expect(s.setStatusBy(t.id, "inbox", "", "reki", 4000).status).toBe("todo");
+    expect(() => s.setStatusBy(t.id, "waiting", "", "reki", 5000)).toThrow(/todo・done/);
+  });
+
+  test("期日なしは7日後に見直し。期日をつけると見直しは無い。外すと数え直し", () => {
+    const s = fresh();
+    const now = Date.parse("2026-12-26T03:00:00Z");
+    const t = s.create({ title: "構想" }, "app", now);
+    expect(t.reviewAt).toBe("2027-01-02");
+    const d = s.update(t.id, { due: "2027-02-01" }, "app", now + 1000);
+    expect(d).toMatchObject({ reviewAt: null, slept: false });
+    const e = s.update(t.id, { due: null }, "app", now + 10 * DAY);
+    expect(e.reviewAt).toBe("2027-01-12");
+    expect(s.create({ title: "期日あり", due: "2027-03-01" }, "app", now).reviewAt).toBeNull();
+  });
+
+  test("寝かせる（sleepUntil）と、その日まで見直しを先送りする。起こす（null）と今日から数え直す。期日があれば寝かせない", () => {
+    const s = fresh();
+    const now = Date.parse("2026-12-26T03:00:00Z");
+    const t = s.create({ title: "構想" }, "app", now);
+    const z = s.update(t.id, { sleepUntil: "2027-03-01" }, "app", now + 1000);
+    expect(z).toMatchObject({ reviewAt: "2027-03-01", slept: true });
+    expect(s.events(t.id)[0].text).toContain("寝かせた");
+    const w = s.update(t.id, { sleepUntil: null }, "app", now + 2 * DAY);
+    expect(w).toMatchObject({ reviewAt: "2027-01-04", slept: false });
+    expect(() => s.update(t.id, { sleepUntil: "来週" }, "app", now + 3 * DAY)).toThrow(/YYYY-MM-DD/);
+    expect(s.update(t.id, { sleepUntil: "2027-03-01", due: "2027-01-10" }, "app", now + 3 * DAY)).toMatchObject({ reviewAt: null, slept: false });
+  });
+
+  test("開いて既読にするだけの変更でも保存され、未読が消える。完了にしても既読になる", () => {
+    const s = fresh();
+    const t = s.upsert(mail(), "hermes/default", 1000).task;
+    expect(s.update(t.id, { status: "done" }, "app", 2000)).toMatchObject({ status: "done", unread: false, reviewAt: null });
+  });
+
+  test("完了のあと新しい動きが来て戻ったものは、未読の Todo で、見直しは数え直し", () => {
+    const s = fresh();
+    const t = s.upsert(mail({ eventAt: 1000 }), "hermes/default", 1000).task;
+    s.markRead(t.id);
+    s.decide(t.id, "done", "", "app", 2000);
+    const r = s.upsert(mail({ eventAt: 5000 }), "hermes/default", 6000);
+    expect(r).toMatchObject({ action: "reopened", task: { status: "todo", unread: true, reviewAt: "1970-01-08" } });
+  });
+
+  test("今日 Done にしたものだけ取れる（doneFrom）", () => {
+    const s = fresh();
+    const a = s.create({ title: "昨日" }, "app", 1000);
+    const b = s.create({ title: "今日" }, "app", 1000);
+    s.update(a.id, { status: "done" }, "app", 2000);
+    s.update(b.id, { status: "done" }, "app", 9000);
+    expect(s.view({ status: ["done"], doneFrom: 5000 }).tasks.map((t) => t.title)).toEqual(["今日"]);
+    expect(s.view({ status: ["done"] }).tasks.length).toBe(2);
   });
 });

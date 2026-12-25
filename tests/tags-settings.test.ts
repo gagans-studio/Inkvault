@@ -31,8 +31,8 @@ describe("タスクのタグ", () => {
   test("古いデータベース（タグ・親・番号の列が無い）でも起動できる", () => {
     const db = new Database(":memory:");
     db.exec(`CREATE TABLE memo_projects (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE, created_at INTEGER NOT NULL);
-      CREATE TABLE tasks (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, body TEXT NOT NULL, kind TEXT NOT NULL, status TEXT NOT NULL, source TEXT NOT NULL, source_key TEXT, url TEXT, agent TEXT, propose TEXT NOT NULL DEFAULT '[]', project_id INTEGER, due TEXT, created_by TEXT NOT NULL, kanban_id TEXT, event_at INTEGER, decided_at INTEGER, inbox_at INTEGER NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
-      INSERT INTO tasks (title, body, kind, status, source, created_by, inbox_at, created_at, updated_at) VALUES ('古い', '', 'todo', 'todo', 'app', 'app', 1, 1, 1);`);
+      CREATE TABLE tasks (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, body TEXT NOT NULL, kind TEXT NOT NULL, status TEXT NOT NULL, source TEXT NOT NULL, source_key TEXT, url TEXT, agent TEXT, propose TEXT NOT NULL DEFAULT '[]', project_id INTEGER, due TEXT, created_by TEXT NOT NULL, kanban_id TEXT, event_at INTEGER, decided_at INTEGER, arrived_at INTEGER NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+      INSERT INTO tasks (title, body, kind, status, source, created_by, arrived_at, created_at, updated_at) VALUES ('古い', '', 'todo', 'todo', 'app', 'app', 1, 1, 1);`);
     const t = new TaskStore(db);
     expect(t.list({ status: ["todo"] })[0]).toMatchObject({ title: "古い", tags: [], parentId: null, ref: null });
   });

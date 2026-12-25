@@ -1,7 +1,7 @@
 // タスクの行（一覧・ツリーで共通）
 import { ing, Dots } from "./dots";
 import { useEffect, useState } from "react";
-import type { AppTask, AppTaskLinks, AppTaskStatus, Snapshot } from "../shared/types";
+import type { AppTask, AppTaskStatus, Snapshot } from "../shared/types";
 import { FolderIcon, json } from "./memo-light";
 import { fetchTask } from "./task-db";
 import { openTaskMenu } from "./taskmenu";
@@ -9,23 +9,24 @@ import { CopyRef, useLongPress } from "./touch";
 import { Avatar, profileOf } from "./ui";
 import { Author } from "./author";
 import { localDay, tzOffsetMs } from "../shared/time";
-import { staleDays, type StaleRule, type StaleStatus } from "../shared/stale";
 
-/** 状態は4つ（Inbox・Todo・AI-Driven・Done）。前の3つをまとめて Undone。不要は Done の理由なので、札では小さく添える */
-export const STATUS_LABEL: Record<AppTaskStatus, string> = { inbox: "Inbox", todo: "Todo", doing: "AI-Driven", done: "Done" };
+/** 状態は2つ（Todo・Done）。未読は状態ではなく印。不要は Done の理由なので、札では小さく添える */
+export const STATUS_LABEL: Record<AppTaskStatus, string> = { todo: "Todo", done: "Done" };
 
-export const UNDONE_LABEL = "Undone";
-
-export const OPEN: AppTaskStatus[] = ["inbox", "todo", "doing"];
+export const OPEN: AppTaskStatus[] = ["todo"];
 
 export const SOURCE_LABEL: Record<string, string> = { mail: "メール", beeper: "Beeper", ops: "ops", app: "", digest: "まとめ", kanban: "カンバン", perm: "承認", note: "メモ", github: "GitHub" };
 
 export const STATUS_DOT: Record<AppTaskStatus, string> = {
-  inbox: "var(--color-ring-orange)",
   todo: "var(--color-ink)",
-  doing: "var(--color-ring-lime)",
   done: "var(--color-dot-done)",
 };
+
+/** 見直しが要る: 期日が無い Todo で、見直しの日が来た（寝かせていても、その日が来たら出る） */
+export const needsReview = (t: Pick<AppTask, "status" | "due" | "reviewAt">, now = Date.now()) => t.status === "todo" && !t.due && !!t.reviewAt && t.reviewAt <= today(now);
+
+/** 寝かせ中（見直しの日まで）。期日なしの列に薄く出す */
+export const isSleeping = (t: Pick<AppTask, "status" | "due" | "slept" | "reviewAt">, now = Date.now()) => t.status === "todo" && !t.due && t.slept && !!t.reviewAt && t.reviewAt > today(now);
 
 /** 不要で閉じたものは色を落とす */
 export const taskDot = (t: Pick<AppTask, "status" | "doneReason">) => (t.doneReason === "unneeded" ? "var(--color-line-2)" : STATUS_DOT[t.status]);
@@ -63,7 +64,7 @@ export function dueLabel(due: string | null, now = Date.now()): { text: string; 
 
 export const DUE_CLS = { late: "text-red-ink font-semibold", today: "text-orange-ink font-semibold", soon: "text-ink-2", later: "text-mute" } as const;
 
-/** 状態の丸。押すと完了（完了なら「やる」に戻す）。開いているサブタスクがあれば、その数を中に出す */
+/** 状態の丸（大きい）。押すだけで完了（完了なら「やる」に戻す）。開いているサブタスクがあれば、その数を中に出す。周りも押せる */
 export function CheckDot({ t, onToggle }: { t: AppTask; onToggle: () => void }) {
   const done = t.status === "done";
   const n = done ? 0 : (t.openChildren ?? 0);
@@ -75,7 +76,7 @@ export function CheckDot({ t, onToggle }: { t: AppTask; onToggle: () => void }) 
         onToggle();
       }}
       aria-label={done ? `「${t.title}」をやるに戻す` : `「${t.title}」を完了にする${n ? `（サブタスク ${n} 件）` : ""}`}
-      className={`flex size-5 flex-none items-center justify-center rounded-full border-[1.5px] font-bold tabular-nums leading-none ${n > 9 ? "text-[8.5px]" : "text-[10px]"}`}
+      className={`-m-2 box-content flex size-7 flex-none items-center justify-center rounded-full border-2 bg-clip-content p-2 font-bold tabular-nums leading-none ${n > 9 ? "text-[10px]" : "text-[12px]"}`}
       style={{ borderColor: taskDot(t), background: done ? taskDot(t) : "transparent", color: done ? "var(--color-paper)" : "var(--color-ink-2)" }}
     >
       {done ? "✓" : n ? (n > 99 ? "99" : n) : ""}
@@ -83,30 +84,31 @@ export function CheckDot({ t, onToggle }: { t: AppTask; onToggle: () => void }) 
   );
 }
 
-/** 一覧の1行。長押し（PC は右クリック）でメニュー（開く・完了・期日・不要・削除）。staleRule を渡すと、滞留しているものに「n日 動きなし」を添える */
-export function TaskRow({ t, selected, href, onToggle, snap, expand, onChanged, staleRule }: { t: AppTask; selected: boolean; href: string; onToggle: () => void; snap: Snapshot | null; expand?: { open: boolean; onToggle: () => void }; onChanged?: () => void; staleRule?: StaleRule }) {
+/** 一覧の1行。左の大きな丸を押すだけで完了。長押し（PC は右クリック）でメニュー（開く・完了・期日・不要・削除） */
+export function TaskRow({ t, selected, href, onToggle, snap, expand, onChanged }: { t: AppTask; selected: boolean; href: string; onToggle: () => void; snap: Snapshot | null; expand?: { open: boolean; onToggle: () => void }; onChanged?: () => void }) {
   const press = useLongPress(() => openTaskMenu(t, onChanged));
   const d = dueLabel(t.due);
-  const idle = staleRule ? staleDays(t, staleRule) : null;
   const src = t.source === "imported" ? "" : (SOURCE_LABEL[t.source] ?? t.source);
-  const agent = t.status === "doing" && t.agent && snap ? profileOf(snap.agents, t.agent) : null;
+  const agent = t.status === "todo" && t.agent && snap ? profileOf(snap.agents, t.agent) : null;
   return (
-    <a href={href} {...press} aria-current={selected ? "page" : undefined} className={`mx-2 flex min-w-0 select-none items-start gap-2.5 rounded-lg px-2.5 py-2 text-ink no-underline [-webkit-touch-callout:none] ${selected ? "bg-chip" : "hover:bg-chip/60"}`}>
+    <a href={href} {...press} aria-current={selected ? "page" : undefined} className={`mx-2 flex min-w-0 select-none items-start gap-3 rounded-lg py-2.5 pl-4 pr-2.5 text-ink no-underline [-webkit-touch-callout:none] ${selected ? "bg-chip" : "hover:bg-chip/60"} ${isSleeping(t) ? "opacity-55" : ""}`}>
       <span className="pt-0.5"><CheckDot t={t} onToggle={onToggle} /></span>
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className={`text-[13.5px] leading-snug ${t.status === "done" ? "text-mute line-through" : "font-medium"}`}>{t.title}</span>
+        <span className={`flex items-baseline gap-1.5 text-[14px] leading-snug ${t.status === "done" ? "text-mute line-through" : t.unread ? "font-bold" : "font-medium"}`}>
+          {t.unread && <span className="size-2 flex-none translate-y-[-1px] self-center rounded-full bg-orange" role="img" aria-label="未読" />}
+          {t.title}
+        </span>
         <span className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-mute">
           <Author a={t.createdBy} size={16} />
           {t.ref && <CopyRef text={t.ref} className="font-mono text-[10.5px]" />}
-          {t.status === "inbox" && <span className="font-semibold text-orange-ink">Inbox</span>}
           {t.doneReason === "unneeded" && <span>不要</span>}
           {d && <span className={DUE_CLS[d.tone]}>{d.text}</span>}
-          {idle !== null && <span className="font-semibold text-orange-ink" title={`${STATUS_LABEL[t.status]} のまま ${idle} 日（しきい値 ${staleRule?.[t.status as StaleStatus]} 日）`}>{idle}日 動きなし</span>}
+          {isSleeping(t) && <span>寝かせ中 {Number(t.reviewAt!.slice(5, 7))}/{Number(t.reviewAt!.slice(8, 10))} まで</span>}
           {t.project && <span className="flex items-center gap-1"><FolderIcon size={11} />{t.project}</span>}
           {t.tags?.map((g) => <span key={g} className="text-blue">#{g}</span>)}
           {src && <span className="rounded bg-chip px-1.5 text-[10.5px]">{src}</span>}
           {agent && (
-            <span className="flex items-center gap-1"><Avatar p={agent} size={14} />{agent.name}・AI-Driven</span>
+            <span className="flex items-center gap-1"><Avatar p={agent} size={14} />{agent.name}</span>
           )}
         </span>
       </span>
@@ -135,7 +137,7 @@ export function topLevel(ts: AppTask[], all: AppTask[] = ts): AppTask[] {
 }
 
 /** 一覧の1件。サブタスクがあれば普段は畳んでおき、開いたときに取りに行く（孫も同じように開ける） */
-export function TaskNode({ t, snap, onToggle, onChanged, href = (x) => `#/todo/${x.id}`, selectedId = null, hideProject = false, staleRule }: { t: AppTask; snap: Snapshot | null; onToggle: (t: AppTask) => Promise<unknown> | void; onChanged?: () => void; href?: (t: AppTask) => string; selectedId?: number | null; hideProject?: boolean; staleRule?: StaleRule }) {
+export function TaskNode({ t, snap, onToggle, onChanged, href = (x) => `#/todo/${x.id}`, selectedId = null, hideProject = false }: { t: AppTask; snap: Snapshot | null; onToggle: (t: AppTask) => Promise<unknown> | void; onChanged?: () => void; href?: (t: AppTask) => string; selectedId?: number | null; hideProject?: boolean }) {
   const [open, setOpen] = useState(false);
   const [children, setChildren] = useState<AppTask[] | null>(null);
   const [bump, setBump] = useState(0);
@@ -149,12 +151,12 @@ export function TaskNode({ t, snap, onToggle, onChanged, href = (x) => `#/todo/$
   const row = hideProject ? { ...t, project: null } : t;
   return (
     <li>
-      <TaskRow t={row} selected={t.id === selectedId} href={href(t)} onToggle={() => onToggle(t)} onChanged={onChanged} snap={snap} staleRule={staleRule} expand={has || open ? { open, onToggle: () => setOpen((x) => !x) } : undefined} />
+      <TaskRow t={row} selected={t.id === selectedId} href={href(t)} onToggle={() => onToggle(t)} onChanged={onChanged} snap={snap} expand={has || open ? { open, onToggle: () => setOpen((x) => !x) } : undefined} />
       {open && (
         <ul className="m-0 ml-6 list-none border-l border-line p-0">
           {children === null && <li className="px-5 py-1.5 text-[12px] text-mute">読み込み中<Dots /></li>}
           {children?.map((c) => (
-            <TaskNode key={c.id} t={{ ...c, project: c.project === t.project ? null : c.project }} snap={snap} href={href} selectedId={selectedId} staleRule={staleRule} onToggle={(x) => Promise.resolve(onToggle(x)).then(() => setBump((b) => b + 1))} onChanged={() => { onChanged?.(); setBump((b) => b + 1); }} />
+            <TaskNode key={c.id} t={{ ...c, project: c.project === t.project ? null : c.project }} snap={snap} href={href} selectedId={selectedId} onToggle={(x) => Promise.resolve(onToggle(x)).then(() => setBump((b) => b + 1))} onChanged={() => { onChanged?.(); setBump((b) => b + 1); }} />
           ))}
         </ul>
       )}

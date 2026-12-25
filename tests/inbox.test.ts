@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { config } from "../src/server/config";
 import { Hub } from "../src/server/hub";
-import { inboxOptions } from "../src/server/model";
+import { cardOptions } from "../src/server/model";
 import { Store } from "../src/server/store";
 import { TaskStore } from "../src/server/tasks";
 import type { Card } from "../src/shared/types";
@@ -42,11 +42,11 @@ describe("Inbox のカード", () => {
 });
 
 test("選択肢は エージェントの選択肢（最大3つ）＋あとで・完了・不要。「任せる」「自分でやる」「下書き」は無い", () => {
-  expect(inboxOptions(undefined).map((o) => o.id)).toEqual(["later", "ok", "dismiss"]);
-  const two = inboxOptions([{ label: "A", instruction: "a" }, { label: "B", instruction: "b" }]);
+  expect(cardOptions(undefined).map((o) => o.id)).toEqual(["later", "ok", "dismiss"]);
+  const two = cardOptions([{ label: "A", instruction: "a" }, { label: "B", instruction: "b" }]);
   expect(two.map((o) => o.id)).toEqual(["choice-1", "choice-2", "later", "ok", "dismiss"]);
   expect(two.find((o) => o.id === "ok")).toMatchObject({ label: "完了", tone: "muted" });
   expect(two[0].tone).toBe("default");
-  const four = inboxOptions(["1", "2", "3", "4"].map((x) => ({ label: x, instruction: x })));
+  const four = cardOptions(["1", "2", "3", "4"].map((x) => ({ label: x, instruction: x })));
   expect(four.filter((o) => o.id.startsWith("choice-")).length).toBe(3);
 });

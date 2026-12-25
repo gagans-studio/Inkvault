@@ -3,7 +3,7 @@ import type { AppTask } from "../src/shared/types";
 import { mergeBody, MERGE_MARK, type TaskApi, type TaskDb, type TaskFields, type TaskNew, type TaskPending, TaskSync, type TaskSyncEvent } from "../src/web/task-sync";
 
 const task = (p: Partial<AppTask> & { id: number }): AppTask => ({
-  ref: null, parentId: null, tags: [], title: "t", body: "", kind: "todo", status: "todo", doneReason: null, source: "app", sourceKey: null, url: null, agent: null, propose: [], project: null, due: null, createdBy: "app", kanbanId: null, eventAt: null, decidedAt: null, inboxAt: 1, createdAt: 1, updatedAt: 1, ...p,
+  ref: null, parentId: null, tags: [], title: "t", body: "", kind: "todo", status: "todo", doneReason: null, unread: false, reviewAt: null, slept: false, source: "app", sourceKey: null, url: null, agent: null, propose: [], project: null, due: null, createdBy: "app", kanbanId: null, eventAt: null, decidedAt: null, arrivedAt: 1, createdAt: 1, updatedAt: 1, ...p,
 });
 
 function setup() {
@@ -54,7 +54,7 @@ function setup() {
     },
     open: async () => {
       net();
-      return [...server.values()].filter((t) => ["inbox", "todo", "doing"].includes(t.status));
+      return [...server.values()].filter((t) => ["todo"].includes(t.status));
     },
   };
   let now = 5000;
@@ -201,12 +201,12 @@ describe("タスクのオフライン", () => {
     const x = setup();
     x.server.set(1, task({ id: 1, title: "親", project: "旅", tags: ["a"], due: "2026-01-01" }));
     x.server.set(2, task({ id: 2, title: "子", parentId: 1 }));
-    x.server.set(3, task({ id: 3, title: "別", status: "inbox" }));
+    x.server.set(3, task({ id: 3, title: "別", unread: true }));
     await x.sync.run();
     const all = await x.sync.list({ status: ["todo"] });
-    expect(all.tasks.map((t) => t.id)).toEqual([1, 2]);
+    expect(all.tasks.map((t) => t.id)).toEqual([1, 2, 3]);
     expect(all.tasks[0].openChildren).toBe(1);
-    expect(all.counts.inbox).toBe(1);
+    expect(all.counts.todo).toBe(3);
     expect(all.projects).toEqual([{ name: "旅", count: 1 }]);
     expect((await x.sync.list({ q: "別" })).tasks.map((t) => t.id)).toEqual([3]);
     expect((await x.sync.list({ project: "" })).tasks.map((t) => t.id).sort()).toEqual([2, 3]);

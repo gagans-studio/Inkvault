@@ -1,28 +1,29 @@
 // タスク。メール・Beeper・ops から見回りが拾ったものは、まずここに「元の ID 付き」で登録する。
-// ホームのカードは、Inbox（inbox）のタスクの見え方の1つ。判断はタスクに残るので、同じ元がまた来ても起こし直さない。
+// カード（通知・ホームのウィジェット）は、未読（unread）のタスクの見え方の1つ。判断はタスクに残るので、同じ元がまた来ても起こし直さない。
 //
-// 状態（4つ）: inbox Inbox（＝カード）／todo やる（オーナー）／doing 任せ中（エージェントがカンバンで）／
-//       done 完了（理由が不要なら done_reason = unneeded）。完了でも、同じ元に判断より新しい動きがあれば Inbox に戻る
-//       （不要は、キーがぴったり同じときだけ。言い換え・似た題名では戻さない）
+// 状態（2つ）: todo やる（オーナー）／done 完了（理由が不要なら done_reason = unneeded）。
+//       未読（unread）は状態ではなく印: 見回り・エージェントが入れたものが付き、開くと消える。
+//       完了でも、同じ元に判断より新しい動きがあれば、未読の Todo に戻る（不要は、キーがぴったり同じときだけ。言い換え・似た題名では戻さない）
+// 見直し（review_at・slept）: 期日の無い Todo は REVIEW_DAYS 日後に「見直し」で一覧の先頭に出る。寝かせる（slept）と、その日まで期日なしの列に薄く出る
 import type { Database } from "bun:sqlite";
 import type { AppTaskLinks, AppTaskList, TaskSummaryItem } from "../shared/types";
 import { normalizeTags } from "./memos";
 import { normalizeAliases } from "../shared/aliases";
 import { normalizeChoices } from "../shared/choices";
 import { SearchIndex } from "./search";
-import { type TaskStatus, type TaskDoneReason, TASK_STATUSES, LEGACY_DISMISSED, statusLabel, OPEN, type Task, type TaskEvent, TaskError, type TaskInput, GONE, type UpsertResult, NAME_RE, STATUS_LABEL, KINDS, clean, LOOSE_KEY_SOURCES, keyParts, sameLooseKey, titleScore, TITLE_WINDOW_MS, TAGS, OPEN_CHILDREN, type Row, toTask } from "./task-model";
+import { type TaskStatus, type TaskDoneReason, TASK_STATUSES, LEGACY_DISMISSED, LEGACY_OPEN, normalizeStatus, REVIEW_DAYS, statusLabel, OPEN, type Task, type TaskEvent, TaskError, type TaskInput, GONE, type UpsertResult, NAME_RE, STATUS_LABEL, KINDS, clean, LOOSE_KEY_SOURCES, keyParts, sameLooseKey, titleScore, TITLE_WINDOW_MS, TAGS, OPEN_CHILDREN, type Row, toTask } from "./task-model";
 import { config } from "./config";
 import { localDay, tzOffsetMs } from "../shared/time";
 import { MAX_FACET_VALUES, type TagMode } from "../shared/memo-filter";
 import { TAG_SEP } from "../shared/tag-path";
 import type { TaskSort } from "../shared/task-sort";
-import { DAY_MS, STALE_STATUSES, type StaleRule, type StaleStatus } from "../shared/stale";
+const DAY_MS = 86_400_000;
 
 export * from "./task-model";
 
 /** 並び替えの ORDER BY。期日が無いものは後ろ。どれも同じ値のときは更新の新しい順 */
 const TASK_ORDER: Record<TaskSort, string> = {
-  due: "CASE WHEN t.due IS NULL THEN 1 ELSE 0 END, t.due, t.updated_at DESC",
+  due: "CASE WHEN t.due IS NULL THEN 1 ELSE 0 END, t.due, t.updated_at DESC, t.id DESC",
   updated: "t.updated_at DESC, t.id DESC",
   created: "t.created_at DESC, t.id DESC",
   title: "t.title COLLATE NOCASE, t.id",
@@ -62,7 +63,7 @@ export class TaskStore {
         kanban_id TEXT,
         event_at INTEGER,
         decided_at INTEGER,
-        inbox_at INTEGER NOT NULL,
+        arrived_at INTEGER NOT NULL,
         created_at INTEGER NOT NULL,
         updated_at INTEGER NOT NULL
       );
@@ -79,6 +80,8 @@ export class TaskStore {
       );
       CREATE INDEX IF NOT EXISTS task_events_task ON task_events(task_id);
     `);
+    // 2026-12-26: Inbox をやめた（未読の印に）。古い列名を直す
+    if ((db.query("PRAGMA table_info(tasks)").all() as { name: string }[]).some((c) => c.name === "inbox_at")) db.exec("ALTER TABLE tasks RENAME COLUMN inbox_at TO arrived_at");
     // 前の取り込みの列。もう使わない
     const cols = (db.query("PRAGMA table_info(tasks)").all() as { name: string }[]).map((c) => c.name);
     if (!cols.includes("ext_updated_at")) db.exec("ALTER TABLE tasks ADD COLUMN ext_updated_at INTEGER");
@@ -92,6 +95,13 @@ export class TaskStore {
     if (!cols.includes("aliases")) db.exec("ALTER TABLE tasks ADD COLUMN aliases TEXT NOT NULL DEFAULT '[]'");
     // AI が付ける選択肢（最大3つ）。JSON の配列 [{label, instruction}]
     if (!cols.includes("choices")) db.exec("ALTER TABLE tasks ADD COLUMN choices TEXT NOT NULL DEFAULT '[]'");
+    // 2026-12-26: 状態は Todo と Done の2つ。未読は印（unread）、期日の無い Todo は見直しの日（review_at）を持つ。
+    // 今ある Inbox（inbox）・AI-Driven（doing）は Todo にし、どれも既読にする（unread の既定は 0）
+    if (!cols.includes("unread")) db.exec("ALTER TABLE tasks ADD COLUMN unread INTEGER NOT NULL DEFAULT 0");
+    if (!cols.includes("review_at")) db.exec("ALTER TABLE tasks ADD COLUMN review_at TEXT");
+    if (!cols.includes("slept")) db.exec("ALTER TABLE tasks ADD COLUMN slept INTEGER NOT NULL DEFAULT 0");
+    db.exec(`UPDATE tasks SET status = 'todo' WHERE status IN (${LEGACY_OPEN.map((x) => `'${x}'`).join(",")})`);
+    db.query("UPDATE tasks SET review_at = ? WHERE status = 'todo' AND due IS NULL AND review_at IS NULL").run(this.reviewDay(Date.now()));
     db.exec(`
       CREATE TABLE IF NOT EXISTS task_tags (
         task_id INTEGER NOT NULL REFERENCES tasks(id),
@@ -117,7 +127,7 @@ export class TaskStore {
       );
       CREATE INDEX IF NOT EXISTS task_deleted_source ON task_deleted(source, source_key);
     `);
-    // 2026-10-29: 返事待ちをやめた → 完了へ（元に新しい動きがあれば、これまでどおり Inbox に戻る）
+    // 2026-10-29: 返事待ちをやめた → 完了へ（元に新しい動きがあれば、これまでどおり未読で戻る）
     const waiting = db.query("SELECT id FROM tasks WHERE status = 'waiting'").all() as { id: number }[];
     for (const w of waiting) {
       const now = Date.now();
@@ -136,6 +146,11 @@ export class TaskStore {
     db.exec(`CREATE TRIGGER IF NOT EXISTS tasks_done_reason AFTER UPDATE OF status ON tasks WHEN NEW.status != 'done' AND NEW.done_reason IS NOT NULL
       BEGIN UPDATE tasks SET done_reason = NULL WHERE id = NEW.id; END`);
     for (const t of this.list({ status: TASK_STATUSES, limit: 500 })) this.index(t);
+  }
+
+  /** 見直しの日（今から REVIEW_DAYS 日後。アプリのタイムゾーンの日付） */
+  private reviewDay(now: number, days = REVIEW_DAYS): string {
+    return localDay(now + days * DAY_MS);
   }
 
   private index(t: Task) {
@@ -263,15 +278,16 @@ export class TaskStore {
       project: i.project,
       due,
       eventAt: typeof i.eventAt === "number" && Number.isFinite(i.eventAt) ? Math.round(i.eventAt) : null,
-      status: i.status === "todo" || i.status === "doing" ? i.status : ("inbox" as const),
+      /** 状態を付けて来たもの（計画の段・子）は既読、省いたものは未読 */
+      unread: !(i.status === "todo" || i.status === "doing"),
     };
   }
 
   /**
    * 見回りからの登録。同じ元（source + key）は1件にまとめる:
-   *   無い → 作る（inbox＝カードになる）
+   *   無い → 作る（未読の Todo＝カードになる）
    *   開いている → 中身が変わっていれば書き換える（状態はそのまま）
-   *   完了 → 元に判断より新しい動き（eventAt）があれば inbox に戻す。無ければ何もしない
+   *   完了 → 元に判断より新しい動き（eventAt）があれば未読の Todo に戻す。無ければ何もしない
    * キーで無ければ、ops の揺れたキー → 題名がほぼ同じもの、の順に同じ件を探す。
    * そうして見つけたものがカードで「不要」にした件なら、新しい動きがあっても開き直さない
    */
@@ -292,12 +308,12 @@ export class TaskStore {
       if (!cur) {
         const r = this.db
           .query(
-            `INSERT INTO tasks (ref, title, body, kind, status, source, source_key, url, agent, propose, choices, project_id, due, created_by, event_at, inbox_at, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            `INSERT INTO tasks (ref, title, body, kind, status, source, source_key, url, agent, propose, choices, project_id, due, created_by, event_at, arrived_at, created_at, updated_at, unread, review_at)
+             VALUES (?, ?, ?, ?, 'todo', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           )
-          .run(this.refFor(v.source, v.key), v.title, v.body, v.kind, v.status, v.source, v.key, v.url, v.agent, JSON.stringify(v.propose), JSON.stringify(v.choices), this.projectId(v.project, now), v.due, author, v.eventAt, now, now, now);
+          .run(this.refFor(v.source, v.key), v.title, v.body, v.kind, v.source, v.key, v.url, v.agent, JSON.stringify(v.propose), JSON.stringify(v.choices), this.projectId(v.project, now), v.due, author, v.eventAt, now, now, now, v.unread ? 1 : 0, v.due ? null : this.reviewDay(now));
         const id = Number(r.lastInsertRowid);
-        this.event(id, "create", author, `${v.source}: ${v.key}${v.status === "inbox" ? "" : `（${STATUS_LABEL[v.status]}で登録）`}`, now);
+        this.event(id, "create", author, `${v.source}: ${v.key}${v.unread ? "" : "（既読の Todo で登録）"}`, now);
         return { action: "created", task: this.fresh(id) };
       }
       const newer = v.eventAt !== null && v.eventAt > (cur.decidedAt ?? cur.createdAt) && v.eventAt > (cur.eventAt ?? 0);
@@ -306,30 +322,31 @@ export class TaskStore {
       // 選択肢は、付けて来たときだけ入れ替える（付けずに来た更新で消さない）
       const choicesChanged = v.choices.length > 0 && newChoices !== JSON.stringify(cur.choices ?? []);
       const changed = v.title !== cur.title || v.body !== cur.body || v.url !== cur.url || v.due !== cur.due || choicesChanged;
-      // 完了したものは、元に新しい動きがあれば Inbox に戻す（返事が来た・催促が来た。オーナーの手が要るかもしれない）
+      // 完了したものは、元に新しい動きがあれば未読の Todo に戻す（返事が来た・催促が来た。オーナーの手が要るかもしれない）
       const reopen = cur.status === "done" && newer;
       if (!changed && !reopen && !(v.eventAt && v.eventAt > (cur.eventAt ?? 0))) return { action: "unchanged", task: cur };
       const at = Math.max(now, cur.updatedAt + 1);
       this.db
         .query(
           `UPDATE tasks SET title = ?, body = ?, url = ?, due = COALESCE(?, due), kind = ?, agent = COALESCE(?, agent), propose = ?, choices = CASE WHEN ? = '[]' THEN choices ELSE ? END,
-             event_at = MAX(COALESCE(event_at, 0), COALESCE(?, 0)), status = ?, inbox_at = ?, updated_at = ? WHERE id = ?`,
+             event_at = MAX(COALESCE(event_at, 0), COALESCE(?, 0)), status = ?, arrived_at = ?, unread = CASE WHEN ? THEN 1 ELSE unread END,
+             review_at = CASE WHEN ? THEN NULL WHEN ? THEN ? ELSE review_at END, slept = CASE WHEN ? THEN 0 ELSE slept END, updated_at = ? WHERE id = ?`,
         )
-        .run(v.title, v.body, v.url, v.due, v.kind, v.agent, JSON.stringify(v.propose), newChoices, newChoices, v.eventAt, reopen ? "inbox" : cur.status, reopen ? at : cur.inboxAt, at, cur.id);
-      this.event(cur.id, reopen ? "reopen" : "update", author, reopen ? "元に新しい動きがあったので、Inbox に戻した" : "見回りが中身を更新した", at);
+        .run(v.title, v.body, v.url, v.due, v.kind, v.agent, JSON.stringify(v.propose), newChoices, newChoices, v.eventAt, reopen ? "todo" : cur.status, reopen ? at : cur.arrivedAt, reopen ? 1 : 0, v.due ? 1 : 0, reopen ? 1 : 0, this.reviewDay(at), reopen ? 1 : 0, at, cur.id);
+      this.event(cur.id, reopen ? "reopen" : "update", author, reopen ? "元に新しい動きがあったので、未読の Todo に戻した" : "見回りが中身を更新した", at);
       return { action: reopen ? "reopened" : "updated", task: this.fresh(cur.id) };
     })();
   }
 
   /**
    * エージェント（inkvault-task）が状態を動かす。誰が登録したタスクでも動かせる。誰が動かしたかは記録に残る。
-   * 計画の子を Inbox から外す・作業が終わったら完了・実態に合わせて直す、のため
+   * 作業が終わったら完了・実態に合わせて直す、のため（inbox・doing は Todo として受ける）
    */
   setStatusBy(id: number, input: string, note: string, author: string, now = Date.now()): Task {
     const t = this.must(id);
     const reason: TaskDoneReason | null = input === LEGACY_DISMISSED ? "unneeded" : null;
-    const status = (reason ? "done" : input) as TaskStatus;
-    if (!TASK_STATUSES.includes(status)) throw new TaskError("状態は inbox・todo・doing・done", 400);
+    const status = reason ? "done" : normalizeStatus(input);
+    if (!status) throw new TaskError("状態は todo・done", 400);
     if (t.status === status && t.doneReason === reason) return t;
     return this.decide(id, status, note, author, now, statusLabel(status, reason), reason);
   }
@@ -339,7 +356,7 @@ export class TaskStore {
     return this.db.transaction(() => {
       const cur = this.must(id);
       const at = Math.max(now, cur.updatedAt + 1);
-      this.db.query("UPDATE tasks SET status = ?, done_reason = ?, decided_at = ?, updated_at = ? WHERE id = ?").run(status, status === "done" ? doneReason : null, at, at, id);
+      this.db.query("UPDATE tasks SET status = ?, done_reason = ?, decided_at = ?, updated_at = ?, unread = 0 WHERE id = ?").run(status, status === "done" ? doneReason : null, at, at, id);
       this.event(id, "decide", author, [label || status, note.trim()].filter(Boolean).join(": "), at);
       return this.fresh(id);
     })();
@@ -362,7 +379,7 @@ export class TaskStore {
       if (this.bySource(input.source, input.key) || this.wasDeleted(input.source, input.key)) return null;
       const r = this.db
         .query(
-          `INSERT INTO tasks (ref, title, body, kind, status, source, source_key, project_id, due, agent, created_by, inbox_at, created_at, updated_at)
+          `INSERT INTO tasks (ref, title, body, kind, status, source, source_key, project_id, due, agent, created_by, arrived_at, created_at, updated_at)
            VALUES (?, ?, ?, 'todo', 'todo', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(this.nextRef(), clean(input.title).slice(0, 200), input.body.slice(0, 20_000), input.source, input.key, this.projectId(input.project, now), input.due, input.agent ?? null, author, now, now, now);
@@ -378,14 +395,14 @@ export class TaskStore {
     if (!title) throw new TaskError("題が要る", 400);
     const due = input.due ? clean(input.due) : null;
     if (due && !/^\d{4}-\d{2}-\d{2}$/.test(due)) throw new TaskError("期日は YYYY-MM-DD", 400);
-    const status = input.status && TASK_STATUSES.includes(input.status) ? input.status : "todo";
+    const status = normalizeStatus(input.status) ?? "todo";
     return this.db.transaction(() => {
       const r = this.db
         .query(
-          `INSERT INTO tasks (ref, title, body, kind, status, source, source_key, project_id, due, created_by, inbox_at, created_at, updated_at)
-           VALUES (?, ?, ?, 'todo', ?, 'app', NULL, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO tasks (ref, title, body, kind, status, source, source_key, project_id, due, created_by, arrived_at, created_at, updated_at, review_at)
+           VALUES (?, ?, ?, 'todo', ?, 'app', NULL, ?, ?, ?, ?, ?, ?, ?)`,
         )
-        .run(this.nextRef(), title, (input.body ?? "").slice(0, 20_000), status, this.projectId(input.project, now), due, author, now, now, now);
+        .run(this.nextRef(), title, (input.body ?? "").slice(0, 20_000), status, this.projectId(input.project, now), due, author, now, now, now, due || status === "done" ? null : this.reviewDay(now));
       const id = Number(r.lastInsertRowid);
       this.event(id, "create", author, "画面で追加", now);
       if (input.tags?.length) this.setTags(id, normalizeTags(input.tags));
@@ -406,7 +423,7 @@ export class TaskStore {
    */
   update(
     id: number,
-    patch: { title?: string; body?: string; project?: string | null; due?: string | null; status?: TaskStatus; doneReason?: TaskDoneReason | null; tags?: string[]; aliases?: string[]; note?: string; baseUpdatedAt?: number },
+    patch: { title?: string; body?: string; project?: string | null; due?: string | null; status?: TaskStatus; doneReason?: TaskDoneReason | null; tags?: string[]; aliases?: string[]; note?: string; baseUpdatedAt?: number; /** 寝かせる日（YYYY-MM-DD）。null で起こす（見直しの日を今日から数え直す） */ sleepUntil?: string | null },
     author: string,
     now = Date.now(),
   ): Task {
@@ -419,7 +436,7 @@ export class TaskStore {
       if (due && !/^\d{4}-\d{2}-\d{2}$/.test(due)) throw new TaskError("期日は YYYY-MM-DD", 400);
       const body = patch.body !== undefined ? patch.body.slice(0, 20_000) : cur.body;
       const project = patch.project !== undefined ? clean(patch.project ?? "") || null : cur.project;
-      const status = patch.status && TASK_STATUSES.includes(patch.status) ? patch.status : cur.status;
+      const status = normalizeStatus(patch.status) ?? cur.status;
       // 理由は Done のときだけ。指定が無ければ、Done のままなら今の理由を残す
       const doneReason = status !== "done" ? null : patch.doneReason !== undefined ? patch.doneReason : cur.status === "done" ? cur.doneReason : null;
       const changed: string[] = [];
@@ -432,20 +449,44 @@ export class TaskStore {
       const aliases = patch.aliases !== undefined ? normalizeAliases(patch.aliases) : (cur.aliases ?? []);
       if (aliases.join("\n") !== (cur.aliases ?? []).join("\n")) changed.push(`エイリアス → ${aliases.length ? aliases.join("、") : "なし"}`);
       const statusChanged = status !== cur.status || doneReason !== cur.doneReason;
-      if (!changed.length && !statusChanged && !patch.note?.trim()) return cur;
+      // 見直し: 期日があれば無い。期日を外した・Todo に戻した・起こしたときは今日から数え直す。寝かせると、その日まで薄く出す
+      const sleepUntil = patch.sleepUntil !== undefined ? (patch.sleepUntil ? clean(patch.sleepUntil) : null) : undefined;
+      if (sleepUntil && !/^\d{4}-\d{2}-\d{2}$/.test(sleepUntil)) throw new TaskError("寝かせる日は YYYY-MM-DD", 400);
+      let reviewAt = cur.reviewAt;
+      let slept = cur.slept;
+      if (due || status === "done") {
+        reviewAt = null;
+        slept = false;
+      } else if (sleepUntil) {
+        reviewAt = sleepUntil;
+        slept = true;
+      } else if (sleepUntil === null || !reviewAt || (cur.due && !due) || cur.status === "done") {
+        reviewAt = this.reviewDay(now);
+        slept = false;
+      }
+      if (sleepUntil) changed.push(`寝かせた（${sleepUntil}まで）`);
+      else if (sleepUntil === null && cur.slept) changed.push("寝かせるのをやめた");
+      if (!changed.length && !statusChanged && !patch.note?.trim() && reviewAt === cur.reviewAt && slept === cur.slept && !cur.unread) return cur;
       const at = Math.max(now, cur.updatedAt + 1);
       this.db
         .query(
           `UPDATE tasks SET title = ?, body = ?, project_id = ?, due = ?, status = ?, done_reason = ?, updated_at = ?,
-             decided_at = CASE WHEN ? THEN ? ELSE decided_at END, inbox_at = CASE WHEN ? = 'inbox' AND status != 'inbox' THEN ? ELSE inbox_at END WHERE id = ?`,
+             decided_at = CASE WHEN ? THEN ? ELSE decided_at END, unread = 0, review_at = ?, slept = ? WHERE id = ?`,
         )
-        .run(title, body, this.projectId(project, at), due, status, doneReason, at, statusChanged ? 1 : 0, at, status, at, id);
+        .run(title, body, this.projectId(project, at), due, status, doneReason, at, statusChanged ? 1 : 0, at, reviewAt, slept ? 1 : 0, id);
       if (patch.tags !== undefined) this.setTags(id, tags);
       if (patch.aliases !== undefined) this.db.query("UPDATE tasks SET aliases = ? WHERE id = ?").run(JSON.stringify(aliases), id);
       if (changed.length) this.event(id, "update", author, changed.join("・"), at);
       if (statusChanged || patch.note?.trim()) this.event(id, "decide", author, [statusChanged ? statusLabel(status, doneReason) : "", patch.note?.trim() ?? ""].filter(Boolean).join(": "), at);
       return this.fresh(id);
     })();
+  }
+
+  /** 開いた（既読にする）。タスクの中身を表示したときに呼ぶ。更新時刻は動かさない */
+  markRead(id: number): Task {
+    this.must(id);
+    this.db.query("UPDATE tasks SET unread = 0 WHERE id = ? AND unread = 1").run(id);
+    return this.must(id);
   }
 
   private setTags(id: number, tags: string[]) {
@@ -488,7 +529,7 @@ export class TaskStore {
       due,
       ...(due && t.status !== "done" && due < today ? { overdue: true } : {}),
     });
-    const open = this.list({ status: ["inbox", "todo", "doing"], limit: 500 });
+    const open = this.list({ status: ["todo"], limit: 500 });
     const byDue = (a: TaskSummaryItem, b: TaskSummaryItem) => (a.due ?? "9").localeCompare(b.due ?? "9");
     const done = (
       this.db
@@ -498,7 +539,7 @@ export class TaskStore {
     return {
       today: open.filter((t) => t.due && t.due <= today).map((t) => row(t, t.due)).sort(byDue),
       week: open.filter((t) => t.due && t.due > today && t.due <= weekEnd).map((t) => row(t, t.due)).sort(byDue),
-      doing: open.filter((t) => !t.due && t.status === "doing").map((t) => row(t, null)),
+      doing: [],
       done: done.map((t) => row(t, localDay(t.decidedAt ?? t.updatedAt))),
       mine: open
         .filter((t) => t.status === "todo")
@@ -577,25 +618,23 @@ export class TaskStore {
 
   /** 開いている子の数（一覧で「サブ n」と出す） */
   openChildCounts(): Map<number, number> {
-    const rows = this.db.query("SELECT parent_id AS p, COUNT(*) AS n FROM tasks WHERE parent_id IS NOT NULL AND status IN ('inbox','todo','doing') GROUP BY parent_id").all() as { p: number; n: number }[];
+    const rows = this.db.query("SELECT parent_id AS p, COUNT(*) AS n FROM tasks WHERE parent_id IS NOT NULL AND status = 'todo' GROUP BY parent_id").all() as { p: number; n: number }[];
     return new Map(rows.map((r) => [r.p, r.n]));
   }
 
-  /** Inbox（カードにするもの） */
-  inbox(): Task[] {
-    return (this.db.query(`SELECT t.*, p.name AS project, ${TAGS} FROM tasks t LEFT JOIN memo_projects p ON p.id = t.project_id WHERE t.status = 'inbox' ORDER BY t.inbox_at`).all() as Row[]).map(toTask);
+  /** 未読の Todo（カードにするもの）。届いた順 */
+  unread(): Task[] {
+    return (this.db.query(`SELECT t.*, p.name AS project, ${TAGS} FROM tasks t LEFT JOIN memo_projects p ON p.id = t.project_id WHERE t.status = 'todo' AND t.unread = 1 ORDER BY t.arrived_at`).all() as Row[]).map(toTask);
   }
 
   /** 状態の絞り込み以外（プロジェクト・タグ・元・語）の条件 */
-  private filters(opts: { source?: string; q?: string; project?: string | null; tag?: string | null; projects?: string[]; tags?: string[]; tagMode?: TagMode; hideDoneApprovals?: boolean; dueFrom?: string; dueTo?: string; stale?: { rule: StaleRule; now: number } }) {
+  private filters(opts: { source?: string; q?: string; project?: string | null; tag?: string | null; projects?: string[]; tags?: string[]; tagMode?: TagMode; hideDoneApprovals?: boolean; dueFrom?: string; dueTo?: string; doneFrom?: number }) {
     const where: string[] = [];
     const args: (string | number)[] = [];
-    // 滞留: 状態ごとのしきい値より前から動いていないもの（しきい値 0 の状態は当たらない）
-    if (opts.stale) {
-      const { rule, now } = opts.stale;
-      const on = STALE_STATUSES.filter((s) => rule[s] > 0);
-      where.push(on.length ? `(${on.map(() => "(t.status = ? AND t.updated_at <= ?)").join(" OR ")})` : "0");
-      for (const s of on) args.push(s, now - rule[s] * DAY_MS);
+    // 完了した時刻がこれ以降のもの（「今日 Done にしたもの」）
+    if (opts.doneFrom !== undefined) {
+      where.push("t.decided_at >= ?");
+      args.push(opts.doneFrom);
     }
     // 片付いた承認依頼は記録なので、Done の一覧では既定で見せない（まだカードの承認依頼は残す）
     if (opts.hideDoneApprovals) where.push("NOT (t.source = 'perm' AND t.status = 'done')");
@@ -635,7 +674,7 @@ export class TaskStore {
     return { where, args };
   }
 
-  list(opts: { status?: (TaskStatus | typeof LEGACY_DISMISSED)[]; source?: string; q?: string; project?: string | null; tag?: string | null; projects?: string[]; tags?: string[]; tagMode?: TagMode; sort?: TaskSort; hideDoneApprovals?: boolean; dueFrom?: string; dueTo?: string; stale?: { rule: StaleRule; now: number }; limit?: number } = {}): Task[] {
+  list(opts: { status?: (TaskStatus | typeof LEGACY_DISMISSED)[]; source?: string; q?: string; project?: string | null; tag?: string | null; projects?: string[]; tags?: string[]; tagMode?: TagMode; sort?: TaskSort; hideDoneApprovals?: boolean; dueFrom?: string; dueTo?: string; doneFrom?: number; limit?: number } = {}): Task[] {
     const { where, args } = this.filters(opts);
     const wanted = opts.status ?? OPEN;
     const statuses = wanted.filter((s): s is TaskStatus => (TASK_STATUSES as string[]).includes(s));
@@ -648,21 +687,19 @@ export class TaskStore {
       this.db
         .query(
           `SELECT t.*, p.name AS project, ${TAGS}, ${OPEN_CHILDREN} FROM tasks t LEFT JOIN memo_projects p ON p.id = t.project_id WHERE ${where.join(" AND ")}
-           ORDER BY ${opts.stale ? "t.updated_at, t.id" : TASK_ORDER[opts.sort ?? "due"]} LIMIT ${limit}`,
+           ORDER BY ${TASK_ORDER[opts.sort ?? "due"]} LIMIT ${limit}`,
         )
         .all(...args) as Row[]
     ).map(toTask);
   }
 
   /**
-   * 画面の一覧: タスクと、状態ごとの件数・プロジェクトごとの件数（開いているもの）・滞留の件数。
-   * stale のときは滞留だけを、長く動いていない順に返す（counts は絞り込まないときと同じ）
+   * 画面の一覧: タスクと、状態ごとの件数・プロジェクトごとの件数（開いているもの）・タグごとの件数。
+   * 見直し・寝かせは、タスクの reviewAt・slept で端末が区切る
    */
-  view(opts: { status?: TaskStatus[]; q?: string; project?: string | null; tag?: string | null; projects?: string[]; tags?: string[]; tagMode?: TagMode; sort?: TaskSort; hideDoneApprovals?: boolean; dueFrom?: string; dueTo?: string; stale?: boolean; staleRule?: StaleRule }, now = Date.now()): AppTaskList {
-    const { stale: onlyStale, staleRule, ...rest } = opts;
-    const rule = staleRule ?? config.staleRule;
+  view(opts: { status?: TaskStatus[]; q?: string; project?: string | null; tag?: string | null; projects?: string[]; tags?: string[]; tagMode?: TagMode; sort?: TaskSort; hideDoneApprovals?: boolean; dueFrom?: string; dueTo?: string; doneFrom?: number }): AppTaskList {
     // 期日の範囲を指定したとき（カレンダー）は、その範囲のものを多めに返す。件数の集計は範囲に関係なく出す
-    const tasks = this.list({ ...rest, ...(onlyStale ? { stale: { rule, now } } : {}), limit: opts.dueFrom || opts.dueTo ? 500 : 300 });
+    const tasks = this.list({ ...opts, limit: opts.dueFrom || opts.dueTo ? 500 : 300 });
     const { where, args } = this.filters({ q: opts.q, project: opts.project, tag: opts.tag, projects: opts.projects, tags: opts.tags, tagMode: opts.tagMode, hideDoneApprovals: opts.hideDoneApprovals });
     const rows = this.db
       .query(`SELECT t.status AS status, COUNT(*) AS n FROM tasks t LEFT JOIN memo_projects p ON p.id = t.project_id ${where.length ? `WHERE ${where.join(" AND ")}` : ""} GROUP BY t.status`)
@@ -672,19 +709,13 @@ export class TaskStore {
     const projects = this.db
       .query(
         `SELECT p.name AS name, COUNT(*) AS count FROM tasks t JOIN memo_projects p ON p.id = t.project_id
-         WHERE t.status IN ('inbox','todo','doing') GROUP BY p.id ORDER BY count DESC, name`,
+         WHERE t.status = 'todo' GROUP BY p.id ORDER BY count DESC, name`,
       )
       .all() as { name: string; count: number }[];
-    const sf = this.filters({ q: opts.q, project: opts.project, tag: opts.tag, projects: opts.projects, tags: opts.tags, tagMode: opts.tagMode, stale: { rule, now } });
-    const staleRows = this.db
-      .query(`SELECT t.status AS status, COUNT(*) AS n FROM tasks t LEFT JOIN memo_projects p ON p.id = t.project_id WHERE ${sf.where.join(" AND ")} GROUP BY t.status`)
-      .all(...sf.args) as { status: StaleStatus; n: number }[];
-    const staleCounts = Object.fromEntries(STALE_STATUSES.map((s) => [s, 0])) as Record<StaleStatus, number>;
-    for (const r of staleRows) staleCounts[r.status] = r.n;
     // タグの選び肢: 開いているタスクの、タグごとの件数
     const tags = this.db
-      .query(`SELECT x.tag AS name, COUNT(*) AS count FROM task_tags x JOIN tasks t ON t.id = x.task_id WHERE t.status IN ('inbox','todo','doing') GROUP BY x.tag ORDER BY count DESC, name LIMIT 100`)
+      .query(`SELECT x.tag AS name, COUNT(*) AS count FROM task_tags x JOIN tasks t ON t.id = x.task_id WHERE t.status = 'todo' GROUP BY x.tag ORDER BY count DESC, name LIMIT 100`)
       .all() as { name: string; count: number }[];
-    return { tasks, counts, projects, tags, stale: { rule, counts: staleCounts } };
+    return { tasks, counts, projects, tags };
   }
 }
