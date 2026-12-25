@@ -241,7 +241,6 @@ export function TaskDetail({ id, snap, onChanged, onBack }: { id: number; snap: 
       .catch(() => {});
   }, []);
   const [events, setEvents] = useState<AppTaskEvent[]>([]);
-  const [card, setCard] = useState<string | null>(null);
   const [links, setLinks] = useState<AppTaskLinks | null>(null);
   const [mentions, setMentions] = useState<MemoSummary[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -267,7 +266,6 @@ export function TaskDetail({ id, snap, onChanged, onBack }: { id: number; snap: 
       setEvents(r.events);
       setLinks(r.links);
       setMentions(r.memos ?? []);
-      setCard(r.card);
       base.current = r.task.updatedAt;
     } catch (e) {
       setError(String(e instanceof Error ? e.message : e));
@@ -290,7 +288,6 @@ export function TaskDetail({ id, snap, onChanged, onBack }: { id: number; snap: 
         const r = await fetchTask(id);
         if (!r.local) {
           setEvents(r.events);
-          setCard(r.card);
         }
       } catch (e) {
         setSaving("error");
@@ -366,11 +363,6 @@ export function TaskDetail({ id, snap, onChanged, onBack }: { id: number; snap: 
           {!task && !error && <Skeleton />}
           {task && (
             <>
-              {card && (
-                <a href={`#/card/${encodeURIComponent(card)}`} className="mb-3 flex items-center gap-2 rounded-xl border border-orange/40 bg-orange-soft px-3 py-2.5 text-[13px] font-semibold text-orange-ink no-underline">
-                  未読のカードがあります。カードで選ぶ <span className="ml-auto">›</span>
-                </a>
-              )}
               <div className="mt-2 flex items-start gap-2.5">
                 <span className="pt-px">
                   <CheckDot t={task} onToggle={() => void toggleDone()} pop={popped && closed} />
@@ -421,7 +413,7 @@ export function TaskDetail({ id, snap, onChanged, onBack }: { id: number; snap: 
         <FolderDock
           onOccupy={setDockPx}
           tabs={[
-            ...(offlineView ? [] : [{ id: "chat", label: "chat", fill: true, node: <TaskChat taskId={id} preferred={task.agent} /> }]),
+            ...(offlineView ? [] : [{ id: "chat", label: "chat", fill: true, node: <TaskChat taskId={id} /> }]),
             {
               id: "meta",
               label: "meta",

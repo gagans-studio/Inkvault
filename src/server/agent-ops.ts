@@ -101,7 +101,6 @@ export class AgentOps {
             body: str("body"),
             kind: str("kind"),
             url: str("url") ?? null,
-            agent: str("agent") ?? null,
             propose: Array.isArray(a.propose) ? (a.propose as string[]).filter((x) => typeof x === "string") : [],
             choices: a.choices,
             project: str("project") ?? null,

@@ -214,7 +214,7 @@ describe("タスクからカード", () => {
 
   test("カードに「任せる」は無い", () => {
     const { hub, tasks } = setup();
-    const { task } = tasks.upsert({ source: "beeper", key: "chat-9:msg-3", title: "打ち合わせの日程", kind: "todo", agent: "default" }, "hermes/default");
+    const { task } = tasks.upsert({ source: "beeper", key: "chat-9:msg-3", title: "打ち合わせの日程", kind: "todo" }, "hermes/default");
     const card = hub.cards().find((c) => c.key === `apptask:${task.id}`)!;
     expect(card.options.map((o) => o.id)).toEqual(["later", "ok"]);
     expect(() => hub.act(card.key, "handle", "来週で", "app")).toThrow("選択肢");

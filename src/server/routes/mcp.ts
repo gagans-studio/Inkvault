@@ -46,7 +46,6 @@ export const TOOLS: Tool[] = [
         url: str("元へのリンク"),
         parent: str("親タスクの番号（TASK-123）"),
         kind: { type: "string", enum: ["reply", "confirm", "todo"], description: "reply＝返信、confirm＝確認（ops も同じ）、todo＝対応（既定）" },
-        agent: str("「任せる」を押されたときの渡し先のエージェントの id"),
       },
       ["source", "key", "title"],
     ),

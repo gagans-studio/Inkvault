@@ -46,7 +46,6 @@ export interface TaskInput {
   body?: string;
   kind?: string;
   url?: string | null;
-  agent?: string | null;
   propose?: string[];
   /** 選択肢（最大3つ。{label, instruction}） */
   choices?: unknown;
@@ -147,7 +146,6 @@ export interface Row {
   source: string;
   source_key: string | null;
   url: string | null;
-  agent: string | null;
   propose: string;
   choices?: string | null;
   project: string | null;
@@ -178,7 +176,6 @@ export const toTask = (r: Row): Task => ({
   source: r.source,
   sourceKey: r.source_key,
   url: r.url,
-  agent: r.agent,
   propose: JSON.parse(r.propose) as Task["propose"],
   choices: parseChoices(r.choices),
   project: r.project,
