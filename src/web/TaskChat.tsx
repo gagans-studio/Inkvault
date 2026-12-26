@@ -1,6 +1,7 @@
 // タスクの chat カードの中身。タスクごとに、Hermes のエージェントと会話する（普通のチャットの形）。
 // 考え中（thinking）・道具の呼び出し（引数と結果）・承認・本文を、流れるまま見せる。
 // 相手は、上のボタンを押して選ぶ。
+import { lastAgent, rememberAgent } from "./chat-last";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { applyChatEvent, isRunning, markApproval, toolSummary, type ChatApproval, type ChatEvent, type ChatItem, type ChatTool } from "../shared/task-chat";
 import { Author } from "./author";
@@ -9,7 +10,6 @@ import { json } from "./memo-light";
 
 type Agent = { id: string; name: string };
 
-const LAST_AGENT = "inkvault-chat-agent";
 const CHOICE_LABEL: Record<string, string> = { once: "今回だけ許可", session: "この会話の間は許可", always: "いつも許可", deny: "許可しない" };
 
 const pretty = (v: unknown, max = 4000) => {
@@ -29,14 +29,13 @@ export function TaskChat({ taskId }: { taskId: number }) {
       .then((x) => {
         setEnabled(x.enabled);
         setAgents(x.agents);
-        const saved = localStorage.getItem(LAST_AGENT);
-        const pick = saved && x.agents.some((a) => a.id === saved) ? saved : null;
+        const pick = lastAgent(localStorage, taskId, x.agents.map((a) => a.id));
         setAgent(pick ?? null);
-        // 前回の相手が無ければ、選んでもらう
+        // このタスクでも全体でも前回の相手が無ければ、選んでもらう
         setPicking(!pick);
       })
       .catch(() => setAgents([]));
-  }, []);
+  }, [taskId]);
 
   if (agents === null) return <div className="py-6 text-center text-[12.5px] text-mute">読み込み中…</div>;
   if (!enabled || agents.length === 0)
@@ -66,7 +65,7 @@ export function TaskChat({ taskId }: { taskId: number }) {
                 onClick={() => {
                   setAgent(a.id);
                   setPicking(false);
-                  localStorage.setItem(LAST_AGENT, a.id);
+                  rememberAgent(localStorage, taskId, a.id);
                 }}
                 className={`flex min-h-11 w-full items-center gap-2.5 rounded-xl border px-3 text-left text-[13.5px] ${a.id === agent ? "border-ink font-semibold text-ink" : "border-line text-ink-2 hover:border-ink"}`}
               >

@@ -158,7 +158,7 @@ export function TaskNode({ t, snap, onToggle, onChanged, href = (x) => `#/todo/$
   const has = (t.openChildren ?? 0) > 0;
   useEffect(() => {
     if (!open) return;
-    fetchTask(t.id)
+    fetchTask(t.id, { markRead: false })
       .then((r) => setChildren(r.links.children))
       .catch(() => setChildren([]));
   }, [open, t.id, t.openChildren, t.updatedAt, bump]);

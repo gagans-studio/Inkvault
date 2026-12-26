@@ -111,7 +111,7 @@ function LinksSection({ id, task, links, mentions, snap, onChanged }: { id: numb
     }
   };
   const refresh = async () => {
-    const r = await fetchTask(id);
+    const r = await fetchTask(id, { markRead: false });
     onChanged(r.links, r.events);
   };
   const addSub = async () => {
