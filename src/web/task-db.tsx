@@ -127,13 +127,14 @@ async function localDetail(id: number): Promise<TaskDetailData> {
   return { task, events: [], links: await taskSync.links(id).catch(() => emptyLinks()), memos: [], card: null, local: true };
 }
 
-export async function fetchTask(rawId: number): Promise<TaskDetailData> {
+/** markRead を false にすると、取るだけで既読にしない（一覧で子を開くときなど、タスクを開いたわけではない取得） */
+export async function fetchTask(rawId: number, opts: { markRead?: boolean } = {}): Promise<TaskDetailData> {
   const id = taskSync.resolve(rawId);
   if (id < 0) return localDetail(id);
   try {
     const d = await call<TaskDetailData>(`/api/apptasks/${id}`);
     // 開いたら既読にする（一覧の未読の印は、既読になったあとに取り直して消す）
-    if (d.task.unread) {
+    if (d.task.unread && opts.markRead !== false) {
       d.task = { ...d.task, unread: false };
       void call(`/api/apptasks/${id}/read`, { method: "POST" })
         .then(() => dispatchEvent(new Event("inkvault-task-read")))
