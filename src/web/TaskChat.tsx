@@ -17,7 +17,7 @@ const pretty = (v: unknown, max = 4000) => {
   return s.length > max ? `${s.slice(0, max)}\n…（${s.length - max} 字省略）` : s;
 };
 
-export function TaskChat({ taskId, preferred }: { taskId: number; preferred?: string | null }) {
+export function TaskChat({ taskId }: { taskId: number }) {
   const [agents, setAgents] = useState<Agent[] | null>(null);
   const [enabled, setEnabled] = useState(true);
   const [agent, setAgent] = useState<string | null>(null);
@@ -30,13 +30,13 @@ export function TaskChat({ taskId, preferred }: { taskId: number; preferred?: st
         setEnabled(x.enabled);
         setAgents(x.agents);
         const saved = localStorage.getItem(LAST_AGENT);
-        const pick = [preferred?.toLowerCase(), saved].find((id) => id && x.agents.some((a) => a.id === id));
+        const pick = saved && x.agents.some((a) => a.id === saved) ? saved : null;
         setAgent(pick ?? null);
-        // 担当も前回の相手も無ければ、選んでもらう
+        // 前回の相手が無ければ、選んでもらう
         setPicking(!pick);
       })
       .catch(() => setAgents([]));
-  }, [preferred]);
+  }, []);
 
   if (agents === null) return <div className="py-6 text-center text-[12.5px] text-mute">読み込み中…</div>;
   if (!enabled || agents.length === 0)

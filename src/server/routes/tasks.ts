@@ -50,7 +50,7 @@ export function tasksRoutes({ app, hub, memos, tasks }: RouteContext) {
       if (!t) throw new TaskError("このタスクは無い", 404);
       // このタスクに触れているメモ（本文に [[TASK-123]] があるもの）
       const mentions = t.ref && memos ? memos.list({ q: `[[${t.ref}]]`, limit: 50 }).memos : [];
-      return c.json({ task: t, events: tasks.events(t.id), links: tasks.links(t.id), memos: mentions, card: hub.cards().find((x) => x.key === `apptask:${t.id}` || x.recordTaskId === t.id)?.key ?? null });
+      return c.json({ task: t, events: tasks.events(t.id), links: tasks.links(t.id), memos: mentions });
     } catch (e) {
       return taskFail(c, e);
     }

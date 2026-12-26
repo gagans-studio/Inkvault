@@ -6,7 +6,6 @@ import { FolderIcon, json } from "./memo-light";
 import { fetchTask } from "./task-db";
 import { openTaskMenu } from "./taskmenu";
 import { CopyRef, useLongPress } from "./touch";
-import { Avatar, profileOf } from "./ui";
 import { Author } from "./author";
 import { localDay, tzOffsetMs } from "../shared/time";
 
@@ -109,7 +108,6 @@ export function TaskRow({ t, selected, href, onToggle, snap, expand, onChanged }
   };
   const d = dueLabel(t.due);
   const src = t.source === "imported" ? "" : (SOURCE_LABEL[t.source] ?? t.source);
-  const agent = t.status === "todo" && t.agent && snap ? profileOf(snap.agents, t.agent) : null;
   return (
     <a ref={row} href={href} {...press} aria-current={selected ? "page" : undefined} className={`mx-2 flex min-w-0 select-none items-start gap-3 rounded-lg py-2.5 pl-4 pr-2.5 text-ink no-underline [-webkit-touch-callout:none] ${selected ? "bg-chip" : "hover:bg-chip/60"} ${isSleeping(t) ? "opacity-55" : ""} ${leaving ? "gh-leave" : ""}`} style={leaving ? { maxHeight: 0 } : undefined}>
       <span className="pt-0.5"><CheckDot t={leaving ? { ...t, status: "done" } : t} onToggle={complete} pop={leaving} /></span>
@@ -126,9 +124,6 @@ export function TaskRow({ t, selected, href, onToggle, snap, expand, onChanged }
           {t.project && <span className="flex items-center gap-1"><FolderIcon size={11} />{t.project}</span>}
           {t.tags?.map((g) => <span key={g} className="text-blue">#{g}</span>)}
           {src && <span className="rounded bg-chip px-1.5 text-[10.5px]">{src}</span>}
-          {agent && (
-            <span className="flex items-center gap-1"><Avatar p={agent} size={14} />{agent.name}</span>
-          )}
         </span>
       </span>
       {expand && (
