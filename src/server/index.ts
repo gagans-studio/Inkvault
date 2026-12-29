@@ -16,6 +16,7 @@ import { AgentOps } from "./agent-ops";
 import { BeeperClient } from "./beeper";
 import { BeeperIntake } from "./beeper-intake";
 import { MailClient } from "./mail";
+import { BrowserSessions, commandLauncher } from "./browser";
 import { ReplyDrafts } from "./replies";
 import { AgentProfiles } from "./agent-profiles";
 import { chmodSync, readFileSync, rmSync } from "node:fs";
@@ -62,6 +63,11 @@ const agentProfiles = new AgentProfiles(store.db, join(config.dataDir, "avatars"
 hub.setProfiles(agentProfiles);
 config.nameOf = (id) => hub.agents().find((p) => p.id.toLowerCase() === id.toLowerCase())?.name ?? id;
 const replies = new ReplyDrafts(store.db);
+const browser = config.browserCmd.trim() ? new BrowserSessions(commandLauncher(config.browserCmd.trim().split(/\s+/))) : undefined;
+if (browser) {
+  // 止めるときは、開いているブラウザも閉じる（プロファイルを残さない）
+  for (const sig of ["SIGTERM", "SIGINT"] as const) process.on(sig, () => void browser.closeAll().finally(() => process.exit(0)));
+}
 const mail = config.mailCmd.trim() ? new MailClient(config.mailCmd.trim().split(/\s+/)) : undefined;
 const beeper = config.beeperCmd.trim() ? new BeeperClient(config.beeperCmd.trim().split(/\s+/)) : undefined;
 // Beeper の未読を、見回りを待たずにタスクにする（INKVAULT_BEEPER_INTAKE=1 のときだけ。返信欄の INKVAULT_BEEPER_CMD が要る）
@@ -87,7 +93,7 @@ if (beeper && config.beeperIntake) {
   setTimeout(pollBeeper, 20_000);
   setInterval(pollBeeper, config.beeperIntakeMin * 60_000);
 }
-const ops = new AgentOps(memos, tasks, () => hub.changed(), habits, agentProfiles, projects, replies);
+const ops = new AgentOps(memos, tasks, () => hub.changed(), habits, agentProfiles, projects, replies, browser ?? null);
 // 番号の無いタスク（番号を付ける仕組みの前に作られたもの）に番号を付ける
 const assignRefs = () => {
   if (tasks.assignRefs() > 0) hub.changed();
@@ -111,7 +117,7 @@ const chat = new TaskChat({ url: config.hermesUrl, key: config.hermesKey, keys: 
     if (what === null) feed.clear(approvalKey(requestId));
     else if (t) feed.add(approvalNotice(config, t, agent, requestId, what));
   } });
-const app = createApp(config, hub, store, webRoot, { chat, beeper, mail, replies, shares, agentRun: (op, args, author) => ops.run(op, args, author), memos, vault, tasks, habits, webPush, projects, feed });
+const app = createApp(config, hub, store, webRoot, { chat, beeper, mail, browser, replies, shares, agentRun: (op, args, author) => ops.run(op, args, author), memos, vault, tasks, habits, webPush, projects, feed });
 
 export default {
   hostname: config.host,

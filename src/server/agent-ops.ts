@@ -8,6 +8,7 @@ import { MemoError, type MemoStore } from "./memos";
 import type { ProjectStore } from "./projects";
 import { beeperChatOf } from "./beeper";
 import { mailTargetOf } from "./mail";
+import { BrowserError, type BrowserSessions } from "./browser";
 import type { ReplyDrafts } from "./replies";
 import { normalizeStatus, TaskError, type TaskStatus, type TaskStore } from "./tasks";
 
@@ -22,6 +23,8 @@ export class AgentOps {
     private projects: ProjectStore | null = null,
     /** 返信の下書き（入力欄に案を入れるだけ。送るのは画面から、オーナーだけ） */
     private replies: ReplyDrafts | null = null,
+    /** ブラウザカード（開く・閉じるだけ。操作はオーナーが画面から） */
+    private browser: BrowserSessions | null = null,
   ) {}
 
   run(op: string, a: Record<string, unknown>, author: string): unknown {
@@ -165,6 +168,36 @@ export class AgentOps {
       case "list": {
         const status = Array.isArray(a.status) ? (a.status as string[]).map((s) => (s === "dismissed" ? s : normalizeStatus(s))).filter((s): s is TaskStatus | "dismissed" => !!s) : undefined;
         return tasks.list({ status: status?.length ? status : undefined, source: str("source"), q: str("q"), limit: Number(a.limit) || 50 });
+      }
+      case "browser_open": {
+        // タスクの画面に出るブラウザを開く（非同期）。見る・操作するのはオーナーだけ（エージェントは開く・閉じる・移るまで）
+        if (!this.browser) throw new TaskError("ブラウザカードは使えない（サーバーに INKVAULT_BROWSER_CMD が無い）", 404);
+        const t = tasks.get(ref("id"));
+        if (!t) throw new TaskError("このタスクは無い", 404);
+        const url = str("url") ?? "";
+        const b = this.browser;
+        return b
+          .open(t.id, url)
+          .then((info) => {
+            tasks.comment(t.id, `ブラウザを開いた: ${info.url}`, author);
+            this.onTasks();
+            return { id: t.id, url: info.url, expiresAt: info.expiresAt, where: `タスク画面の「browser」タブ（#/todo/${t.id}）` };
+          })
+          .catch((e) => {
+            throw e instanceof BrowserError ? new TaskError(e.message, e.status === 400 || e.status === 404 ? e.status : 409) : e;
+          });
+      }
+      case "browser_close": {
+        if (!this.browser) throw new TaskError("ブラウザカードは使えない", 404);
+        const t = tasks.get(ref("id"));
+        if (!t) throw new TaskError("このタスクは無い", 404);
+        const b = this.browser;
+        const was = b.get(t.id);
+        return b.close(t.id, "エージェントが閉じた").then(() => {
+          if (was) tasks.comment(t.id, "ブラウザを閉じた", author);
+          this.onTasks();
+          return { id: t.id, closed: !!was };
+        });
       }
       case "reply_draft": {
         // 返信の案を、タスクの chat カードの入力欄に入れる。送らない（送る道はアプリの画面にしかない）
