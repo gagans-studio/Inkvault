@@ -58,6 +58,8 @@ export const config = {
   beeperCmd: env("INKVAULT_BEEPER_CMD"),
   /** メールに返信するコマンド（例: `sudo -n -u mailbroker /usr/local/bin/inkvault-mail`）。空なら、メールの返信欄は使えない */
   mailCmd: env("INKVAULT_MAIL_CMD"),
+  /** ブラウザカードの窓口コマンド（例: `sudo -n -u browserbroker /usr/local/bin/inkvault-browser`）。空ならブラウザカードは使えない */
+  browserCmd: env("INKVAULT_BROWSER_CMD"),
   /** 1回の返事を待つ上限（分）・同時に動かせる数 */
   chatMaxMin: Number(env("INKVAULT_CHAT_MAX_MIN", "15")),
   chatMaxRuns: Number(env("INKVAULT_CHAT_MAX_RUNS", "4")),

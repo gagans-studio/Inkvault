@@ -13,6 +13,7 @@ import { sharesRoutes } from "./routes/shares";
 import { tasksRoutes } from "./routes/tasks";
 import { taskChatRoutes } from "./routes/task-chat";
 import { beeperRoutes } from "./routes/beeper";
+import { browserRoutes } from "./routes/browser";
 import { memosRoutes } from "./routes/memos";
 import { projectsRoutes } from "./routes/projects";
 import { habitsRoutes } from "./routes/habits";
@@ -52,6 +53,7 @@ export function createApp(cfg: Config, hub: Hub, store: Store, webRoot: string, 
   tasksRoutes(ctx);
   taskChatRoutes(ctx);
   beeperRoutes(ctx);
+  browserRoutes(ctx);
   memosRoutes(ctx);
   projectsRoutes(ctx);
   habitsRoutes(ctx);

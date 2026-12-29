@@ -16,6 +16,7 @@ import type { TaskStore } from "../tasks";
 import type { TaskChat } from "../task-chat";
 import type { BeeperClient } from "../beeper";
 import type { MailClient } from "../mail";
+import type { BrowserSessions } from "../browser";
 import type { ReplyDrafts } from "../replies";
 
 /** アプリにつなぐ部品。無いものは、その機能だけ使えない */
@@ -30,6 +31,8 @@ export interface AppServices {
   /** Beeper への返信（読む・送る）。コマンドが設定されていなければ無し */
   beeper?: BeeperClient;
   mail?: MailClient;
+  /** エージェントが開いたブラウザ（タスクごとに最大1つ）。コマンドが設定されていなければ無し */
+  browser?: BrowserSessions;
   /** 返信の下書き（エージェントの案・書きかけ） */
   replies?: ReplyDrafts;
   projects?: ProjectStore;
@@ -37,7 +40,7 @@ export interface AppServices {
   webPush?: WebPush;
   feed?: NotifyFeed;
   /** エージェントの書き込み（MCP の窓口が使う）。op・引数・書き手の名前 */
-  agentRun?: (op: string, args: Record<string, unknown>, author: string) => unknown;
+  agentRun?: (op: string, args: Record<string, unknown>, author: string) => unknown | Promise<unknown>;
 }
 
 export interface RouteContext extends AppServices {
