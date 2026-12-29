@@ -1,4 +1,5 @@
 // 通知（APK の流れ）と、反応がないときの再通知。
+import { cardPath } from "../shared/card-path";
 import type { Card } from "../shared/types";
 import type { Config } from "./config";
 import type { NotifyFeed } from "./notify-feed";
@@ -17,7 +18,7 @@ export function cardNotice(cfg: Config, card: Card, attempt: number) {
     title: `${attempt > 1 ? "【再通知】" : ""}${AGENT_LABEL(cfg, card.agent)} · ${card.statusLabel}`,
     message: `${card.title}\n${card.body}`.slice(0, 1000),
     priority: attempt > 1 ? 5 : 4,
-    path: `#/card/${encodeURIComponent(card.key)}`,
+    path: cardPath(card.key),
     actions: quickOptions(card).map((o) => ({ label: o.label, option: o.id })),
   };
 }

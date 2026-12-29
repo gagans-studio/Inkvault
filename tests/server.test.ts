@@ -129,10 +129,11 @@ describe("通知", () => {
     return { n: new Notifier({ ...cfg, ...over }, store, feed), notices };
   }
 
-  test("カードの通知: 押すとカードを開く", () => {
+  test("カードの通知: 押すとそのタスクの詳細（#/todo/<番号>）を開く", () => {
     const { hub, keyA } = setup();
     const m = cardNotice(cfg, hub.cards().find((c) => c.key === keyA)!, 1);
-    expect(m.path).toBe(`#/card/${encodeURIComponent(keyA)}`);
+    expect(keyA).toMatch(/^apptask:\d+$/);
+    expect(m.path).toBe(`#/todo/${keyA.slice("apptask:".length)}`);
   });
 
   test("初回 → 再通知（間隔後）→ 回数を超えたら止まる", async () => {

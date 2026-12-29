@@ -6,6 +6,7 @@ import { Skeleton } from "./loading";
 import { ownerName } from "./identity";
 import { useHoldSwipe } from "./touch";
 import { isNewLook } from "./theme";
+import { cardPath } from "../shared/card-path";
 
 /** 1枚を見せる時間。上のバーがこの時間で 100% になったら次へ。中身が多いタスクの枚は長め */
 const slideMs = (s: ReportSlide) => (isHands(s) ? 12000 : 5000);
@@ -147,7 +148,7 @@ function Slide({ s, snap }: { s: ReportSlide; snap: Snapshot | null }) {
           {s.items.length === 0 && <div className="gh-rise text-base" style={delay(1)}>いまは何もありません</div>}
           <div className="flex flex-col gap-3.5 md:grid md:grid-cols-2 lg:grid-cols-3 [&>*]:min-w-0">
           {s.items.map((i, k) => (
-            <a key={i.key} href={`#/card/${encodeURIComponent(i.key)}`} className="gh-rise flex min-w-0 items-center gap-3 rounded-2xl bg-[#17171a] p-4 text-white shadow-[0_6px_18px_rgba(0,0,0,0.18)]" style={delay(k + 1)}>
+            <a key={i.key} href={cardPath(i.key)} className="gh-rise flex min-w-0 items-center gap-3 rounded-2xl bg-[#17171a] p-4 text-white shadow-[0_6px_18px_rgba(0,0,0,0.18)]" style={delay(k + 1)}>
               <span className="flex min-w-0 flex-1 flex-col gap-1.5">
                 <span className="truncate text-xs text-[#FFB27A]">{i.agent} · {i.label}</span>
                 <span className="line-clamp-3 break-words text-base font-bold">{i.title}</span>

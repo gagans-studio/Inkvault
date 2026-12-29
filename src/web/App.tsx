@@ -6,13 +6,12 @@ import { TopBar } from "./topbar";
 import { useStale } from "./version";
 import { Toaster } from "./touch";
 import { Loader } from "./loading";
+import { cardPath } from "../shared/card-path";
 import { useAbout } from "./identity";
 import type { Snapshot } from "../shared/types";
 
 // メモはエディタ（CodeMirror）が大きいので、開いたときに読み込む
 // ホームに要らない画面は、最初の読み込みから外す（起動のスクリプトを軽くする）。表示のあと手すきに先読みする
-const loadCardView = () => import("./CardView");
-const CardView = lazy(() => loadCardView().then((m) => ({ default: m.CardView })));
 const loadReport = () => import("./Report");
 const Report = lazy(() => loadReport().then((m) => ({ default: m.Report })));
 const loadSearch = () => import("./Search");
@@ -23,7 +22,7 @@ const loadSystem = () => import("./System");
 const System = lazy(() => loadSystem().then((m) => ({ default: m.System })));
 const loadWelcome = () => import("./Welcome");
 const Welcome = lazy(() => loadWelcome().then((m) => ({ default: m.Welcome })));
-const PRELOAD = [loadCardView, loadReport, loadSearch, loadShare, loadSystem, loadWelcome, () => import("./MemoPage"), () => import("./Projects"), () => import("./AppTasks"), () => import("./Memos")];
+const PRELOAD = [loadReport, loadSearch, loadShare, loadSystem, loadWelcome, () => import("./MemoPage"), () => import("./Projects"), () => import("./AppTasks"), () => import("./Memos")];
 const TasksScreen = lazy(() => import("./AppTasks").then((m) => ({ default: m.TasksScreen })));
 const VaultPage = lazy(() => import("./Vault").then((m) => ({ default: m.VaultPage })));
 const MemoListPage = lazy(() => import("./Memos").then((m) => ({ default: m.MemoListPage })));
@@ -111,8 +110,25 @@ function Routes() {
   );
 }
 
+function safeDecode(s: string): string {
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    return s;
+  }
+}
+
+/** 古いカードのリンクを、履歴に残さず今の行き先に置き換える */
+function LegacyCardLink({ to }: { to: string }) {
+  useEffect(() => {
+    location.replace(to);
+  }, [to]);
+  return <Loader />;
+}
+
 function Page({ hash, snap, online }: { hash: string; snap: Snapshot | null; online: boolean }) {
-  if (hash.startsWith("#/card/")) return <CardView snap={snap} cardKey={decodeURIComponent(hash.slice("#/card/".length))} />;
+  // カードの画面は廃止した。古い通知・リンク（#/card/…）は、そのタスクの詳細へ移す
+  if (hash.startsWith("#/card/")) return <LegacyCardLink to={cardPath(safeDecode(hash.slice("#/card/".length)))} />;
   if (hash === "#/report") return <Report snap={snap} />;
   const share = hash.match(/^#\/share\/([0-9a-f]{24}|error)/);
   if (share) return <Share id={share[1]} />;
