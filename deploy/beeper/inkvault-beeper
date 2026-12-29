@@ -8,6 +8,7 @@
   inkvault-beeper messages CHAT [LIMIT]   チャットの直近のやり取り（古い順）を JSON で
   inkvault-beeper send CHAT               標準入力の文を、そのチャットへ送る。送った先を JSON で
   inkvault-beeper media CHAT MSGID IDX    その発言の IDX 番目の添付を取り出す。1行目に JSON（mime・name・size）、改行のあと中身
+  inkvault-beeper react CHAT MSGID EMOJI    その発言に絵文字でリアクションする（unreact で外す）。送った先を JSON で
 
 CHAT は Beeper の localChatID（数字）か、チャット ID（!xxxx:beeper.local）。名前や検索語は受けない
 （beeper CLI は名前でも宛先を引くので、取り違えて別のチャットに送らないよう、ここで厳しく絞る）。
@@ -26,6 +27,8 @@ CHAT_RE = re.compile(r"[0-9]{1,9}|![A-Za-z0-9]{6,64}:[A-Za-z0-9.-]{1,64}")
 MAX_TEXT = 4000
 MXC_RE = re.compile(r"(local)?mxc://[A-Za-z0-9.-]+/[A-Za-z0-9._~-]+(\?[A-Za-z0-9._~=&%-]*)?")
 MSGID_RE = re.compile(r"[A-Za-z0-9_.:$!-]{1,120}")
+# リアクションのキー（絵文字）。空白・制御文字・先頭の - は受けない。長さは絵文字の組み合わせ（肌の色・旗・家族）が入る程度
+REACT_RE = re.compile(r"[^\s\x00-\x1f\x7f-][^\s\x00-\x1f\x7f]{0,15}")
 MAX_MEDIA = 25 * 1024 * 1024  # これより大きい添付はアプリに渡さない
 
 
@@ -164,8 +167,19 @@ def main():
         # --message=... の形で渡す（先頭が - の文をオプションと取り違えない）
         beeper(["send", "text", "--to", c["id"], f"--message={text}", "--wait"], False)
         print(json.dumps({"chat": c["id"], "title": c.get("title") or ""}, ensure_ascii=False))
+    elif len(a) == 4 and a[0] in ("react", "unreact"):
+        if not MSGID_RE.fullmatch(a[2]) or a[2].startswith("-"):
+            die(f"MSGID の形が違う: {a[2]!r}", 2)
+        if not REACT_RE.fullmatch(a[3]):
+            die(f"リアクションの形が違う: {a[3]!r}", 2)
+        c = resolve(a[1])
+        if c.get("isReadOnly"):
+            die("このチャットにはリアクションできない（読み取り専用）")
+        # --id=... --reaction=... の形で渡す（先頭が - の値をオプションと取り違えない）
+        beeper(["send", a[0], "--to", c["id"], f"--id={a[2]}", f"--reaction={a[3]}"], False)
+        print(json.dumps({"chat": c["id"], "title": c.get("title") or ""}, ensure_ascii=False))
     else:
-        die(__doc__.strip().splitlines()[0] + "\n使い方: messages CHAT [LIMIT] / send CHAT（文は標準入力） / media CHAT MSGID IDX", 2)
+        die(__doc__.strip().splitlines()[0] + "\n使い方: messages CHAT [LIMIT] / send CHAT（文は標準入力） / media CHAT MSGID IDX / react|unreact CHAT MSGID EMOJI", 2)
 
 
 if __name__ == "__main__":

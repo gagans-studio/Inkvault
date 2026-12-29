@@ -49,6 +49,8 @@ elif a[:2] == ["media", "download"]:
     sys.stdout.buffer.write(b"\xff\xd8\xff\xe0JPEGDATA" if a[2] == "mxc://local.beeper.com/ok1" else b"")
 elif a[:2] == ["send", "text"]:
     print(json.dumps({"success": True, "data": {"id": "9"}}))
+elif a[:2] in (["send", "react"], ["send", "unreact"]):
+    print(json.dumps({"success": True, "data": {"id": "10"}}))
 else:
     sys.stderr.write("unexpected " + " ".join(a)); sys.exit(2)
 """
@@ -144,6 +146,25 @@ class T(unittest.TestCase):
         self.assertEqual(self.run_cli("send", "1129", stdin=" \n").returncode, 2)
         self.assertEqual(self.run_cli("send", "1129", stdin="あ" * 4001).returncode, 2)
         self.assertEqual(self.calls(), [])
+
+    def test_react_正式なIDへ_絵文字はそのまま渡す_外すのは_unreact(self):
+        r = self.run_cli("react", "1129", "$ev1:beeper.local", "👍")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(json.loads(r.stdout), {"chat": "!abcdef1234:beeper.local", "title": "R.Sasaki"})
+        r = self.run_cli("unreact", "1129", "$ev1:beeper.local", "👍")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        sent = [c for c in self.calls() if c[0] == "send"]
+        self.assertEqual([c[1] for c in sent], ["react", "unreact"])
+        self.assertEqual(sent[0][2:5], ["--to", "!abcdef1234:beeper.local", "--id=$ev1:beeper.local"])
+        self.assertIn("--reaction=👍", sent[0])
+        self.assertNotIn("--read-only", sent[0])
+
+    def test_react_読み取り専用_取り違え_形の違うものには送らない(self):
+        for chat in ("500", "999", "777"):
+            self.assertNotEqual(self.run_cli("react", chat, "1", "👍").returncode, 0, chat)
+        for msg, emoji in (("-x", "👍"), ("1 2", "👍"), ("1", ""), ("1", "-x"), ("1", "a b"), ("1", "👍" * 17), ("1", "\n")):
+            self.assertEqual(self.run_cli("react", "1129", msg, emoji).returncode, 2, (msg, emoji))
+        self.assertFalse(any(c[0] == "send" for c in self.calls()))
 
     def test_知らない使い方は断る(self):
         self.assertEqual(self.run_cli().returncode, 2)
