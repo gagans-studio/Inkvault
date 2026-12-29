@@ -58,6 +58,7 @@ Android アプリは [Releases](../../../releases) から入れて、最初の�
 | `INKVAULT_HERMES_URL`・`INKVAULT_HERMES_DEFAULT_AGENT` | Hermes の API サーバーの住所（既定 `http://127.0.0.1:8642`）と、名前なしで呼ぶ（default プロファイルの）エージェント（既定 `mica`）。ほかは `/p/<名前>` |
 | `INKVAULT_BEEPER_CMD` | Beeper に返信するコマンド（例 `sudo -n -u beeperbroker /usr/local/bin/inkvault-beeper`）。空ならタスクの chat カードは使えない。`sudo bash deploy/beeper/install.sh` が、コマンドの設置・sudoers・この行を入れる |
 | `INKVAULT_BEEPER_INTAKE`・`INKVAULT_BEEPER_INTAKE_MIN` | `1` で、Beeper の未読を、見回りを待たずにタスクにする（`INKVAULT_BEEPER_CMD` が要る。既定は無効）。間隔（分、1〜60、既定5）。初回は「いま」から始め、積もっている未読は作らない。コマンドの `unread` を使うので、`deploy/beeper/install.sh` の再実行（sudoers の更新）が先に要る |
+| `INKVAULT_MAIL_INTAKE_ACCOUNTS`・`INKVAULT_MAIL_INTAKE_MIN` | メールの未読を、見回りを待たずにタスクにする（`INKVAULT_MAIL_CMD` が要る）。取り込むアカウント名をカンマ区切りで（例 `personal`。空なら無効）。間隔（分、1〜60、既定5）。初回は「いま」から（積もっている未読では作らない）。既読にはしない。同じメールのタスクは終わっていても作り直さない。`deploy/mail/install.sh` を流し直して `unread` を許可する |
 | `INKVAULT_MAIL_CMD` | メールに返信するコマンド（例 `sudo -n -u mailbroker /usr/local/bin/inkvault-mail`）。空ならメールのタスクの chat は返信できない。`sudo bash deploy/mail/install.sh` が、コマンドの設置・sudoers・この行を入れる。返信できるのは、タスクの元の ID（`--key`）が `<アカウント名>:<メールの番号>`（例 `personal:11045`）のものだけ |
 | `INKVAULT_BROWSER_CMD` | ブラウザカードの窓口コマンド（例 `sudo -n -u browserbroker /usr/local/bin/inkvault-browser`）。空ならブラウザカードは使えない。Chromium を入れてから `sudo bash deploy/browser/install.sh`（ユーザー・コマンド・sudoers・この行を入れる） |
 | `INKVAULT_CHAT_MAX_MIN`・`INKVAULT_CHAT_MAX_RUNS` | 1回の返事を待つ上限（既定15分）・同時に動かせる数（既定4） |
