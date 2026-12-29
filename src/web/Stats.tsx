@@ -1,5 +1,6 @@
 // 統計（左のメニューの「統計」）: 期間の数字5つと1枚の累計グラフ、よく使ったタグ。習慣のチェックと草は習慣の画面（Habits.tsx）。
 import { type ReactNode, useEffect, useState } from "react";
+import { LoadError } from "./AutoRetry";
 import type { Habit, HabitOverview, StatsRange, StatsReport } from "../shared/types";
 import { StatsChart, cumulative } from "./stats-chart";
 import { Skeleton } from "./loading";
@@ -112,6 +113,7 @@ export function Stats() {
   const [stats, setStats] = useState<StatsReport | null>(null);
   const [habits, setHabits] = useState<Habit[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [bump, setBump] = useState(0);
   useEffect(() => {
     let live = true;
     fetch(`/api/stats?range=${range}`)
@@ -121,7 +123,7 @@ export function Stats() {
     return () => {
       live = false;
     };
-  }, [range]);
+  }, [range, bump]);
   // 習慣の最長連続日数（「習慣」の数字の下）に使う
   useEffect(() => {
     fetch("/api/habits")
@@ -132,7 +134,7 @@ export function Stats() {
   return (
     <Page title="統計" current="#/stats" right={<RangeTabs range={range} onChange={setRange} />}>
       <div className="mx-auto flex max-w-[1120px] flex-col gap-3 px-4 pb-8 pt-2">
-        {error && <div className="rounded-lg bg-orange-soft px-3 py-2 text-xs text-orange-ink" role="alert">{error}</div>}
+        {error && <LoadError error={error} onRetry={() => setBump((x) => x + 1)} />}
         {!stats && !error && <Skeleton />}
         {stats && <Overview r={stats} habits={habits} />}
         {stats && stats.tags.length > 0 && (

@@ -199,12 +199,21 @@ export class AgentOps {
           return { id: t.id, closed: !!was };
         });
       }
+      case "chat_attach": {
+        // chat カード（返信欄）の宛先を付ける・付け替える・外す（ref: null か空で外す）。元（source）は変えない。送る道は画面だけのまま
+        const t = tasks.get(ref("id"));
+        if (!t) throw new TaskError("このタスクは無い", 404);
+        if (a.ref !== null && typeof a.ref !== "string") throw new TaskError("ref は文字（Beeper は 120 か 120:24379、メールは personal:11045）。外すなら null", 400);
+        const next = tasks.update(t.id, { chatRef: a.ref as string | null }, author);
+        this.onTasks();
+        return { id: next.id, chatRef: next.chatRef ?? null };
+      }
       case "reply_draft": {
         // 返信の案を、タスクの chat カードの入力欄に入れる。送らない（送る道はアプリの画面にしかない）
         if (!this.replies) throw new TaskError("返信の下書きは使えない", 404);
         const t = tasks.get(ref("id"));
         if (!t) throw new TaskError("このタスクは無い", 404);
-        if (!beeperChatOf(t) && !mailTargetOf(t)) throw new TaskError("返信先が決まらないタスク（Beeper は source が beeper で key が <チャット ID>:<メッセージ ID>、メールは source が mail で key が <アカウント名>:<メールの番号> の形のものだけ）", 400);
+        if (!beeperChatOf(t) && !mailTargetOf(t)) throw new TaskError("返信先が決まらないタスク（Beeper は source が beeper で key が <チャット ID>:<メッセージ ID>、メールは source が mail で key が <アカウント名>:<メールの番号> の形のもの。それ以外は chat_attach で返信先を付けてから）", 400);
         // mode: set（置き換え。既定）・append（いまの案の後ろに足す）・replace（案の中の find を text に書き換える）・clear（取り下げる）
         const mode = str("mode") ?? "set";
         const cur = this.replies.get(t.id)?.text ?? "";

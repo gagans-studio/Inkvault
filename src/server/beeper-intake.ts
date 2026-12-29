@@ -44,7 +44,7 @@ export function describeChat(c: UnreadChat): { title: string; body: string } | n
 export class BeeperIntake {
   constructor(
     private beeper: { unread(limit?: number, since?: Date): Promise<UnreadChat[]> },
-    private tasks: Pick<TaskStore, "upsert" | "hasOpenByKeyPrefix">,
+    private tasks: Pick<TaskStore, "upsert" | "hasOpenByKeyPrefix" | "hasOpenByChatRef">,
     private settings: Pick<AppSettings, "get" | "set">,
     private now: () => number = Date.now,
     private maxPerPoll = MAX_PER_POLL,
@@ -76,7 +76,8 @@ export class BeeperIntake {
         continue;
       }
       // 返信欄が使えるキーの形は <チャット>:<発言> の数字だけ（beeperChatOf）。同じチャットに開いたタスクがあれば、続きは別にしない
-      if (this.tasks.hasOpenByKeyPrefix("beeper", c.chat)) {
+      // あとから chat カードにそのチャットを付けたタスク（chat_ref）も同じ扱い
+      if (this.tasks.hasOpenByKeyPrefix("beeper", c.chat) || this.tasks.hasOpenByChatRef(c.chat)) {
         r.skipped++;
         continue;
       }

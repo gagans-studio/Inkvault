@@ -55,6 +55,14 @@ export function startKeyboardWatch() {
   addEventListener("focusin", update);
   // 欄から欄へ移るときに一瞬閉じないよう、focusout は次のフレームで見る
   addEventListener("focusout", () => requestAnimationFrame(update));
+  // アプリを離れて戻ったとき: 裏にいる間に領域の値が古くなる（縮んだ高さが残る）。戻ったら測り直す（何度か、落ち着くまで）
+  const settleLater = () => {
+    if (document.visibilityState !== "visible") return;
+    base = vv.height;
+    for (const ms of [0, 150, 500]) setTimeout(update, ms);
+  };
+  document.addEventListener("visibilitychange", settleLater);
+  addEventListener("pageshow", settleLater);
   addEventListener("orientationchange", () => {
     base = 0;
     setTimeout(update, 300);

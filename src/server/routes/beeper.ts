@@ -37,7 +37,8 @@ export function beeperRoutes({ app, hub, tasks, beeper, mail, replies }: RouteCo
     try {
       const { task, chat, mailTo } = target(idOf(c.req.param("id")));
       const draft = replies?.get(task.id) ?? null;
-      if (task.source === "mail") {
+      // あとから付けた宛先（chat_ref）があればそれ。無ければ元（source）で決める
+      if (mailTo || (!task.chatRef && task.source === "mail")) {
         if (!mailTo) return c.json({ enabled: false, reason: "返信するメールを、元の ID から決められない（<アカウント名>:<メールの番号> の形のものだけ返信できます）", chat: null, messages: [], draft });
         if (!mail) return c.json({ enabled: false, reason: "サーバーでメールの返信が設定されていない（INKVAULT_MAIL_CMD）", chat: null, messages: [], draft });
         const key = `${mailTo.account}:${mailTo.id}`;
@@ -48,7 +49,7 @@ export function beeperRoutes({ app, hub, tasks, beeper, mail, replies }: RouteCo
           return c.json({ enabled: true, chat: key, title: "", network: `メール（${mailTo.account}）`, kind: "single", messages: [], error: e instanceof Error ? e.message : String(e), draft });
         }
       }
-      if (!chat) return c.json({ enabled: false, reason: task.source === "beeper" ? "返信先のチャットを、元の ID から決められない" : "Beeper のタスクではない", chat: null, messages: [], draft });
+      if (!chat) return c.json({ enabled: false, reason: task.chatRef ? "chat の宛先を決められない（付け直してください）" : task.source === "beeper" ? "返信先のチャットを、元の ID から決められない" : "返信先が付いていない（meta の chat から付けられます）", chat: null, messages: [], draft });
       if (!beeper) return c.json({ enabled: false, reason: "サーバーで Beeper の返信が設定されていない（INKVAULT_BEEPER_CMD）", chat, messages: [], draft });
       try {
         const th = await beeper.messages(chat, 30);
@@ -59,6 +60,22 @@ export function beeperRoutes({ app, hub, tasks, beeper, mail, replies }: RouteCo
       }
     } catch (e) {
       return fail(e);
+    }
+  });
+
+  // chat カードに付けるチャットの候補（読み取りだけ）。いまは Beeper の未読のあるチャット。
+  // 候補に無いチャット・メールは、画面で宛先（`120` や `personal:11045`）を直接入れて付ける
+  app.get("/api/chat-candidates", async (c) => {
+    if (!beeper) return c.json({ enabled: false, reason: "サーバーで Beeper が設定されていない（INKVAULT_BEEPER_CMD）", chats: [] });
+    try {
+      const list = await beeper.unread(30);
+      const chats = list
+        .filter((x) => !x.archived)
+        .sort((a, b) => b.lastActivity.localeCompare(a.lastActivity))
+        .map((x) => ({ ref: x.last ? `beeper:${x.chat}:${x.last.id}` : `beeper:${x.chat}`, chat: x.chat, title: x.title, network: x.network, unread: x.unread, muted: x.muted, readOnly: x.readOnly, lastText: x.last?.text.slice(0, 80) ?? "", lastActivity: x.lastActivity }));
+      return c.json({ enabled: true, chats });
+    } catch (e) {
+      return c.json({ enabled: true, chats: [], error: e instanceof Error ? e.message : String(e) });
     }
   });
 

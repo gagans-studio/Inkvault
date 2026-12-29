@@ -1,6 +1,7 @@
 // メモ（TASK-174）。Obsidian に寄せた見た目: 一覧は静かな行の並び（広い画面では左にプロジェクトとタグ）、
 // 1件は開いたらそのまま書ける（ライブプレビュー・自動保存）。題は大きく、プロジェクトとタグはプロパティ欄に。
 import { lazy, type ReactNode, Suspense, useEffect, useRef, useState } from "react";
+import { LoadError } from "./AutoRetry";
 import { memoRef } from "../shared/memo-ref";
 import type { MemoList, MemoSummary } from "../shared/types";
 import { PageHead } from "./pagehead";
@@ -332,7 +333,7 @@ export function MemoListPage({ open }: { open?: number | "new" }) {
               </PopButton>
             </div>
             <div className="relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden pb-6">
-              {error && <div className="mx-4 mt-2 rounded-lg bg-orange-soft px-3 py-2 text-xs text-orange-ink" role="alert">{error}</div>}
+              {error && <LoadError className="mx-4 mt-2" error={error} onRetry={() => setBump((x) => x + 1)} />}
               {!list && !error && <Skeleton />}
               {list && memos.length === 0 && (
                 <div className="flex flex-col items-center gap-3 px-6 pt-16 text-center">

@@ -1,6 +1,7 @@
 // 習慣: チェック（直近7日・連続日数）とこの半年の草。統計（期間の数字・グラフ・タグ）は Stats.tsx の別ページ。
 // 習慣のチェックはここと、レポートからできる。
 import { type PointerEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { LoadError } from "./AutoRetry";
 import type { Habit, HabitOverview } from "../shared/types";
 import { Skeleton } from "./loading";
 import { json } from "./memo-light";
@@ -305,7 +306,7 @@ export function Habits() {
   return (
     <Page title="習慣" current="#/habits">
       <div className="mx-auto flex max-w-[1120px] flex-col gap-3 px-4 pb-8 pt-2">
-        {error && <div className="rounded-lg bg-orange-soft px-3 py-2 text-xs text-orange-ink" role="alert">{error}</div>}
+        {error && <LoadError error={error} onRetry={load} />}
         {!ov && !error && <Skeleton />}
         {ov && (
           <div className="grid min-w-0 grid-cols-1 gap-3 lg:grid-cols-2">

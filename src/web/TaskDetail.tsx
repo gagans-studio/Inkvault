@@ -10,7 +10,9 @@ import { AliasField, BodyEditor, MdInsertButton, TagField } from "./memo-fields"
 import { insertMarkdown } from "./live-preview";
 import { Icon, ago } from "./ui";
 import { STATUS_LABEL, SOURCE_LABEL, taskDot, dueLabel, DUE_CLS, TaskRow, CheckDot } from "./TaskRow";
-import { DueSheet, ProjectSheet } from "./QuickPickers";
+import { ChatSheet, DueSheet, ProjectSheet } from "./QuickPickers";
+import { chatRefLabel } from "../shared/chat-ref";
+import { LoadError } from "./AutoRetry";
 import { AddField } from "./AddField";
 import { createTask, fetchTask, patchTask } from "./task-db";
 import { CopyRef } from "./touch";
@@ -248,7 +250,7 @@ export function TaskDetail({ id, snap, onChanged, onBack }: { id: number; snap: 
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState<"idle" | "dirty" | "saving" | "saved" | "error">("idle");
   const [comment, setComment] = useState("");
-  // 下の付箋（agent・chat・meta・log）が画面の下から占める高さ。本文が隠れないように余白にする
+  // 下の付箋（agent・browser・chat・meta）が画面の下から占める高さ。本文が隠れないように余白にする
   const [dockPx, setDockPx] = useState(48);
   const viewRef = useRef<EditorView | null>(null);
   // 本文を書いている間（とメニューを開いている間）だけ、右下に Markdown の差し込みボタンを出す
@@ -258,7 +260,7 @@ export function TaskDetail({ id, snap, onChanged, onBack }: { id: number; snap: 
   const [offlineView, setOfflineView] = useState(false);
   const browserOpen = useBrowserOpen(id, offlineView);
   const base = useRef<number | undefined>(undefined);
-  const pending = useRef<{ title?: string; body?: string; project?: string | null; due?: string | null; tags?: string[]; aliases?: string[] }>({});
+  const pending = useRef<{ title?: string; body?: string; project?: string | null; due?: string | null; tags?: string[]; aliases?: string[]; chatRef?: string | null }>({});
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const load = useCallback(async () => {
@@ -326,7 +328,7 @@ export function TaskDetail({ id, snap, onChanged, onBack }: { id: number; snap: 
     await flush();
     await patch({ status: toDone ? "done" : "todo" });
   };
-  const [pick, setPick] = useState<"project" | "due" | null>(null);
+  const [pick, setPick] = useState<"project" | "due" | "chat" | null>(null);
   const emojis = useProjectEmojis();
 
   const sendComment = async () => {
@@ -361,7 +363,7 @@ export function TaskDetail({ id, snap, onChanged, onBack }: { id: number; snap: 
       </div>
       <div className="relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-4 [overflow-wrap:anywhere] md:px-10" style={{ paddingBottom: dockPx + 24 }}>
         <div className="mx-auto w-full max-w-[860px]">
-          {error && <div className="mb-3 rounded-lg bg-orange-soft px-3 py-2 text-xs text-orange-ink" role="alert">{error}</div>}
+          {error && (!task ? <LoadError className="mb-3" error={error} onRetry={() => { setError(null); return load(); }} /> : <div className="mb-3 rounded-lg bg-orange-soft px-3 py-2 text-xs text-orange-ink" role="alert">{error}</div>)}
           {offlineView && <div className="mb-3 rounded-lg bg-chip px-3 py-2 text-xs text-ink-2">オフラインです。題・本文・期日・状態は端末に残して、つながったら送ります。記録・コメント・つながりはオンラインのときだけ使えます。</div>}
           {!task && !error && <Skeleton />}
           {task && (
@@ -411,18 +413,18 @@ export function TaskDetail({ id, snap, onChanged, onBack }: { id: number; snap: 
           )}
         </div>
       </div>
-      {/* 画面の下に貼り付いた付箋（agent / chat / meta / log）。agent＝エージェントとの会話、chat＝新しい連絡への返信（返信できるタスクだけ）。タップか指で引いて、好きな高さまで開く */}
+      {/* 画面の下に貼り付いた付箋（agent / browser / chat / meta）。agent＝エージェントとの会話、browser＝エージェントが開いたブラウザ、chat＝連絡への返信（返信先があるタスクだけ。meta の chat で後から付けられる）、meta＝項目・つながり・履歴（以前の log を統合）。タップか指で引いて、好きな高さまで開く */}
       {task && (
         <FolderDock
-          key={`${id}:${offlineView}:${task.source === "beeper" || task.source === "mail"}:${browserOpen}`}
+          key={id}
           onOccupy={setDockPx}
           memoryKey={dockMemoryKey(id)}
           tabs={[
             ...(offlineView ? [] : [{ id: "agent", label: "agent", fill: true, node: <TaskChat taskId={id} creator={task.createdBy} /> }]),
             // エージェントがブラウザを開いている間だけ出る（ライブで見る・操作する）
             ...(browserOpen && !offlineView ? [{ id: "browser", label: "browser", fill: true, open: 0.85, node: <BrowserCard taskId={id} /> }] : []),
-            // 新しい連絡（Beeper・メール）への返信。連絡の元のタスクにだけ付く
-            ...(offlineView || (task.source !== "beeper" && task.source !== "mail")
+            // 新しい連絡（Beeper・メール）への返信。連絡の元のタスクか、meta の chat で宛先を付けたタスクにだけ付く（付けると横から滑り込む）
+            ...(offlineView || (!task.chatRef && task.source !== "beeper" && task.source !== "mail")
               ? []
               : [
                   {
@@ -471,6 +473,14 @@ export function TaskDetail({ id, snap, onChanged, onBack }: { id: number; snap: 
                     {d && <span className={`text-[12px] ${DUE_CLS[d.tone]}`}>{d.text}</span>}
                   </button>
                 </div>
+                {!offlineView && (
+                  <div className="flex items-center gap-3">
+                    <span className="flex w-28 flex-none items-center gap-2 text-mute"><Icon name="chat" size={14} />chat</span>
+                    <button onClick={() => setPick("chat")} className="flex min-h-8 min-w-0 items-center rounded-lg px-2 text-left hover:bg-chip/60" aria-label={`chat の宛先: ${task.chatRef ? chatRefLabel(task.chatRef) : "なし"}`}>
+                      <span className={`truncate ${task.chatRef ? "text-ink" : "text-mute"}`}>{task.chatRef ? chatRefLabel(task.chatRef) : task.source === "beeper" || task.source === "mail" ? "元の連絡（付け替えられます）" : "なし（Beeper・メールを付けられます）"}</span>
+                    </button>
+                  </div>
+                )}
                 {task.url && task.source !== "imported" && (
                   <div className="flex items-center gap-3">
                     <span className="flex w-28 flex-none items-center gap-2 text-mute">リンク</span>
@@ -484,14 +494,8 @@ export function TaskDetail({ id, snap, onChanged, onBack }: { id: number; snap: 
 
 
                 {links && <LinksSection id={id} task={task} links={links} mentions={mentions} snap={snap} onChanged={(l, ev) => { setLinks(l); if (ev) setEvents(ev); onChanged(); }} />}
-                </div>
-              ),
-            },
-            {
-              id: "log",
-              label: "log",
-              node: (
-                <div className="pt-1">
+                {/* 履歴（以前の log）。コメントを残せる */}
+                <div className="mb-2 mt-4 text-[12px] font-semibold text-mute">履歴</div>
                 <div className="mb-3 flex items-center gap-2 rounded-lg border border-line-2 bg-panel px-3">
                   <input
                     value={comment}
@@ -520,6 +524,7 @@ export function TaskDetail({ id, snap, onChanged, onBack }: { id: number; snap: 
         />
       )}
       {pick === "project" && task && <ProjectSheet projects={projectNames} value={task.project ?? ""} onPick={(v) => edit({ project: v || null })} onClose={() => setPick(null)} />}
+      {pick === "chat" && task && <ChatSheet value={task.chatRef ?? null} onPick={(v) => edit({ chatRef: v })} onClose={() => setPick(null)} />}
       {pick === "due" && task && <DueSheet value={task.due} onPick={(v) => edit({ due: v })} onClose={() => setPick(null)} />}
     </div>
   );

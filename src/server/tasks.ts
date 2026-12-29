@@ -11,6 +11,7 @@ import { normalizeTags } from "./memos";
 import { normalizeAliases } from "../shared/aliases";
 import { normalizeChoices } from "../shared/choices";
 import { SearchIndex } from "./search";
+import { chatRefLabel, normalizeChatRef } from "../shared/chat-ref";
 import { type TaskStatus, TASK_STATUSES, LEGACY_DISMISSED, LEGACY_OPEN, normalizeStatus, REVIEW_DAYS, statusLabel, OPEN, type Task, type TaskEvent, TaskError, type TaskInput, GONE, type UpsertResult, NAME_RE, STATUS_LABEL, KINDS, clean, LOOSE_KEY_SOURCES, keyParts, sameLooseKey, titleScore, TITLE_WINDOW_MS, TAGS, OPEN_CHILDREN, type Row, toTask } from "./task-model";
 import { config } from "./config";
 import { localDay, tzOffsetMs } from "../shared/time";
@@ -99,6 +100,8 @@ export class TaskStore {
     if (!cols.includes("unread")) db.exec("ALTER TABLE tasks ADD COLUMN unread INTEGER NOT NULL DEFAULT 0");
     if (!cols.includes("review_at")) db.exec("ALTER TABLE tasks ADD COLUMN review_at TEXT");
     if (!cols.includes("slept")) db.exec("ALTER TABLE tasks ADD COLUMN slept INTEGER NOT NULL DEFAULT 0");
+    // chat カードの宛先。元（source / source_key）とは別に持つ（あとから付けられる）
+    if (!cols.includes("chat_ref")) db.exec("ALTER TABLE tasks ADD COLUMN chat_ref TEXT");
     db.exec(`UPDATE tasks SET status = 'todo' WHERE status IN (${LEGACY_OPEN.map((x) => `'${x}'`).join(",")})`);
     db.query("UPDATE tasks SET review_at = ? WHERE status = 'todo' AND due IS NULL AND review_at IS NULL").run(this.reviewDay(Date.now()));
     db.exec(`
@@ -207,6 +210,11 @@ export class TaskStore {
   hasOpenByKeyPrefix(source: string, prefix: string): boolean {
     const like = `${prefix.replace(/[\\%_]/g, "\\$&")}:%`;
     return !!this.db.query("SELECT 1 FROM tasks WHERE source = ? AND source_key LIKE ? ESCAPE '\\' AND status <> 'done' LIMIT 1").get(source, like);
+  }
+
+  /** そのチャットを chat カードの宛先にした、まだ終わっていないタスクがあるか（取り込みが同じチャットのタスクを増やさない） */
+  hasOpenByChatRef(chat: string): boolean {
+    return !!this.db.query("SELECT 1 FROM tasks WHERE (chat_ref = ? OR chat_ref LIKE ?) AND status <> 'done' LIMIT 1").get(`beeper:${chat}`, `beeper:${chat}:%`);
   }
 
   bySource(source: string, key: string): Task | null {
@@ -415,7 +423,7 @@ export class TaskStore {
    */
   update(
     id: number,
-    patch: { title?: string; body?: string; project?: string | null; due?: string | null; status?: TaskStatus; tags?: string[]; aliases?: string[]; note?: string; baseUpdatedAt?: number; /** 寝かせる日（YYYY-MM-DD）。null で起こす（見直しの日を今日から数え直す） */ sleepUntil?: string | null },
+    patch: { title?: string; body?: string; project?: string | null; due?: string | null; status?: TaskStatus; tags?: string[]; aliases?: string[]; note?: string; /** chat カードの宛先（形は shared/chat-ref.ts）。null か空で外す */ chatRef?: string | null; baseUpdatedAt?: number; /** 寝かせる日（YYYY-MM-DD）。null で起こす（見直しの日を今日から数え直す） */ sleepUntil?: string | null },
     author: string,
     now = Date.now(),
   ): Task {
@@ -438,6 +446,13 @@ export class TaskStore {
       if (tags.join("\n") !== cur.tags.join("\n")) changed.push(`タグ → ${tags.length ? tags.map((t) => `#${t}`).join(" ") : "未仕訳"}`);
       const aliases = patch.aliases !== undefined ? normalizeAliases(patch.aliases) : (cur.aliases ?? []);
       if (aliases.join("\n") !== (cur.aliases ?? []).join("\n")) changed.push(`エイリアス → ${aliases.length ? aliases.join("、") : "なし"}`);
+      let chatRef = cur.chatRef ?? null;
+      if (patch.chatRef !== undefined) {
+        const raw = (patch.chatRef ?? "").trim();
+        chatRef = raw ? normalizeChatRef(raw) : null;
+        if (raw && !chatRef) throw new TaskError("chat の宛先の形が違う（Beeper は 120 か 120:24379、メールは personal:11045）", 400);
+        if (chatRef !== (cur.chatRef ?? null)) changed.push(`chat → ${chatRef ? chatRefLabel(chatRef) : "外した"}`);
+      }
       const statusChanged = status !== cur.status;
       // 見直し: 期日があれば無い。期日を外した・Todo に戻した・起こしたときは今日から数え直す。寝かせると、その日まで薄く出す
       const sleepUntil = patch.sleepUntil !== undefined ? (patch.sleepUntil ? clean(patch.sleepUntil) : null) : undefined;
@@ -466,6 +481,7 @@ export class TaskStore {
         .run(title, body, this.projectId(project, at), due, status, at, statusChanged ? 1 : 0, at, reviewAt, slept ? 1 : 0, id);
       if (patch.tags !== undefined) this.setTags(id, tags);
       if (patch.aliases !== undefined) this.db.query("UPDATE tasks SET aliases = ? WHERE id = ?").run(JSON.stringify(aliases), id);
+      if (patch.chatRef !== undefined) this.db.query("UPDATE tasks SET chat_ref = ? WHERE id = ?").run(chatRef, id);
       if (changed.length) this.event(id, "update", author, changed.join("・"), at);
       if (statusChanged || patch.note?.trim()) this.event(id, "decide", author, [statusChanged ? statusLabel(status) : "", patch.note?.trim() ?? ""].filter(Boolean).join(": "), at);
       return this.fresh(id);

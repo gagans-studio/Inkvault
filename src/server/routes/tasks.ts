@@ -95,6 +95,7 @@ export function tasksRoutes({ app, hub, memos, tasks }: RouteContext) {
           tags: Array.isArray(b.tags) ? (b.tags as unknown[]).filter((x): x is string => typeof x === "string") : undefined,
           aliases: Array.isArray(b.aliases) ? (b.aliases as unknown[]).filter((x): x is string => typeof x === "string") : undefined,
           note: str("note"),
+          chatRef: typeof b.chatRef === "string" || b.chatRef === null ? (b.chatRef as string | null) : undefined,
           sleepUntil: typeof b.sleepUntil === "string" || b.sleepUntil === null ? (b.sleepUntil as string | null) : undefined,
           baseUpdatedAt: typeof b.baseUpdatedAt === "number" ? b.baseUpdatedAt : undefined,
         },
