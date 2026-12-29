@@ -424,6 +424,7 @@ export function TaskDetail({ id, snap, onChanged, onBack }: { id: number; snap: 
                     id: "chat",
                     label: "chat",
                     fill: true,
+                    open: 0.8,
                     node: (
                       <TaskReply
                         taskId={id}
