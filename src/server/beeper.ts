@@ -1,18 +1,8 @@
 // Beeper への返信。読む（チャットの直近のやり取り）と送るの2つだけ。
 // 実際に Beeper を動かすのは別のコマンド（deploy/beeper/inkvault-beeper。beeperbroker ユーザーで動き、鍵はそちらにだけある）。
 // ここは「どのチャットか」を決めて、そのコマンドを呼ぶだけ。呼び口は画面用ルート（Tailscale の本人確認の内側）だけで、MCP（エージェント）には送る道を作らない。
+import { toThread, type ReplyThread } from "../shared/beeper-chat";
 import type { AppTask } from "../shared/types";
-
-export interface BeeperMessage {
-  id: string;
-  sender: string;
-  /** オーナー自身が送ったもの */
-  mine: boolean;
-  text: string;
-  /** ISO 8601 */
-  at: string;
-  type: string;
-}
 
 export class BeeperError extends Error {
   constructor(
@@ -72,10 +62,9 @@ export class BeeperClient {
     }
   }
 
-  /** チャットの直近のやり取り（古い順） */
-  async messages(chat: string, limit = 30): Promise<BeeperMessage[]> {
-    const v = (await this.call(["messages", chat, String(Math.min(Math.max(limit, 1), 100))])) as { messages?: BeeperMessage[] };
-    return Array.isArray(v.messages) ? v.messages : [];
+  /** チャットの直近のやり取り（古い順）。本文は平文に整えて返す */
+  async messages(chat: string, limit = 30): Promise<ReplyThread> {
+    return toThread((await this.call(["messages", chat, String(Math.min(Math.max(limit, 1), 100))])) as object);
   }
 
   /** テキストを送る。送った先のチャット名などは、コマンドが返す */

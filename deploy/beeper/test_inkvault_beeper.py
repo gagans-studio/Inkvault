@@ -16,7 +16,7 @@ import json, os, sys
 a = sys.argv[1:]
 open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "log"), "a").write(json.dumps(a, ensure_ascii=False) + "\n")
 CHATS = {
-    "1129": {"id": "!abcdef1234:beeper.local", "localChatID": "1129", "title": "R.Sasaki", "isReadOnly": False},
+    "1129": {"id": "!abcdef1234:beeper.local", "localChatID": "1129", "title": "R.Sasaki", "network": "LINE", "type": "single", "isReadOnly": False},
     "!abcdef1234:beeper.local": {"id": "!abcdef1234:beeper.local", "localChatID": "1129", "title": "R.Sasaki", "isReadOnly": False},
     "500": {"id": "!ro00000000:beeper.local", "localChatID": "500", "title": "お知らせ", "isReadOnly": True},
     # 取り違え: 数字で引いたのに、別のチャットが返ってくる（名前の検索に当たった場合など）
@@ -30,8 +30,14 @@ if a[:2] == ["chats", "show"]:
 elif a[:2] == ["messages", "list"]:
     print(json.dumps({"success": True, "data": [
         {"id": "2", "senderName": "R.Sasaki", "isSender": False, "text": "あとで", "timestamp": "2026-12-29T02:00:00Z", "type": "TEXT"},
-        {"id": "1", "senderName": "me", "isSender": True, "text": "はい", "timestamp": "2026-12-29T01:00:00Z", "type": "TEXT"},
+        {"id": "1", "senderName": "me", "isSender": True, "senderID": "@me:b", "text": "はい", "timestamp": "2026-12-29T01:00:00Z", "type": "TEXT"},
         {"id": "3", "senderName": "x", "isSender": False, "text": "消した", "timestamp": "2026-12-29T03:00:00Z", "type": "TEXT", "isDeleted": True},
+        {"id": "4", "senderName": "me", "senderID": "@me:b", "isSender": True, "type": "REACTION", "isHidden": True, "linkedMessageID": "2", "timestamp": "2026-12-29T02:01:00Z"},
+        {"id": "5", "senderName": "R.Sasaki", "senderID": "@r:b", "isSender": False, "text": "<b>返信</b><br>です", "timestamp": "2026-12-29T02:02:00Z", "type": "TEXT", "linkedMessageID": "1",
+         "reactions": [
+             {"participantID": "@me:b", "emoji": True, "reactionKey": "👍"},
+             {"participantID": "@r:b", "emoji": True, "reactionKey": "👍"},
+             {"participantID": "@r:b", "emoji": False, "reactionKey": "mxc://x/y"}]},
     ]}))
 elif a[:2] == ["send", "text"]:
     print(json.dumps({"success": True, "data": {"id": "9"}}))
@@ -63,9 +69,16 @@ class T(unittest.TestCase):
         r = self.run_cli("messages", "1129", "10")
         self.assertEqual(r.returncode, 0, r.stderr)
         v = json.loads(r.stdout)
-        self.assertEqual([m["id"] for m in v["messages"]], ["1", "2"])
+        # 消されたもの・リアクションの行は出ない
+        self.assertEqual([m["id"] for m in v["messages"]], ["1", "2", "5"])
         self.assertTrue(v["messages"][0]["mine"])
-        self.assertEqual(v["title"], "R.Sasaki")
+        self.assertEqual((v["title"], v["network"], v["kind"]), ("R.Sasaki", "LINE", "single"))
+        # HTML のまま渡す（整形はアプリ側）。返信先と反応が付く（絵文字は数え、自分の分が分かる。画像のスタンプは key 空）
+        m5 = v["messages"][2]
+        self.assertEqual(m5["text"], "<b>返信</b><br>です")
+        self.assertEqual(m5["replyTo"], "1")
+        self.assertEqual(m5["reactions"], [{"key": "👍", "count": 2, "mine": True}, {"key": "", "count": 1, "mine": False}])
+        self.assertIsNone(v["messages"][0]["replyTo"])
         # 読むだけ: --read-only が付き、send は呼ばれない
         self.assertTrue(all("--read-only" in c for c in self.calls()))
         self.assertFalse(any(c[:1] == ["send"] for c in self.calls()))

@@ -63,20 +63,46 @@ def main():
         limit = int(a[2]) if len(a) == 3 and a[2].isdigit() else 30
         c = resolve(a[1])
         rows = beeper(["messages", "list", "--chat", c["id"], "--limit", str(min(max(limit, 1), 100))], True)
-        msgs = [
-            {
-                "id": str(m.get("id", "")),
-                "sender": str(m.get("senderName") or ""),
-                "mine": bool(m.get("isSender")),
-                "text": str(m.get("text") or ""),
-                "at": str(m.get("timestamp") or ""),
-                "type": str(m.get("type") or ""),
-            }
-            for m in (rows if isinstance(rows, list) else [])
-            if not m.get("isDeleted")
-        ]
+        rows = rows if isinstance(rows, list) else []
+        # 自分の発言者 ID（リアクションの「自分」の判定に使う）
+        mine_ids = {m.get("senderID") for m in rows if m.get("isSender") and m.get("senderID")}
+        msgs = []
+        for m in rows:
+            # 消されたもの・リアクション自体の行（反応は付いた先の reactions に入っている）は出さない
+            if m.get("isDeleted") or m.get("type") == "REACTION":
+                continue
+            reacts = {}
+            for r in m.get("reactions") or []:
+                if not isinstance(r, dict):
+                    continue
+                key = str(r.get("reactionKey") or "")
+                if not key:
+                    continue
+                # emoji=false は画像のスタンプ（mxc:// の画像）。文字では出せないので、種類だけ区別する
+                label = key if r.get("emoji", True) else ""
+                e = reacts.setdefault(key, {"key": label, "count": 0, "mine": False})
+                e["count"] += 1
+                e["mine"] = e["mine"] or r.get("participantID") in mine_ids
+            msgs.append(
+                {
+                    "id": str(m.get("id", "")),
+                    "sender": str(m.get("senderName") or ""),
+                    "mine": bool(m.get("isSender")),
+                    # HTML のまま渡す（<br> や <img> の整形はアプリ側）
+                    "text": str(m.get("text") or ""),
+                    "at": str(m.get("timestamp") or ""),
+                    "type": str(m.get("type") or ""),
+                    "replyTo": str(m["linkedMessageID"]) if m.get("linkedMessageID") else None,
+                    "reactions": list(reacts.values()),
+                }
+            )
         msgs.sort(key=lambda m: m["at"])
-        print(json.dumps({"chat": c["id"], "title": c.get("title") or "", "messages": msgs}, ensure_ascii=False))
+        print(
+            json.dumps(
+                {"chat": c["id"], "title": c.get("title") or "", "network": c.get("network") or "", "kind": c.get("type") or "", "messages": msgs},
+                ensure_ascii=False,
+            )
+        )
     elif len(a) == 2 and a[0] == "send":
         text = sys.stdin.read().replace("\r\n", "\n").strip()
         if not text:

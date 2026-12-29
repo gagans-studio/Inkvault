@@ -10,6 +10,8 @@ export interface DockTab {
   node: ReactNode;
   /** 中身を、見えている高さいっぱいに置く（チャットのように、自分でスクロールするもの）。false なら、中身が長いときは中でスクロール */
   fill?: boolean;
+  /** タップで開くときの高さ（画面に対する割合。既定 0.55）。やり取りを読むカードは大きめに */
+  open?: number;
 }
 
 /** 見出し（付箋）の高さ。重なりのずらしも、この高さ（px） */
@@ -69,7 +71,7 @@ export function FolderDock({ tabs, onOccupy }: { tabs: DockTab[]; onOccupy?: (px
     setHs((h) => settle(h, i, to, max));
   };
   const close = (i: number) => setHs((h) => settle(h, i, mins[i], max));
-  const tap = (i: number) => (isOpen(i) ? close(i) : openTo(i, Math.max(Math.round(rootH * 0.55) - i * HEAD, mins[i] + 160)));
+  const tap = (i: number) => (isOpen(i) ? close(i) : openTo(i, Math.max(Math.round(rootH * (tabs[i].open ?? 0.55)) - i * HEAD, mins[i] + 160)));
 
   const down = (e: React.PointerEvent, i: number) => {
     if (e.button !== 0 && e.pointerType === "mouse") return;

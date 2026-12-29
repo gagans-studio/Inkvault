@@ -34,10 +34,11 @@ export function beeperRoutes({ app, hub, tasks, beeper, replies }: RouteContext)
       if (!chat) return c.json({ enabled: false, reason: task.source === "beeper" ? "返信先のチャットを、元の ID から決められない" : "Beeper のタスクではない", chat: null, messages: [], draft });
       if (!beeper) return c.json({ enabled: false, reason: "サーバーで Beeper の返信が設定されていない（INKVAULT_BEEPER_CMD）", chat, messages: [], draft });
       try {
-        return c.json({ enabled: true, chat, messages: await beeper.messages(chat, 30), draft });
+        const th = await beeper.messages(chat, 30);
+        return c.json({ enabled: true, chat, ...th, draft });
       } catch (e) {
         // やり取りが読めなくても、下書きと送信は使える
-        return c.json({ enabled: true, chat, messages: [], error: e instanceof Error ? e.message : String(e), draft });
+        return c.json({ enabled: true, chat, title: "", network: "", kind: "", messages: [], error: e instanceof Error ? e.message : String(e), draft });
       }
     } catch (e) {
       return fail(e);

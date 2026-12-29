@@ -11,7 +11,7 @@ import { MemoStore } from "../src/server/memos";
 import { ReplyDrafts } from "../src/server/replies";
 import { Store } from "../src/server/store";
 import { TaskStore } from "../src/server/tasks";
-import { shortTime } from "../src/web/TaskReply";
+import { shortTime } from "../src/web/reply-view";
 
 const sha = (s: string) => createHash("sha256").update(s).digest("hex");
 
