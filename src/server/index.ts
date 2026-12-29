@@ -3,7 +3,7 @@ import { createApp } from "./app";
 import { tailscaleEnv } from "./auth";
 import { config } from "./config";
 import { Hub } from "./hub";
-import { Notifier } from "./notify";
+import { Notifier, approvalKey, approvalNotice, replyNotice, runKey, runNotice } from "./notify";
 import { NotifyFeed } from "./notify-feed";
 import { AppSettings } from "./settings";
 import { ShareStore } from "./share";
@@ -14,6 +14,7 @@ import { WebPush } from "./webpush";
 import { HabitStore } from "./habits";
 import { AgentOps } from "./agent-ops";
 import { BeeperClient } from "./beeper";
+import { MailClient } from "./mail";
 import { ReplyDrafts } from "./replies";
 import { AgentProfiles } from "./agent-profiles";
 import { chmodSync, readFileSync, rmSync } from "node:fs";
@@ -60,6 +61,7 @@ const agentProfiles = new AgentProfiles(store.db, join(config.dataDir, "avatars"
 hub.setProfiles(agentProfiles);
 config.nameOf = (id) => hub.agents().find((p) => p.id.toLowerCase() === id.toLowerCase())?.name ?? id;
 const replies = new ReplyDrafts(store.db);
+const mail = config.mailCmd.trim() ? new MailClient(config.mailCmd.trim().split(/\s+/)) : undefined;
 const beeper = config.beeperCmd.trim() ? new BeeperClient(config.beeperCmd.trim().split(/\s+/)) : undefined;
 const ops = new AgentOps(memos, tasks, () => hub.changed(), habits, agentProfiles, projects, replies);
 // 番号の無いタスク（番号を付ける仕組みの前に作られたもの）に番号を付ける
@@ -68,8 +70,24 @@ const assignRefs = () => {
 };
 setTimeout(assignRefs, 15_000);
 setInterval(assignRefs, 10 * 60_000);
-const chat = new TaskChat({ url: config.hermesUrl, key: config.hermesKey, keys: config.hermesKeys, defaultAgent: config.hermesDefaultAgent, maxRunMs: config.chatMaxMin * 60_000, maxRuns: config.chatMaxRuns, onReply: (taskId) => { tasks.markUnread(taskId); hub.changed(); } });
-const app = createApp(config, hub, store, webRoot, { chat, beeper, replies, shares, agentRun: (op, args, author) => ops.run(op, args, author), memos, vault, tasks, habits, webPush, projects, feed });
+const chat = new TaskChat({ url: config.hermesUrl, key: config.hermesKey, keys: config.hermesKeys, defaultAgent: config.hermesDefaultAgent, maxRunMs: config.chatMaxMin * 60_000, maxRuns: config.chatMaxRuns, onReply: (taskId, agent, text) => {
+    tasks.markUnread(taskId);
+    const t = tasks.get(taskId);
+    if (t) feed.add(replyNotice(config, t, agent, text));
+    hub.changed();
+  },
+  onRun: (taskId, agent, running) => {
+    const t = tasks.get(taskId);
+    if (!t) return;
+    if (running) feed.add(runNotice(config, t, agent));
+    else feed.clear(runKey(taskId));
+  },
+  onApproval: (taskId, agent, requestId, what) => {
+    const t = tasks.get(taskId);
+    if (what === null) feed.clear(approvalKey(requestId));
+    else if (t) feed.add(approvalNotice(config, t, agent, requestId, what));
+  } });
+const app = createApp(config, hub, store, webRoot, { chat, beeper, mail, replies, shares, agentRun: (op, args, author) => ops.run(op, args, author), memos, vault, tasks, habits, webPush, projects, feed });
 
 export default {
   hostname: config.host,

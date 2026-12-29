@@ -1,0 +1,100 @@
+#!/usr/bin/python3 -I
+"""Inkvault 用のメール窓口（読む・返信する）。mailbroker ユーザーで動く。
+
+アプリ（inkvault ユーザー）が `sudo -n -u mailbroker /usr/local/bin/inkvault-mail ...` で呼ぶ。
+エージェント用の mail-broker（読む・探す・下書き保存のみ）とは別のコマンドで、sudoers で許すのも inkvault だけ（deploy/mail/sudoers）。
+エージェント（hermes など）はこのコマンドを呼べない。送るのはアプリの画面から、オーナーが押したときだけ。
+
+  inkvault-mail show ACCOUNT ID    そのメール1通を JSON で（subject・from・to・date・text）。既読にはしない
+  inkvault-mail send ACCOUNT ID    標準入力の文を、そのメールへの返信として送る。返信は、受け取ったアカウント（ACCOUNT）から出る。
+                                    宛先は元のメールの差出人だけ（全員に返信しない）。送った先を JSON で
+
+ACCOUNT は mail-broker と同じ設定（/etc/hermes-mail/config.toml）に登録されたアカウント名だけ。ID は数字（メールの番号）だけ。
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import tomllib
+
+CONFIG = os.environ.get("INKVAULT_MAIL_CONFIG") or "/etc/hermes-mail/config.toml"  # sudo は環境を消すので、本番では上書きされない
+STATE = os.environ.get("INKVAULT_MAIL_STATE") or "/var/lib/hermes-mail"
+HIMALAYA = os.environ.get("INKVAULT_MAIL_BIN") or "/usr/local/bin/himalaya"
+ACC_RE = re.compile(r"[a-z][a-z0-9_-]{0,31}")
+ID_RE = re.compile(r"[0-9]{1,12}")
+MAX_TEXT = 20000
+MAX_READ = 60000
+
+
+def die(msg, code=1):
+    print(f"inkvault-mail: {msg}", file=sys.stderr)
+    sys.exit(code)
+
+
+def accounts():
+    with open(CONFIG, "rb") as f:
+        return {name: acc.get("email", "") for name, acc in tomllib.load(f).get("accounts", {}).items()}
+
+
+def check(acc, mid):
+    if not ACC_RE.fullmatch(acc):
+        die(f"ACCOUNT の形が違う: {acc!r}", 2)
+    if not ID_RE.fullmatch(mid):
+        die(f"ID の形が違う: {mid!r}", 2)
+    if acc not in accounts():
+        die(f"未登録のアカウント: {acc!r}")
+
+
+def himalaya(acc, args):
+    env = {"PATH": "/usr/bin:/bin", "HOME": STATE, "LANG": "C.UTF-8"}
+    r = subprocess.run([HIMALAYA, "-c", CONFIG, "-a", acc, *args], env=env, capture_output=True, text=True, timeout=120)
+    if r.returncode != 0:
+        die(f"himalaya 失敗: {r.stderr.strip()[-600:]}")
+    return r.stdout
+
+
+def parse(raw):
+    """himalaya の読み取り表示（ヘッダー、空行、[1] text/plain …、本文）から、見出しと本文を取り出す"""
+    head, _, rest = raw.partition("\n\n")
+    h = {}
+    for line in head.splitlines():
+        k, _, v = line.partition(":")
+        if k.strip().lower() in ("date", "from", "to", "subject") and v:
+            h[k.strip().lower()] = v.strip()
+    lines = rest.splitlines()
+    # 先頭の「[1] text/plain (2.8 KiB)」と、字下げされた Content-* の行は本文ではない
+    while lines and (not lines[0].strip() or re.match(r"\[\d+\] ", lines[0]) or re.match(r"\s+Content-", lines[0])):
+        lines.pop(0)
+    text = "\n".join(lines).strip()
+    return h, text[:MAX_READ]
+
+
+def main():
+    a = sys.argv[1:]
+    if len(a) != 3 or a[0] not in ("show", "send"):
+        die("使い方: inkvault-mail show|send ACCOUNT ID", 2)
+    cmd, acc, mid = a
+    check(acc, mid)
+    if cmd == "show":
+        h, text = parse(himalaya(acc, ["message", "read", mid]))
+        print(json.dumps({"account": acc, "id": mid, "subject": h.get("subject", ""), "from": h.get("from", ""), "to": h.get("to", ""), "date": h.get("date", ""), "text": text}, ensure_ascii=False))
+        return
+    body = sys.stdin.read().replace("\r\n", "\n").strip()
+    if not body:
+        die("返信の文が空", 2)
+    if len(body) > MAX_TEXT:
+        die(f"返信は {MAX_TEXT} 字まで", 2)
+    fd, path = tempfile.mkstemp(dir=STATE, suffix=".txt")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(body)
+        himalaya(acc, ["message", "reply", "--body-file", path, "--send", mid])
+    finally:
+        os.unlink(path)
+    print(json.dumps({"account": acc, "id": mid, "from": accounts()[acc]}, ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    main()

@@ -37,6 +37,12 @@ export class NotifyFeed {
     return this.push("clear", { key }, now);
   }
 
+  /** この key のいちばん新しい出来事（通知 or 消去）。無ければ null */
+  latest(key: string): NoticeEvent | null {
+    const r = this.db.query("SELECT id, at, type, data FROM notify_feed WHERE json_extract(data, '$.key') = ? ORDER BY id DESC LIMIT 1").get(key) as { id: number; at: number; type: NoticeEvent["type"]; data: string } | null;
+    return r ? ({ id: r.id, at: r.at, type: r.type, ...JSON.parse(r.data) } as NoticeEvent) : null;
+  }
+
   /** id より後の出来事（古い順、最大 limit 件） */
   since(id: number, limit = 100): NoticeEvent[] {
     const rows = this.db.query("SELECT id, at, type, data FROM notify_feed WHERE id > ? ORDER BY id LIMIT ?").all(id, limit) as { id: number; at: number; type: NoticeEvent["type"]; data: string }[];

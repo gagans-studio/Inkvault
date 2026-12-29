@@ -1,0 +1,101 @@
+"""inkvault-mail の試験。本物の himalaya の代わりに、呼ばれた引数を記録する偽物を使う（実際には何も送らない）。
+実行: python3 -I -m unittest discover -s deploy/mail -p 'test_inkvault_mail.py'
+"""
+import json
+import os
+import stat
+import subprocess
+import tempfile
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SCRIPT = os.path.join(HERE, "inkvault-mail")
+
+FAKE = r"""#!/usr/bin/python3
+import json, os, sys
+a = sys.argv[1:]
+d = os.path.dirname(os.path.abspath(__file__))
+rec = {"args": a}
+if "--body-file" in a:
+    rec["body"] = open(a[a.index("--body-file") + 1]).read()
+open(os.path.join(d, "log"), "a").write(json.dumps(rec, ensure_ascii=False) + "\n")
+if a[4:6] == ["message", "read"]:
+    if a[-1] == "404":
+        sys.stderr.write("not found"); sys.exit(1)
+    sys.stdout.write("Date: Tue, 29 Dec 2026 04:13:13 +0000\nFrom: JCB <mail@example.jp>\nTo: me@example.com\nSubject: ご利用のお知らせ\n\n[1] text/plain (2.81 KiB)\n    Content-Type: text/plain; charset=utf-8\n\n本文です。\n2行目\n")
+elif a[4:6] == ["message", "reply"]:
+    pass
+else:
+    sys.stderr.write("unexpected " + " ".join(a)); sys.exit(2)
+"""
+
+CONFIG = '[accounts.personal]\nemail = "me@example.com"\n[accounts.gagans]\nemail = "info@example.org"\n'
+
+
+class T(unittest.TestCase):
+    def setUp(self):
+        self.d = tempfile.TemporaryDirectory()
+        p = self.d.name
+        self.bin = os.path.join(p, "himalaya")
+        open(self.bin, "w").write(FAKE)
+        os.chmod(self.bin, os.stat(self.bin).st_mode | stat.S_IEXEC)
+        self.cfg = os.path.join(p, "config.toml")
+        open(self.cfg, "w").write(CONFIG)
+        self.env = {"PATH": "/usr/bin:/bin", "INKVAULT_MAIL_CONFIG": self.cfg, "INKVAULT_MAIL_STATE": p, "INKVAULT_MAIL_BIN": self.bin}
+
+    def tearDown(self):
+        self.d.cleanup()
+
+    def run_cmd(self, *args, stdin=""):
+        return subprocess.run(["python3", "-I", SCRIPT, *args], input=stdin, capture_output=True, text=True, env=self.env)
+
+    def log(self):
+        f = os.path.join(self.d.name, "log")
+        return [json.loads(l) for l in open(f)] if os.path.exists(f) else []
+
+    def test_show_parses_headers_and_body(self):
+        r = self.run_cmd("show", "personal", "11045")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        v = json.loads(r.stdout)
+        self.assertEqual(v["subject"], "ご利用のお知らせ")
+        self.assertEqual(v["from"], "JCB <mail@example.jp>")
+        self.assertEqual(v["text"], "本文です。\n2行目")
+        # 既読にしない（--seen を付けない）・指定したアカウントで読む
+        a = self.log()[0]["args"]
+        self.assertNotIn("--seen", a)
+        self.assertEqual(a[2:4], ["-a", "personal"])
+
+    def test_send_replies_from_the_receiving_account_only_to_sender(self):
+        r = self.run_cmd("send", "gagans", "77", stdin="ありがとうございます。\n")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(json.loads(r.stdout)["from"], "info@example.org")
+        rec = self.log()[0]
+        self.assertEqual(rec["args"][2:4], ["-a", "gagans"])
+        self.assertIn("--send", rec["args"])
+        self.assertEqual(rec["args"][-1], "77")
+        self.assertEqual(rec["body"], "ありがとうございます。")
+        for bad in ("--all", "--to", "--cc", "--bcc"):
+            self.assertNotIn(bad, rec["args"])
+
+    def test_rejects_bad_input_without_calling_himalaya(self):
+        for args, stdin in [
+            (("send", "personal", "1; rm -rf"), "x"),
+            (("send", "../etc", "1"), "x"),
+            (("send", "nobody", "1"), "x"),
+            (("send", "personal", "1"), "  \n"),
+            (("send", "personal", "1"), "あ" * 20001),
+            (("show", "personal", "-1"), ""),
+            (("draft", "personal", "1"), ""),
+        ]:
+            r = self.run_cmd(*args, stdin=stdin)
+            self.assertNotEqual(r.returncode, 0, args)
+        self.assertEqual(self.log(), [])
+
+    def test_himalaya_failure_is_reported(self):
+        r = self.run_cmd("show", "personal", "404")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("himalaya 失敗", r.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

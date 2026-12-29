@@ -7,6 +7,7 @@ import type { HabitStore } from "./habits";
 import { MemoError, type MemoStore } from "./memos";
 import type { ProjectStore } from "./projects";
 import { beeperChatOf } from "./beeper";
+import { mailTargetOf } from "./mail";
 import type { ReplyDrafts } from "./replies";
 import { normalizeStatus, TaskError, type TaskStatus, type TaskStore } from "./tasks";
 
@@ -170,7 +171,7 @@ export class AgentOps {
         if (!this.replies) throw new TaskError("返信の下書きは使えない", 404);
         const t = tasks.get(ref("id"));
         if (!t) throw new TaskError("このタスクは無い", 404);
-        if (!beeperChatOf(t)) throw new TaskError("返信先の Beeper チャットが決まらないタスク（source が beeper で、key が <チャット ID>:<メッセージ ID> の形のものだけ）", 400);
+        if (!beeperChatOf(t) && !mailTargetOf(t)) throw new TaskError("返信先が決まらないタスク（Beeper は source が beeper で key が <チャット ID>:<メッセージ ID>、メールは source が mail で key が <アカウント名>:<メールの番号> の形のものだけ）", 400);
         // mode: set（置き換え。既定）・append（いまの案の後ろに足す）・replace（案の中の find を text に書き換える）・clear（取り下げる）
         const mode = str("mode") ?? "set";
         const cur = this.replies.get(t.id)?.text ?? "";

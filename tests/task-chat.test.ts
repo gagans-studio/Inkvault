@@ -197,13 +197,13 @@ afterEach(async () => {
   while ((active > 0 || made.some((c) => [...(c as unknown as { convs: Map<string, { running: boolean }> }).convs.values()].some((v) => v.running))) && Date.now() < end) await Bun.sleep(10);
 });
 
-function setup(over: Partial<{ key: string; keys: Record<string, string>; maxRunMs: number; maxRuns: number; onReply: (taskId: number, agent: string) => void }> = {}) {
+function setup(over: Partial<{ key: string; keys: Record<string, string>; maxRunMs: number; maxRuns: number; onReply: (taskId: number, agent: string, text: string) => void; onRun: (taskId: number, agent: string, running: boolean) => void; onApproval: (taskId: number, agent: string, requestId: string, what: string | null) => void }> = {}) {
   sessions.clear();
   calls.length = 0;
   const store = new Store(":memory:");
   const tasks = new TaskStore(store.db, "TASK");
   const t = tasks.create({ title: "見積を出す", body: "金額は税込で", due: "2026-12-30" }, "owner");
-  const chat = new TaskChat({ url: `http://127.0.0.1:${mock.port}`, key: over.key ?? KEY, keys: over.keys ?? { reki: `${KEY}-reki` }, defaultAgent: "mica", maxRunMs: over.maxRunMs ?? 5000, maxRuns: over.maxRuns ?? 4, onReply: over.onReply });
+  const chat = new TaskChat({ url: `http://127.0.0.1:${mock.port}`, key: over.key ?? KEY, keys: over.keys ?? { reki: `${KEY}-reki` }, defaultAgent: "mica", maxRunMs: over.maxRunMs ?? 5000, maxRuns: over.maxRuns ?? 4, onReply: over.onReply, onRun: over.onRun, onApproval: over.onApproval });
   made.push(chat);
   const cfg = { ...base, devNoAuth: true };
   const app = createApp(cfg, new Hub(cfg, store, null), store, ".", { tasks, chat });
@@ -430,6 +430,39 @@ describe("タスクの会話（Hermes の API サーバーにつなぐ）", () =
     await Bun.sleep(50);
     expect(got.filter((e) => e.type === "user.message").length).toBe(1);
     expect(chat["conv"](t.id, "reki").queue).toEqual([]);
+  });
+
+  test("通知の材料: 実行の開始・終了、返事の本文、承認の依頼と取り下げ（見ている人がいなければ）", async () => {
+    const log: string[] = [];
+    const { post } = setup({
+      onRun: (id, a, on) => log.push(`run:${id}:${a}:${on}`),
+      onReply: (id, a, text) => log.push(`reply:${id}:${a}:${text}`),
+      onApproval: (id, a, rid, what) => log.push(`approval:${id}:${a}:${rid}:${what}`),
+    });
+    await post("reki/send", { text: "ふつう" });
+    await until(() => log.some((l) => l.startsWith("reply:")));
+    expect(log[0]).toMatch(/^run:\d+:reki:true$/);
+    expect(log.filter((l) => l.startsWith("run:"))).toHaveLength(2);
+    expect(log.find((l) => l.startsWith("reply:"))).toMatch(/^reply:\d+:reki:了解です$/);
+    // 承認: 依頼が出て、答えると取り下げられる
+    log.length = 0;
+    await post("reki/send", { text: "approve" });
+    await until(() => log.some((l) => l.includes(":q1:危険 rm -rf x")));
+    expect((await post("reki/approval", { requestId: "q1", choice: "once" })).status).toBe(200);
+    await until(() => log.some((l) => l.endsWith(":q1:null")));
+    await until(() => log.filter((l) => l.startsWith("run:")).length === 2);
+  });
+
+  test("通知の材料: 画面で見ている人がいれば、承認の通知は出さない", async () => {
+    const asks: string[] = [];
+    const { chat, t, post } = setup({ onApproval: (_i, _a, rid, what) => what !== null && asks.push(rid) });
+    const got: { type: string }[] = [];
+    chat.subscribe(t.id, "reki", 0, (e) => got.push(e));
+    await post("reki/send", { text: "approve" });
+    await until(() => got.some((e) => e.type === "approval.request"));
+    expect(asks).toEqual([]);
+    await post("reki/approval", { requestId: "q1", choice: "once" });
+    await until(() => got.some((e) => e.type === "run.completed"));
   });
 
   test("承認: 選べる答えだけ通り、Hermes に request_id つきで届く", async () => {
