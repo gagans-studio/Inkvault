@@ -94,6 +94,19 @@ describe("Beeper の未読をタスクにする", () => {
     expect(s.open()).toHaveLength(0);
   });
 
+  test("ミュートしたチャットと、人の発言でない通知（NOTICE）は作らない", async () => {
+    const s = setup();
+    await s.intake.poll();
+    s.set([
+      chat(1, { muted: true }),
+      chat(2, { last: { type: "NOTICE", sender: "@sh-whatsapbot:beeper.local", text: "Successfully logged in" } }),
+      chat(3, { last: { type: "STICKER", text: "", attachments: 1 } }),
+    ]);
+    const r = await s.intake.poll();
+    expect(r).toMatchObject({ created: 1, skipped: 2 });
+    expect(s.open().map((t) => t.sourceKey)).toEqual(["3:300"]);
+  });
+
   test("返信欄が使えない形（発言の ID が数字でない）は作らない", async () => {
     const s = setup();
     await s.intake.poll();
