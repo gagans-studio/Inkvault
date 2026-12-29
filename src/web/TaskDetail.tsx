@@ -17,6 +17,7 @@ import { CopyRef } from "./touch";
 import { Skeleton } from "./loading";
 import { TaskChat } from "./TaskChat";
 import { TaskReply } from "./TaskReply";
+import { BrowserCard, useBrowserOpen } from "./BrowserCard";
 import { FolderDock, dockMemoryKey } from "./FolderDock";
 
 type LinkKind = "parent" | "blocks" | "blocked_by" | "related";
@@ -255,6 +256,7 @@ export function TaskDetail({ id, snap, onChanged, onBack }: { id: number; snap: 
   const [mdMenu, setMdMenu] = useState(false);
   const blurTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [offlineView, setOfflineView] = useState(false);
+  const browserOpen = useBrowserOpen(id, offlineView);
   const base = useRef<number | undefined>(undefined);
   const pending = useRef<{ title?: string; body?: string; project?: string | null; due?: string | null; tags?: string[]; aliases?: string[] }>({});
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -412,11 +414,13 @@ export function TaskDetail({ id, snap, onChanged, onBack }: { id: number; snap: 
       {/* 画面の下に貼り付いた付箋（agent / chat / meta / log）。agent＝エージェントとの会話、chat＝新しい連絡への返信（返信できるタスクだけ）。タップか指で引いて、好きな高さまで開く */}
       {task && (
         <FolderDock
-          key={`${id}:${offlineView}:${task.source === "beeper" || task.source === "mail"}`}
+          key={`${id}:${offlineView}:${task.source === "beeper" || task.source === "mail"}:${browserOpen}`}
           onOccupy={setDockPx}
           memoryKey={dockMemoryKey(id)}
           tabs={[
             ...(offlineView ? [] : [{ id: "agent", label: "agent", fill: true, node: <TaskChat taskId={id} creator={task.createdBy} /> }]),
+            // エージェントがブラウザを開いている間だけ出る（ライブで見る・操作する）
+            ...(browserOpen && !offlineView ? [{ id: "browser", label: "browser", fill: true, open: 0.85, node: <BrowserCard taskId={id} /> }] : []),
             // 新しい連絡（Beeper・メール）への返信。連絡の元のタスクにだけ付く
             ...(offlineView || (task.source !== "beeper" && task.source !== "mail")
               ? []

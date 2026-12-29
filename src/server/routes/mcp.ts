@@ -53,6 +53,14 @@ export const TOOLS: Tool[] = [
   { name: "task_status", op: "task.status", description: "タスクの状態を動かす（todo・done）", inputSchema: obj({ id: taskId, status: { type: "string", enum: ["todo", "done"] }, note: str("ひとこと") }, ["id", "status"]) },
   { name: "task_comment", op: "task.comment", description: "タスクにコメントを足す", inputSchema: obj({ id: num("タスクの数字の id"), text: str("コメント") }, ["id", "text"]) },
   {
+    name: "browser_open",
+    op: "task.browser_open",
+    description:
+      "タスクの画面に、実際のブラウザ（ブラウザカード）を開いて url を表示する。オーナーが「browser」タブで見て、タップ・入力もできる（ログインや CAPTCHA は任せる）。http / https のみ・内側のアドレスは不可・30分で閉じる・Cookie は閉じると消える。すでに開いていれば、その url へ移る。操作の結果を読み取る道は無い（見るのはオーナー）",
+    inputSchema: obj({ id: taskId, url: str("開く URL（http / https）") }, ["id", "url"]),
+  },
+  { name: "browser_close", op: "task.browser_close", description: "タスクのブラウザカードを閉じる", inputSchema: obj({ id: taskId }, ["id"]) },
+  {
     name: "reply_draft",
     op: "task.reply_draft",
     description:
@@ -102,7 +110,7 @@ export function mcpRoutes(ctx: RouteContext) {
   const { app, agentGuard: guard } = ctx;
   const run = ctx.agentRun;
 
-  const handle = (msg: Rpc, author: string): unknown | null => {
+  const handle = async (msg: Rpc, author: string): Promise<unknown | null> => {
     const id = msg.id;
     // 通知（id なし）には返事しない
     if (id === undefined) return null;
@@ -126,7 +134,7 @@ export function mcpRoutes(ctx: RouteContext) {
         const args = msg.params?.arguments;
         if (args !== undefined && (typeof args !== "object" || args === null || Array.isArray(args))) return err(id, -32602, "arguments はオブジェクト");
         try {
-          const result = run!(tool.op, (args ?? {}) as Record<string, unknown>, author);
+          const result = await run!(tool.op, (args ?? {}) as Record<string, unknown>, author);
           return ok(id, { content: [{ type: "text", text: JSON.stringify(result ?? null) }], isError: false });
         } catch (e) {
           // 道具の失敗は、プロトコルの失敗ではなく isError で返す（エージェントが読んで直せる）
@@ -159,7 +167,7 @@ export function mcpRoutes(ctx: RouteContext) {
     const batch = Array.isArray(body);
     const msgs = (batch ? body : [body]) as Rpc[];
     if (!msgs.length || msgs.some((m) => !m || typeof m !== "object" || m.jsonrpc !== "2.0")) return c.json(err(null, -32600, "JSON-RPC 2.0 の形ではない"), 400);
-    const replies = msgs.map((m) => handle(m, author)).filter((r) => r !== null);
+    const replies = (await Promise.all(msgs.map((m) => handle(m, author)))).filter((r) => r !== null);
     if (!replies.length) return c.body(null, 202); // 通知だけ
     return c.json(batch ? replies : replies[0]);
   };
