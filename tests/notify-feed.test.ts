@@ -25,9 +25,9 @@ const card = (key: string): Card =>
   }) as Card;
 
 describe("APK の通知（TASK-250）", () => {
-  test("カードの通知: ボタンはその場で返す選択肢だけ・行き先はカード", () => {
+  test("カードの通知: ボタンはその場で返す選択肢だけ・行き先は（カードの key が apptask: でなければ）一覧", () => {
     const n = cardNotice(config, card("task:k1"), 1);
-    expect(n).toMatchObject({ kind: "card", key: "task:k1", priority: 4, path: "#/card/task%3Ak1" });
+    expect(n).toMatchObject({ kind: "card", key: "task:k1", priority: 4, path: "#/" });
     expect(n.actions).toEqual([{ label: "進めて", option: "approve" }]);
     expect(cardNotice(config, card("task:k1"), 2).title).toStartWith("【再通知】");
   });
@@ -81,7 +81,7 @@ describe("ウィジェット（TASK-249）", () => {
     const hub = { snapshot: () => ({}), subscribe: () => () => {}, cards: () => cards };
     const app = createApp({ ...config, devNoAuth: true }, hub as never, store, "/nonexistent");
     const a = await (await app.request("/api/widget")).json();
-    expect(a).toMatchObject({ count: 2, top: { key: "task:k1", title: "PR をマージしていいか", label: "止まった", agent: "dev", path: "#/card/task%3Ak1" } });
+    expect(a).toMatchObject({ count: 2, top: { key: "task:k1", title: "PR をマージしていいか", label: "止まった", agent: "dev", path: "#/" } });
     cards = [];
     expect(await (await app.request("/api/widget")).json()).toMatchObject({ count: 0, top: null });
   });

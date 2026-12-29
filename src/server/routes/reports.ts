@@ -1,5 +1,6 @@
 // レポート・速さ・ウィジェット・メニューの数字
 import type { NavBadges, Report, ReportSlide } from "../../shared/types";
+import { cardPath } from "../../shared/card-path";
 import { reportText } from "../report";
 import { PerfLog } from "../perf";
 import type { RouteContext } from "./context";
@@ -44,7 +45,7 @@ export function reportsRoutes({ app, cfg, hub, store, tasks, memos, habits }: Ro
     const name = (id: string) => id === "me" ? cfg.ownerName : cfg.nameOf(id);
     return c.json({
       count: cards.length,
-      top: top ? { key: top.key, title: top.title, label: top.statusLabel, agent: name(top.agent), createdAt: top.createdAt, path: `#/card/${encodeURIComponent(top.key)}` } : null,
+      top: top ? { key: top.key, title: top.title, label: top.statusLabel, agent: name(top.agent), createdAt: top.createdAt, path: cardPath(top.key) } : null,
       at: Date.now(),
     });
   });
