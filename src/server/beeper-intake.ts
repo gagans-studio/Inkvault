@@ -70,7 +70,8 @@ export class BeeperIntake {
     for (const c of chats) {
       const l = c.last;
       // 相手が最後に話した未読だけ。自分が最後なら、返すものが無い
-      if (!l || l.mine || c.unread < 1 || !/^\d{1,9}$/.test(c.chat) || !/^\d+$/.test(l.id)) {
+      // 人の発言でないもの（ブリッジのボットの通知・公式アカウントの案内。type が NOTICE）と、ミュートしたチャットは作らない
+      if (!l || l.mine || l.type === "NOTICE" || c.muted || c.unread < 1 || !/^\d{1,9}$/.test(c.chat) || !/^\d+$/.test(l.id)) {
         r.skipped++;
         continue;
       }
