@@ -122,7 +122,7 @@ export function TaskReply({ taskId, onSent }: { taskId: number; onSent: (r: { ta
     setError(null);
     setReacts((r) => [...r, { msgId, emoji, on }]);
     try {
-      const r = await fetch(`/api/apptasks/${taskId}/react`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ msgId, emoji, on }) });
+      const r = await fetch(`/api/apptasks/${taskId}/react`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ msgId, emoji, on, done }) });
       const j = (await r.json().catch(() => ({}))) as { error?: string };
       if (!r.ok) throw new Error(j.error ?? `リアクションを送れませんでした（${r.status}）`);
       await load();

@@ -179,6 +179,22 @@ describe("返信先を指して送る（長押しの返信）", () => {
 });
 
 describe("リアクション（絵文字）の送信", () => {
+  test("done つきで付けたら完了にする。外すとき・done なし・送れなかったときは完了にしない", async () => {
+    const { post, beeperTask, fb, tasks } = setup();
+    const a = beeperTask();
+    expect((await post(`/api/apptasks/${a.id}/react`, { msgId: "1", emoji: "👍", on: true })).status).toBe(200);
+    expect(tasks.get(a.id)!.status).toBe("todo");
+    expect((await post(`/api/apptasks/${a.id}/react`, { msgId: "1", emoji: "👍", on: false, done: true })).status).toBe(200);
+    expect(tasks.get(a.id)!.status).toBe("todo");
+    fb.failWith("beeper 失敗");
+    expect((await post(`/api/apptasks/${a.id}/react`, { msgId: "1", emoji: "👍", on: true, done: true })).status).not.toBe(200);
+    expect(tasks.get(a.id)!.status).toBe("todo");
+    fb.failWith(null);
+    expect((await post(`/api/apptasks/${a.id}/react`, { msgId: "1", emoji: "👍", on: true, done: true })).status).toBe(200);
+    expect(tasks.get(a.id)!.status).toBe("done");
+    expect(tasks.events(a.id).some((e) => e.kind === "comment" && e.text.includes("リアクション 👍"))).toBe(true);
+  });
+
   test("付ける・外す: 返信先のチャットの、その発言に、押した絵文字だけをコマンドへ渡す", async () => {
     const { post, beeperTask, fb } = setup();
     const t = beeperTask();

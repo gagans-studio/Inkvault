@@ -110,15 +110,21 @@ export function beeperRoutes({ app, hub, tasks, beeper, mail, replies }: RouteCo
   const reacted: number[] = [];
   app.post("/api/apptasks/:id/react", async (c) => {
     try {
-      const { chat } = target(idOf(c.req.param("id")));
+      const { task, chat } = target(idOf(c.req.param("id")));
       if (!chat || !beeper) throw new TaskError("このタスクからはリアクションできない", 404);
-      const b = await c.req.json<{ msgId?: unknown; emoji?: unknown; on?: unknown }>().catch(() => ({}) as { msgId?: unknown; emoji?: unknown; on?: unknown });
+      const b = await c.req.json<{ msgId?: unknown; emoji?: unknown; on?: unknown; done?: unknown }>().catch(() => ({}) as { msgId?: unknown; emoji?: unknown; on?: unknown; done?: unknown });
       if (typeof b.msgId !== "string" || typeof b.emoji !== "string" || typeof b.on !== "boolean") throw new TaskError("msgId・emoji・on が要る", 400);
       const now = Date.now();
       while (reacted.length && now - reacted[0] > 60_000) reacted.shift();
       if (reacted.length >= REACT_PER_MIN) throw new BeeperError("短い間に押しすぎ。少し待ってください", 429);
       reacted.push(now);
       await beeper.react(chat, b.msgId, b.emoji, b.on);
+      // 「送ったら完了」が入っているときは、リアクションも返事とみなして完了にする（付けるときだけ。外すときは動かさない）
+      if (b.done === true && b.on && task.status !== "done") {
+        tasks!.comment(task.id, `Beeper でリアクション ${b.emoji} を付けた`, "app");
+        tasks!.update(task.id, { status: "done" }, "app");
+        hub.changed();
+      }
       return c.json({ ok: true });
     } catch (e) {
       return fail(e);
