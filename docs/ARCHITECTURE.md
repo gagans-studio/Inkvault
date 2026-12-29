@@ -193,7 +193,8 @@ MCP に対応したエージェント（Claude・Hermes など）には、同じ
 - 返信先は、タスクの元の ID（`<チャット ID>:<メッセージ ID>`）のチャットだけ。`multi:` など決められない形は返信欄を出さない（推測で送らない）
 - **送る道は、画面用ルート（`POST /api/apptasks/:id/reply`）だけ**。入口の本人確認（§2）の内側なので、VPS の中（エージェントのブラウザなど）からは 403。MCP に送るツールは無い
 - エージェントができるのは **`reply_draft`（入力欄に案を入れる）まで**。案は `task_reply_drafts` に1タスク1件で残り、画面が開いていれば入力欄に入る。送る文は、押した端末が持っている文（保存済みの案ではない）
-- Beeper を動かすのは `deploy/beeper/inkvault-beeper`（`beeperbroker` ユーザー。アプリから `sudo -n -u beeperbroker` で呼ぶ。sudoers で許すのは `inkvault` だけ、`messages` と `send` のみ）。宛先は数字かチャット ID に限り、実在と一致を確かめ、読み取り専用のチャットには送らない。入れ方は `deploy/beeper/install.sh`
+- Beeper を動かすのは `deploy/beeper/inkvault-beeper`（`beeperbroker` ユーザー。アプリから `sudo -n -u beeperbroker` で呼ぶ。sudoers で許すのは `inkvault` だけ、`messages`・`unread`（読み取りだけ）・`send`・`media`・`react`・`unreact` のみ）。宛先は数字かチャット ID に限り、実在と一致を確かめ、読み取り専用のチャットには送らない。入れ方は `deploy/beeper/install.sh`
+- 取り込み（`INKVAULT_BEEPER_INTAKE=1` のときだけ）: `src/server/beeper-intake.ts` が数分おきに `inkvault-beeper unread`（読み取りだけ）を呼び、相手が最後に話した未読のチャットを `source: beeper`・`kind: reply`・キー `<チャット>:<発言>` のタスクにする（`TaskStore.upsert`）。選別も AI も使わない。同じチャットに開いたタスクがあれば作らず、自分が最後に話したチャットは作らない。前回の時刻を `app_settings`（`beeper_intake_since`）に持ち、初回は「いま」から、読めなかった回・上限（1回20件）で溢れた回は時刻を進めない。通知は既存の「メール・SNS の新着」がそのまま出る
 - 表示: 本文は HTML 混じりで届くので、アプリ側（`src/shared/beeper-chat.ts`）で平文にする（`<br>`→改行、`<img alt>`→alt、`<a>`、`&amp;` など）。リアクションは付いた先の発言に絵文字で出し（画像のスタンプは「スタンプ」）、返信先は引用で出す。日付の区切り・同じ人の連投のまとめ・リンク・送ったばかりの発言の仮表示がある
 - 添付: 画像・動画・音声・ファイルは `GET /api/apptasks/:id/media/:msgId/:idx` で出す。コマンド `inkvault-beeper media` が、そのチャットの発言から添付の場所（mxc）を引いて取り出す（クライアントから場所は受け取らない・25MB まで）。種類は Beeper の申告でなく中身で決め、画像・動画・音声以外（SVG・HTML・PDF など）は attachment で返す（nosniff・CSP sandbox）。Range 対応、同じ添付はメモリにキャッシュ
 - 守り: 1分に10通まで。送った文はタスクの記録に残る（消せない）。メールの返信は別の回

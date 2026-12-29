@@ -45,6 +45,12 @@ elif a[:2] == ["messages", "list"]:
              {"participantID": "@r:b", "emoji": True, "reactionKey": "👍"},
              {"participantID": "@r:b", "emoji": False, "reactionKey": "mxc://x/y"}]},
     ]}))
+elif a[:2] == ["chats", "list"]:
+    print(json.dumps({"success": True, "data": [
+        {"id": "!abcdef1234:beeper.local", "localChatID": "1129", "title": "R.Sasaki", "network": "LINE", "type": "single", "unreadCount": 2, "isMuted": False, "isArchived": False, "isReadOnly": False, "lastActivity": "2026-12-29T02:03:00Z"},
+        {"id": "!old0000000:beeper.local", "localChatID": "40", "title": "古い", "network": "Slack", "type": "group", "unreadCount": 1, "isMuted": True, "lastActivity": "2026-12-20T00:00:00Z"},
+        {"id": "!bad0000000:beeper.local", "localChatID": "x/y", "title": "壊れた", "lastActivity": "2026-12-29T02:03:00Z"},
+    ]}))
 elif a[:2] == ["media", "download"]:
     sys.stdout.buffer.write(b"\xff\xd8\xff\xe0JPEGDATA" if a[2] == "mxc://local.beeper.com/ok1" else b"")
 elif a[:2] == ["send", "text"]:
@@ -118,6 +124,33 @@ class T(unittest.TestCase):
             self.assertEqual(r.stdout, b"", args)
         # file:// の添付・空の添付は、ダウンロードの段階にも進まない／進んでも空で失敗
         self.assertFalse(any(c[:2] == ["media", "download"] and c[2].startswith("file:") for c in self.calls()))
+
+    def test_unread_チャットごとに最新の発言を返す_読み取りだけ(self):
+        r = self.run_cli("unread")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        d = json.loads(r.stdout)["chats"]
+        # ID が数字でないチャットは出さない
+        self.assertEqual([c["chat"] for c in d], ["1129", "40"])
+        c = d[0]
+        self.assertEqual((c["title"], c["network"], c["kind"], c["unread"], c["muted"], c["readOnly"]), ("R.Sasaki", "LINE", "single", 2, False, False))
+        # 消された発言（id 3）とリアクション（id 4）は最新に数えない。いちばん新しい本物は id 9（画像）
+        self.assertEqual((c["last"]["id"], c["last"]["mine"], c["last"]["type"], c["last"]["attachments"]), ("9", False, "IMAGE", 3))
+        # 送る・リアクションの命令は一度も呼ばない
+        self.assertTrue(all(x[:2] in (["chats", "list"], ["messages", "list"]) for x in self.calls()), self.calls())
+        self.assertTrue(all("--read-only" in x for x in self.calls()))
+
+    def test_unread_SINCEより前に動いたチャットは発言を読まない(self):
+        r = self.run_cli("unread", "30", "2026-12-25T00:00:00Z")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual([c["chat"] for c in json.loads(r.stdout)["chats"]], ["1129"])
+        # 古いチャット（40）の発言は読んでいない
+        self.assertEqual(sum(1 for x in self.calls() if x[:2] == ["messages", "list"]), 1)
+
+    def test_unread_形の違う引数は断る(self):
+        for args in (["unread", "30", "yesterday"], ["unread", "30", "2026-12-25"], ["unread", "1", "2", "3"]):
+            r = self.run_cli(*args)
+            self.assertNotEqual(r.returncode, 0, args)
+        self.assertEqual(self.calls(), [])
 
     def test_send_正式なIDへ_文はそのまま渡す(self):
         r = self.run_cli("send", "1129", stdin="  -rf こんにちは\n2行目 \n")

@@ -24,6 +24,50 @@ export function beeperChatOf(t: Pick<AppTask, "source" | "sourceKey">): string |
   return m ? m[1] : null;
 }
 
+/** 未読のあるチャット1つ。last は最新の発言（消された・リアクションを除く）。無ければ null */
+export interface UnreadChat {
+  /** Beeper の localChatID（数字） */
+  chat: string;
+  title: string;
+  network: string;
+  kind: string;
+  unread: number;
+  muted: boolean;
+  archived: boolean;
+  readOnly: boolean;
+  /** 最後に動いた時刻（ISO 8601） */
+  lastActivity: string;
+  last: { id: string; sender: string; mine: boolean; text: string; at: string; type: string; attachments: number } | null;
+}
+
+const str = (v: unknown) => (typeof v === "string" ? v : "");
+
+/** コマンドの返事を、形の確かめられたものだけにする（読めない行は捨てる） */
+export function toUnread(raw: unknown): UnreadChat[] {
+  if (!Array.isArray(raw)) return [];
+  const out: UnreadChat[] = [];
+  for (const r of raw) {
+    if (!r || typeof r !== "object") continue;
+    const c = r as Record<string, unknown>;
+    const chat = str(c.chat);
+    if (!/^\d{1,9}$/.test(chat)) continue;
+    const l = c.last && typeof c.last === "object" ? (c.last as Record<string, unknown>) : null;
+    out.push({
+      chat,
+      title: str(c.title),
+      network: str(c.network),
+      kind: str(c.kind),
+      unread: typeof c.unread === "number" ? c.unread : 0,
+      muted: c.muted === true,
+      archived: c.archived === true,
+      readOnly: c.readOnly === true,
+      lastActivity: str(c.lastActivity),
+      last: l && str(l.id) ? { id: str(l.id), sender: str(l.sender), mine: l.mine === true, text: str(l.text), at: str(l.at), type: str(l.type), attachments: typeof l.attachments === "number" ? l.attachments : 0 } : null,
+    });
+  }
+  return out;
+}
+
 /** 返信の文の上限（文字） */
 export const MAX_REPLY = 4000;
 /** 発言の ID・リアクションのキーの形（コマンド側の検査と同じ。画面から来た値をそのまま渡さない） */
@@ -82,6 +126,14 @@ export class BeeperClient {
   /** チャットの直近のやり取り（古い順）。本文は平文に整えて返す */
   async messages(chat: string, limit = 30): Promise<ReplyThread> {
     return toThread((await this.call(["messages", chat, String(Math.min(Math.max(limit, 1), 100))])) as object);
+  }
+
+  /** 未読のあるチャットと、その最新の発言（読み取りだけ）。since より前に動いたチャットは、コマンドが発言を読まずに飛ばす */
+  async unread(limit = 30, since?: Date): Promise<UnreadChat[]> {
+    const args = ["unread", String(Math.min(Math.max(Math.trunc(limit) || 1, 1), 50))];
+    if (since) args.push(since.toISOString());
+    const v = (await this.call(args)) as { chats?: unknown };
+    return toUnread(v?.chats);
   }
 
   private mediaCache = new Map<string, Media>();

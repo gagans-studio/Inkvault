@@ -57,6 +57,7 @@ Android アプリは [Releases](../../../releases) から入れて、最初の�
 | `INKVAULT_HERMES_KEY`・`INKVAULT_HERMES_KEY_<名前>` | Hermes の API サーバーの鍵（`API_SERVER_KEY`）。名前なしで呼ぶ相手（default プロファイル）は前者、ほかは**プロファイルごとの鍵**を後者（例 `INKVAULT_HERMES_KEY_REKI`）。入れた相手だけ、タスクの「話す」に出る。`deploy/set-hermes-keys.sh` で写せる |
 | `INKVAULT_HERMES_URL`・`INKVAULT_HERMES_DEFAULT_AGENT` | Hermes の API サーバーの住所（既定 `http://127.0.0.1:8642`）と、名前なしで呼ぶ（default プロファイルの）エージェント（既定 `mica`）。ほかは `/p/<名前>` |
 | `INKVAULT_BEEPER_CMD` | Beeper に返信するコマンド（例 `sudo -n -u beeperbroker /usr/local/bin/inkvault-beeper`）。空ならタスクの chat カードは使えない。`sudo bash deploy/beeper/install.sh` が、コマンドの設置・sudoers・この行を入れる |
+| `INKVAULT_BEEPER_INTAKE`・`INKVAULT_BEEPER_INTAKE_MIN` | `1` で、Beeper の未読を、見回りを待たずにタスクにする（`INKVAULT_BEEPER_CMD` が要る。既定は無効）。間隔（分、1〜60、既定5）。初回は「いま」から始め、積もっている未読は作らない。コマンドの `unread` を使うので、`deploy/beeper/install.sh` の再実行（sudoers の更新）が先に要る |
 | `INKVAULT_MAIL_CMD` | メールに返信するコマンド（例 `sudo -n -u mailbroker /usr/local/bin/inkvault-mail`）。空ならメールのタスクの chat は返信できない。`sudo bash deploy/mail/install.sh` が、コマンドの設置・sudoers・この行を入れる。返信できるのは、タスクの元の ID（`--key`）が `<アカウント名>:<メールの番号>`（例 `personal:11045`）のものだけ |
 | `INKVAULT_CHAT_MAX_MIN`・`INKVAULT_CHAT_MAX_RUNS` | 1回の返事を待つ上限（既定15分）・同時に動かせる数（既定4） |
 | `INKVAULT_OWNER_NAME`・`INKVAULT_DEVELOPER`・`INKVAULT_REPO_URL` | 呼び名の既定、設定に出す開発者とリポジトリ |

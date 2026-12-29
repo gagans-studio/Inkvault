@@ -203,6 +203,12 @@ export class TaskStore {
     return t;
   }
 
+  /** 同じ元で、キーが「<prefix>:」で始まる、まだ終わっていないタスクがあるか（同じチャットの続きを別のタスクにしない） */
+  hasOpenByKeyPrefix(source: string, prefix: string): boolean {
+    const like = `${prefix.replace(/[\\%_]/g, "\\$&")}:%`;
+    return !!this.db.query("SELECT 1 FROM tasks WHERE source = ? AND source_key LIKE ? ESCAPE '\\' AND status <> 'done' LIMIT 1").get(source, like);
+  }
+
   bySource(source: string, key: string): Task | null {
     return this.row("t.source = ? AND t.source_key = ?", source, key);
   }
