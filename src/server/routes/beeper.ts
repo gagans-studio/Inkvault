@@ -114,7 +114,7 @@ export function beeperRoutes({ app, hub, tasks, beeper, replies }: RouteContext)
     try {
       const { task, chat } = target(idOf(c.req.param("id")));
       if (!chat || !beeper) throw new TaskError("このタスクからは返信できない", 404);
-      const b = await c.req.json<{ text?: unknown; done?: unknown }>().catch(() => ({}) as { text?: unknown; done?: unknown });
+      const b = await c.req.json<{ text?: unknown; done?: unknown; replyTo?: unknown }>().catch(() => ({}) as { text?: unknown; done?: unknown; replyTo?: unknown });
       const text = typeof b.text === "string" ? b.text.replace(/\r\n/g, "\n").trim() : "";
       if (!text) throw new TaskError("返信の文が空", 400);
       if (text.length > MAX_REPLY) throw new TaskError(`返信は ${MAX_REPLY} 字まで`, 400);
@@ -122,7 +122,8 @@ export function beeperRoutes({ app, hub, tasks, beeper, replies }: RouteContext)
       while (sent.length && now - sent[0] > 60_000) sent.shift();
       if (sent.length >= SEND_PER_MIN) throw new BeeperError("短い間に送りすぎ。少し待ってください", 429);
       sent.push(now);
-      const r = await beeper.send(chat, text);
+      if (b.replyTo !== undefined && b.replyTo !== null && typeof b.replyTo !== "string") throw new TaskError("replyTo の形が違う", 400);
+      const r = await beeper.send(chat, text, b.replyTo || null);
       // 送れたら、記録に残して下書きを片づける（記録は消せない）
       replies?.clear(task.id);
       tasks!.comment(task.id, `Beeper に返信を送った${r.title ? `（${r.title}）` : ""}:\n${text}`, "app");

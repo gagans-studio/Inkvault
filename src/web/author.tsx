@@ -68,3 +68,16 @@ export function Author({ a, size = 16, name = false, className = "" }: { a: stri
     </span>
   );
 }
+
+/** 顔だけ（大きめ）。話す相手のボタンなど */
+export function AgentFace({ id, size = 40 }: { id: string; size?: number }) {
+  const p = authorProfile(useAuthorAgents(), id);
+  return <Avatar p={p} size={size} alive={false} />;
+}
+
+/** 役割を、小さな大文字・字間広めで添える（無ければ出さない） */
+export function AgentRole({ id, on }: { id: string; on?: boolean }) {
+  const p = authorProfile(useAuthorAgents(), id);
+  if (!p.role) return null;
+  return <span className={`mt-1 truncate text-[9.5px] font-semibold uppercase leading-none tracking-[0.16em] ${on ? "text-paper/70" : "text-mute"}`}>{p.role}</span>;
+}

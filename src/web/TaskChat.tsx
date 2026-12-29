@@ -3,10 +3,9 @@
 // 相手は、上のボタンを押して選ぶ。
 import { lastAgent, rememberAgent } from "./chat-last";
 import { loadChatInput, saveChatInput } from "./draft-store";
-import { AgentPicker } from "./AgentPicker";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { applyChatEvent, isRunning, markApproval, toolSummary, type ChatApproval, type ChatEvent, type ChatItem, type ChatTool } from "../shared/task-chat";
-import { Author } from "./author";
+import { AgentFace, AgentRole, Author } from "./author";
 import { ChoiceContext, RichText } from "./markdown";
 import { json } from "./memo-light";
 
@@ -53,25 +52,46 @@ export function TaskChat({ taskId, creator }: { taskId: number; creator?: string
           onClick={() => setPicking((p) => !p)}
           aria-haspopup="listbox"
           aria-expanded={picking}
-          className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-line-2 px-3 text-[13px] font-semibold text-ink hover:border-ink"
+          aria-label={current ? `話す相手: ${current.name || current.id}。押して変える` : "相手を選ぶ"}
+          className={`group relative flex min-h-12 min-w-0 max-w-full items-center gap-3 overflow-hidden rounded-2xl border py-1.5 pl-1.5 pr-3 text-left transition-colors ${picking ? "border-ink bg-ink text-paper" : "border-line-2 bg-paper text-ink hover:border-ink"}`}
         >
-          {current ? <Author a={current.id} size={18} name /> : <span>相手を選ぶ</span>}
-          <svg width={12} height={12} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={`flex-none text-mute transition-transform ${picking ? "rotate-180" : ""}`}>
-            <path d="M6 9l6 6 6-6" />
-          </svg>
+          {current ? (
+            <>
+              {/* 顔を大きく、名前を太く大きく、役割は小さな大文字で添える（タイポグラフィック） */}
+              <AgentFace id={current.id} size={40} />
+              <span className="flex min-w-0 flex-col">
+                <span className="truncate text-[17px] font-extrabold leading-none tracking-tight">{current.name || current.id}</span>
+                <AgentRole id={current.id} on={picking} />
+              </span>
+            </>
+          ) : (
+            <span className="px-2 text-[14px] font-bold">相手を選ぶ</span>
+          )}
+          <span className={`ml-1 flex size-6 flex-none items-center justify-center rounded-full border ${picking ? "border-paper/40" : "border-line-2"}`}>
+            <svg width={12} height={12} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={`transition-transform ${picking ? "rotate-180" : ""}`}>
+              <path d="M6 9l6 6 6-6" />
+            </svg>
+          </span>
         </button>
       </div>
       {picking || !current ? (
-        <AgentPicker
-          agents={agents}
-          selected={agent}
-          creator={creator}
-          onPick={(id) => {
-            setAgent(id);
-            setPicking(false);
-            rememberAgent(localStorage, taskId, id);
-          }}
-        />
+        <ul role="listbox" aria-label="話す相手" className="m-0 flex min-h-0 flex-1 list-none flex-col gap-1.5 overflow-y-auto p-0">
+          {agents.map((a) => (
+            <li key={a.id} role="option" aria-selected={a.id === agent}>
+              <button
+                onClick={() => {
+                  setAgent(a.id);
+                  setPicking(false);
+                  rememberAgent(localStorage, taskId, a.id);
+                }}
+                className={`flex min-h-11 w-full items-center gap-2.5 rounded-xl border px-3 text-left text-[13.5px] ${a.id === agent ? "border-ink font-semibold text-ink" : "border-line text-ink-2 hover:border-ink"}`}
+              >
+                <Author a={a.id} size={22} name />
+                {a.id === agent && <span className="ml-auto text-[12px] font-normal text-mute">選択中</span>}
+              </button>
+            </li>
+          ))}
+        </ul>
       ) : (
         <Conversation key={`${taskId}:${current.id}`} taskId={taskId} agent={current.id} />
       )}

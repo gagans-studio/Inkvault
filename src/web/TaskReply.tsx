@@ -55,6 +55,8 @@ export function TaskReply({ taskId, onSent }: { taskId: number; onSent: (r: { ta
   const [reacts, setReacts] = useState<{ msgId: string; emoji: string; on: boolean }[]>([]);
   /** リアクションを選ぶ帯を出している発言 */
   const [picking, setPicking] = useState<string | null>(null);
+  /** 長押しで選んだ、返信先の発言 */
+  const [replying, setReplying] = useState<{ id: string; sender: string; text: string } | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -136,9 +138,10 @@ export function TaskReply({ taskId, onSent }: { taskId: number; onSent: (r: { ta
     try {
       if (saveTimer.current) clearTimeout(saveTimer.current);
       const r = await json<{ task: AppTask; events: AppTaskEvent[] }>(
-        await fetch(`/api/apptasks/${taskId}/reply`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: t, done }) }),
+        await fetch(`/api/apptasks/${taskId}/reply`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: t, done, ...(replying ? { replyTo: replying.id } : {}) }) }),
       );
-      setPending((p) => [...p, { id: `local-${Date.now()}`, sender: "", mine: true, text: t, at: new Date().toISOString(), type: "TEXT", replyTo: null, reactions: [], attachments: [] }]);
+      setPending((p) => [...p, { id: `local-${Date.now()}`, sender: "", mine: true, text: t, at: new Date().toISOString(), type: "TEXT", replyTo: replying, reactions: [], attachments: [] }]);
+      setReplying(null);
       setText("");
       dirty.current = false;
       applied.current = Date.now();
@@ -201,7 +204,7 @@ export function TaskReply({ taskId, onSent }: { taskId: number; onSent: (r: { ta
               {r.text}
             </div>
           ) : (
-            <Bubble key={r.key} row={r} taskId={taskId} picking={picking === r.m.id} onPick={() => setPicking((p) => (p === r.m.id ? null : r.m.id))} onReact={react} />
+            <Bubble key={r.key} row={r} taskId={taskId} onDouble={(id, on) => void react(id, DOUBLE_TAP, on)} onReply={(m) => setReplying({ id: m.id, sender: m.mine ? "自分" : m.sender, text: (m.text || (typeLabel(m.type) ? `［${typeLabel(m.type)}］` : "")).slice(0, 80) })} picking={picking === r.m.id} onPick={() => setPicking((p) => (p === r.m.id ? null : r.m.id))} onReact={react} />
           ),
         )}
       </div>
@@ -229,6 +232,17 @@ export function TaskReply({ taskId, onSent }: { taskId: number; onSent: (r: { ta
         <div className="flex-none pb-1 text-[11.5px] text-mute">
           <Author a={draftBy} size={14} name />
           <span> の返信案です。直してから送れます</span>
+        </div>
+      )}
+      {replying && (
+        <div className="mb-1.5 flex flex-none items-center gap-2 rounded-lg border-l-2 border-ink bg-chip px-2.5 py-1.5 text-[12px]" aria-label="返信先">
+          <div className="min-w-0 flex-1">
+            <div className="truncate font-semibold text-ink">{replying.sender ? `${replying.sender} に返信` : "返信"}</div>
+            <div className="line-clamp-1 text-mute">{replying.text || "（本文なし）"}</div>
+          </div>
+          <button type="button" onClick={() => setReplying(null)} aria-label="返信先をやめる" className="flex size-7 flex-none items-center justify-center rounded-full text-mute hover:bg-paper hover:text-ink">
+            ×
+          </button>
         </div>
       )}
       <div className="flex flex-none items-end gap-2">
@@ -310,16 +324,66 @@ function Attachment({ a, src, mine }: { a: ReplyAttachment; src: string; mine: b
   return <audio src={src} controls preload="none" onError={() => setBad(true)} className="block h-10 max-w-[240px]" />;
 }
 
-function Bubble({ row, taskId, picking, onPick, onReact }: { row: MsgRow; taskId: number; picking: boolean; onPick: () => void; onReact: (msgId: string, emoji: string, on: boolean) => void }) {
+/** ダブルタップで付けるリアクション（もう一度ダブルタップで外れる） */
+const DOUBLE_TAP = "🤩";
+/** 長押しとみなす時間（ms）／ダブルタップの間隔（ms）／動いたとみなす距離（px） */
+const LONG_MS = 450;
+const DOUBLE_MS = 320;
+const SLOP = 10;
+
+function Bubble({ row, taskId, onDouble, onReply, picking, onPick, onReact }: { row: MsgRow; taskId: number; onDouble: (msgId: string, on: boolean) => void; onReply: (m: ReplyMessage) => void; picking: boolean; onPick: () => void; onReact: (msgId: string, emoji: string, on: boolean) => void }) {
   const { m } = row;
   const shownMedia = m.attachments.length > 0;
   const label = shownMedia ? "" : typeLabel(m.type);
   // スタンプだけの発言は、吹き出しの色をつけない
   const bare = shownMedia && !m.text && !m.replyTo && m.attachments.every((a) => a.sticker);
+  // 吹き出しのジェスチャ: ダブルタップ＝🤩を付ける／外す、長押し＝この発言に返信（仮の発言には効かない）。ボタン・リンクの上は除く
+  const usable = !m.id.startsWith("local-");
+  const press = useRef<{ x: number; y: number; timer: ReturnType<typeof setTimeout>; long: boolean } | null>(null);
+  const lastTap = useRef({ t: 0, x: 0, y: 0 });
+  const clearPress = () => {
+    if (press.current) clearTimeout(press.current.timer);
+    press.current = null;
+  };
+  const gesture = usable
+    ? {
+        onPointerDown: (e: React.PointerEvent) => {
+          if ((e.target as HTMLElement).closest("button,a,video,audio")) return;
+          clearPress();
+          const x = e.clientX;
+          const y = e.clientY;
+          const g = { x, y, long: false, timer: setTimeout(() => {
+            g.long = true;
+            navigator.vibrate?.(12);
+            onReply(m);
+          }, LONG_MS) };
+          press.current = g;
+        },
+        onPointerMove: (e: React.PointerEvent) => {
+          const g = press.current;
+          if (g && Math.hypot(e.clientX - g.x, e.clientY - g.y) > SLOP) clearPress();
+        },
+        onPointerUp: (e: React.PointerEvent) => {
+          const g = press.current;
+          if (!g) return;
+          clearPress();
+          if (g.long) return; // 長押しは返信になった。ダブルタップには数えない
+          const now = Date.now();
+          const l = lastTap.current;
+          if (now - l.t < DOUBLE_MS && Math.hypot(e.clientX - l.x, e.clientY - l.y) < 30) {
+            lastTap.current = { t: 0, x: 0, y: 0 };
+            onDouble(m.id, !m.reactions.some((r) => r.key === DOUBLE_TAP && r.mine));
+          } else lastTap.current = { t: now, x: e.clientX, y: e.clientY };
+        },
+        onPointerCancel: clearPress,
+        // 長押しで出るメニュー・選択を止める（返信に使うので）
+        onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
+      }
+    : {};
   return (
     <div className={`flex flex-col ${m.mine ? "items-end" : "items-start"} ${row.tightTop ? "mt-0.5" : "mt-2"}`}>
       {row.showName && m.sender && <span className="px-1 pb-0.5 text-[11px] text-mute">{m.sender}</span>}
-      <div className={`max-w-[85%] break-words rounded-2xl px-3.5 py-2 text-[14px] leading-snug ${bare ? "bg-transparent text-ink" : m.mine ? "rounded-br-md bg-ink text-paper" : "rounded-bl-md bg-paper text-ink shadow-sm"} ${m.reactions.length ? "mb-2.5" : ""} relative`}>
+      <div {...gesture} className={`${usable ? "touch-manipulation select-none [-webkit-touch-callout:none] " : ""}max-w-[85%] break-words rounded-2xl px-3.5 py-2 text-[14px] leading-snug ${bare ? "bg-transparent text-ink" : m.mine ? "rounded-br-md bg-ink text-paper" : "rounded-bl-md bg-paper text-ink shadow-sm"} ${m.reactions.length ? "mb-2.5" : ""} relative`}>
         {m.replyTo && (
           <div className={`mb-1.5 border-l-2 pl-2 text-[12px] leading-snug ${m.mine ? "border-paper/50 text-paper/75" : "border-line-2 text-mute"}`}>
             {m.replyTo.sender && <div className="font-semibold">{m.replyTo.sender}</div>}

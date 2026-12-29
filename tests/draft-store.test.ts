@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { loadChatInput, loadReplyInput, saveChatInput, saveReplyInput } from "../src/web/draft-store";
-import { closedHeight, HEAD, restoreHeights } from "../src/web/FolderDock";
+import { closedHeight, HEAD, restoreHeights, settle, topHeight } from "../src/web/FolderDock";
 
 const mem = () => {
   const m = new Map<string, string>();
@@ -52,5 +52,19 @@ describe("付箋の高さの記憶", () => {
     const h = restoreHeights({ nope: 400, agent: Number.NaN, log: 99999 }, ids, 700);
     expect(h[3]).toBeLessThanOrEqual(700 - 3 * HEAD);
     for (let i = 0; i < 3; i++) expect(h[i]).toBeGreaterThanOrEqual(h[i + 1] + HEAD);
+  });
+});
+
+describe("左の矢印: そのカードを一番上まで", () => {
+  test("どの付箋でも、一番上まで伸ばすと、奥のカードは重なりの分だけ上がり、手前は畳んだまま", () => {
+    const n = 4;
+    const max = 700;
+    for (let i = 0; i < n; i++) {
+      const h = settle(Array.from({ length: n }, (_, k) => closedHeight(k, n)), i, topHeight(i, max), max);
+      expect(h[i]).toBe(max - i * HEAD);
+      for (let k = 0; k < n - 1; k++) expect(h[k]).toBeGreaterThanOrEqual(h[k + 1] + HEAD);
+      expect(h[0]).toBeLessThanOrEqual(max);
+      for (let k = i + 1; k < n; k++) expect(h[k]).toBeLessThanOrEqual(h[k - 1] - HEAD);
+    }
   });
 });

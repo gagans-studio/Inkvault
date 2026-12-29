@@ -147,6 +147,17 @@ class T(unittest.TestCase):
         self.assertEqual(self.run_cli("send", "1129", stdin="あ" * 4001).returncode, 2)
         self.assertEqual(self.calls(), [])
 
+    def test_send_返信先の発言を渡せる_形の違うものは送らない(self):
+        r = self.run_cli("send", "1129", "--reply-to", "$ev1:beeper.local", stdin="はい")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        sent = [c for c in self.calls() if c[:2] == ["send", "text"]]
+        self.assertIn("--reply-to=$ev1:beeper.local", sent[-1])
+        n = len(sent)
+        for bad in ("-x", "a b", ""):
+            self.assertEqual(self.run_cli("send", "1129", "--reply-to", bad, stdin="x").returncode, 2, bad)
+        self.assertEqual(self.run_cli("send", "1129", "--other", "1", stdin="x").returncode, 2)
+        self.assertEqual(len([c for c in self.calls() if c[:2] == ["send", "text"]]), n)
+
     def test_react_正式なIDへ_絵文字はそのまま渡す_外すのは_unreact(self):
         r = self.run_cli("react", "1129", "$ev1:beeper.local", "👍")
         self.assertEqual(r.returncode, 0, r.stderr)

@@ -162,6 +162,22 @@ describe("返信欄の API", () => {
   });
 });
 
+describe("返信先を指して送る（長押しの返信）", () => {
+  test("replyTo があれば、コマンドに --reply-to で渡る。無ければ付けない", async () => {
+    const { post, beeperTask, fb } = setup();
+    const t = beeperTask();
+    expect((await post(`/api/apptasks/${t.id}/reply`, { text: "はい", replyTo: "$ev1:beeper.local" })).status).toBe(200);
+    expect((await post(`/api/apptasks/${t.id}/reply`, { text: "ふつう" })).status).toBe(200);
+    expect(fb.calls.map((c) => c.args)).toEqual([["send", "120", "--reply-to", "$ev1:beeper.local"], ["send", "120"]]);
+  });
+  test("形の違う replyTo は送らない", async () => {
+    const { post, beeperTask, fb } = setup();
+    const t = beeperTask();
+    for (const replyTo of ["-x", "a b", 5, "x".repeat(121)]) expect((await post(`/api/apptasks/${t.id}/reply`, { text: "はい", replyTo })).status).toBe(400);
+    expect(fb.calls).toEqual([]);
+  });
+});
+
 describe("リアクション（絵文字）の送信", () => {
   test("付ける・外す: 返信先のチャットの、その発言に、押した絵文字だけをコマンドへ渡す", async () => {
     const { post, beeperTask, fb } = setup();
