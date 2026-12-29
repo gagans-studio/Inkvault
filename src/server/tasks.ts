@@ -213,7 +213,9 @@ export class TaskStore {
   }
 
   /** そのチャットを chat カードの宛先にした、まだ終わっていないタスクがあるか（取り込みが同じチャットのタスクを増やさない） */
+  /** 同じメール（`mail:<アカウント>:<番号>`）の chat カードを付けた、まだ終わっていないタスクがあるか */
   hasOpenByChatRef(chat: string): boolean {
+    if (chat.startsWith("mail:")) return !!this.db.query("SELECT 1 FROM tasks WHERE chat_ref = ? AND status <> 'done' LIMIT 1").get(chat);
     return !!this.db.query("SELECT 1 FROM tasks WHERE (chat_ref = ? OR chat_ref LIKE ?) AND status <> 'done' LIMIT 1").get(`beeper:${chat}`, `beeper:${chat}:%`);
   }
 

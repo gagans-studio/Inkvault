@@ -31,6 +31,16 @@ export function mailTargetOf(t: Pick<AppTask, "source" | "sourceKey"> & { chatRe
   return m ? { account: m[1], id: m[2] } : null;
 }
 
+export interface UnreadMail {
+  account: string;
+  id: string;
+  subject: string;
+  from: string;
+  fromName: string;
+  date: string;
+  flags: string[];
+}
+
 /** 返信の文の上限（文字。コマンド側と同じ） */
 export const MAX_MAIL_REPLY = 20000;
 
@@ -97,6 +107,16 @@ export class MailClient {
         },
       ],
     };
+  }
+
+  /** 受信箱の未読（読み取りだけ。既読にしない）。since より前のものは出さない */
+  async unread(account: string, limit = 30, since?: Date): Promise<UnreadMail[]> {
+    const v = await this.call(["unread", account, String(limit), ...(since ? [since.toISOString().replace(/\.\d{3}Z$/, "Z")] : [])]);
+    const rows = Array.isArray(v.mails) ? (v.mails as Record<string, unknown>[]) : [];
+    const s = (m: Record<string, unknown>, k: string) => (typeof m[k] === "string" ? (m[k] as string) : "");
+    return rows
+      .filter((m) => /^\d{1,12}$/.test(s(m, "id")))
+      .map((m) => ({ account, id: s(m, "id"), subject: s(m, "subject"), from: s(m, "from"), fromName: s(m, "fromName"), date: s(m, "date"), flags: Array.isArray(m.flags) ? (m.flags as unknown[]).map(String) : [] }));
   }
 
   /** 返信を送る。受け取ったアカウントから、元の差出人へ */

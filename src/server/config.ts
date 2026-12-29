@@ -62,6 +62,10 @@ export const config = {
   beeperIntakeMin: Math.min(Math.max(Number(env("INKVAULT_BEEPER_INTAKE_MIN", "5")) || 5, 1), 60),
   /** メールに返信するコマンド（例: `sudo -n -u mailbroker /usr/local/bin/inkvault-mail`）。空なら、メールの返信欄は使えない */
   mailCmd: env("INKVAULT_MAIL_CMD"),
+  /** メールの未読を、見回りを待たずにタスクにする（mailCmd が要る）。取り込むアカウント名をカンマ区切りで（例 `personal`）。空なら無効。業務のアカウントを入れるかは運用で決める */
+  mailIntakeAccounts: env("INKVAULT_MAIL_INTAKE_ACCOUNTS").split(",").map((s) => s.trim()).filter((s) => /^[a-z][a-z0-9_-]{0,31}$/.test(s)),
+  /** メールの取り込みの間隔（分）。1〜60 */
+  mailIntakeMin: Math.min(Math.max(Number(env("INKVAULT_MAIL_INTAKE_MIN", "5")) || 5, 1), 60),
   /** ブラウザカードの窓口コマンド（例: `sudo -n -u browserbroker /usr/local/bin/inkvault-browser`）。空ならブラウザカードは使えない */
   browserCmd: env("INKVAULT_BROWSER_CMD"),
   /** 1回の返事を待つ上限（分）・同時に動かせる数 */
