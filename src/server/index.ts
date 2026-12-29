@@ -14,6 +14,7 @@ import { WebPush } from "./webpush";
 import { HabitStore } from "./habits";
 import { AgentOps } from "./agent-ops";
 import { BeeperClient } from "./beeper";
+import { BeeperIntake } from "./beeper-intake";
 import { MailClient } from "./mail";
 import { BrowserSessions, commandLauncher } from "./browser";
 import { ReplyDrafts } from "./replies";
@@ -69,6 +70,29 @@ if (browser) {
 }
 const mail = config.mailCmd.trim() ? new MailClient(config.mailCmd.trim().split(/\s+/)) : undefined;
 const beeper = config.beeperCmd.trim() ? new BeeperClient(config.beeperCmd.trim().split(/\s+/)) : undefined;
+// Beeper の未読を、見回りを待たずにタスクにする（INKVAULT_BEEPER_INTAKE=1 のときだけ。返信欄の INKVAULT_BEEPER_CMD が要る）
+if (beeper && config.beeperIntake) {
+  const intake = new BeeperIntake(beeper, tasks, new AppSettings(store.db));
+  let polling = false;
+  const pollBeeper = async () => {
+    if (polling) return; // 前の回が終わっていなければ重ねない
+    polling = true;
+    try {
+      const r = await intake.poll();
+      if (r.error) console.warn(`beeper-intake: ${r.error}`);
+      else if (r.created + r.reopened > 0) {
+        console.log(`beeper-intake: タスク ${r.created} 件・開き直し ${r.reopened} 件${r.deferred ? `（${r.deferred} 件は次の回）` : ""}`);
+        hub.changed();
+      }
+    } catch (e) {
+      console.warn(`beeper-intake: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      polling = false;
+    }
+  };
+  setTimeout(pollBeeper, 20_000);
+  setInterval(pollBeeper, config.beeperIntakeMin * 60_000);
+}
 const ops = new AgentOps(memos, tasks, () => hub.changed(), habits, agentProfiles, projects, replies, browser ?? null);
 // 番号の無いタスク（番号を付ける仕組みの前に作られたもの）に番号を付ける
 const assignRefs = () => {

@@ -1,3 +1,3 @@
 # Inkvault のアプリ（inkvault ユーザー）だけが、Beeper の返信用の窓口を beeperbroker として呼べる。
-# 呼べるのは messages・send・media・react・unreact のみ。エージェント（hermes など）には許さない（送れるのはアプリの画面からだけ）。
-inkvault ALL=(beeperbroker) NOPASSWD: /usr/local/bin/inkvault-beeper messages *, /usr/local/bin/inkvault-beeper send *, /usr/local/bin/inkvault-beeper media *, /usr/local/bin/inkvault-beeper react *, /usr/local/bin/inkvault-beeper unreact *
+# 呼べるのは messages・unread・send・media・react・unreact のみ。エージェント（hermes など）には許さない（送れるのはアプリの画面からだけ）。
+inkvault ALL=(beeperbroker) NOPASSWD: /usr/local/bin/inkvault-beeper messages *, /usr/local/bin/inkvault-beeper unread, /usr/local/bin/inkvault-beeper unread *, /usr/local/bin/inkvault-beeper send *, /usr/local/bin/inkvault-beeper media *, /usr/local/bin/inkvault-beeper react *, /usr/local/bin/inkvault-beeper unreact *

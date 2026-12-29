@@ -56,6 +56,10 @@ export const config = {
   hermesKeys: hermesKeysFrom(process.env),
   /** Beeper に返信するコマンド（例: `sudo -n -u beeperbroker /usr/local/bin/inkvault-beeper`）。空なら返信欄は使えない */
   beeperCmd: env("INKVAULT_BEEPER_CMD"),
+  /** Beeper の未読を、見回りを待たずにタスクにする（beeperCmd が要る）。1/on/true で有効。既定は無効 */
+  beeperIntake: ["1", "on", "true"].includes(env("INKVAULT_BEEPER_INTAKE").trim().toLowerCase()),
+  /** 取り込みの間隔（分）。1〜60 */
+  beeperIntakeMin: Math.min(Math.max(Number(env("INKVAULT_BEEPER_INTAKE_MIN", "5")) || 5, 1), 60),
   /** メールに返信するコマンド（例: `sudo -n -u mailbroker /usr/local/bin/inkvault-mail`）。空なら、メールの返信欄は使えない */
   mailCmd: env("INKVAULT_MAIL_CMD"),
   /** ブラウザカードの窓口コマンド（例: `sudo -n -u browserbroker /usr/local/bin/inkvault-browser`）。空ならブラウザカードは使えない */
