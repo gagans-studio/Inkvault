@@ -3,6 +3,7 @@
 // 状態は Todo と Done の2つ。未読（まだ開いていない）はカードの印で見せる。完了したものは別のページ（#/?s=done）。
 // 広い画面では一覧と中身を左右に並べる。見回りが登録したもの（メール・Beeper・ops）も、画面で足したものも同じ一覧。
 import { useCallback, useEffect, useRef, useState } from "react";
+import { LoadError } from "./AutoRetry";
 import type { AppTask, AppTaskList, Snapshot } from "../shared/types";
 import { FolderIcon } from "./memo-light";
 import { createTask, fetchTaskList, patchTask, taskSync, TaskSyncBadge } from "./task-db";
@@ -132,7 +133,7 @@ function DonePage({ snap, id }: { snap: Snapshot | null; id: number | null }) {
         <h1 className="m-0 min-w-0 flex-1 truncate text-[22px] font-bold">完了したタスク</h1>
       </div>
       <div className="relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden pb-6">
-        {error && <div className="mx-4 mt-2 rounded-lg bg-orange-soft px-3 py-2 text-xs text-orange-ink" role="alert">{error}</div>}
+        {error && <LoadError className="mx-4 mt-2" error={error} onRetry={reload} />}
         {!list && !error && <Skeleton />}
         {list && list.tasks.length === 0 && <div className="px-6 pt-12 text-center text-sm text-mute">完了したタスクはありません</div>}
         {[...days].map(([d, ts]) => (
@@ -282,7 +283,7 @@ export function TasksScreen({ snap, id }: { snap: Snapshot | null; id: number | 
     <div className={`flex min-h-0 min-w-0 flex-col ${id ? "hidden lg:flex" : "flex"} lg:w-[440px] lg:flex-none lg:border-r lg:border-line 2xl:w-[520px]`}>
       <div className="flex items-center gap-3 px-4 pb-1 empty:hidden"><TaskSyncBadge /></div>
       <div className="relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden pb-6">
-        {error && <div className="mx-4 mt-2 rounded-lg bg-orange-soft px-3 py-2 text-xs text-orange-ink" role="alert">{error}</div>}
+        {error && <LoadError className="mx-4 mt-2" error={error} onRetry={reload} />}
         {/* 0. AI working（いまエージェントが動いているもの）→ Unread（まだ見ていない・AI の新しい動きがあるもの）。どちらも Done today より上。無ければ出さない */}
         {aiWorking.length > 0 && <GroupHead g="working" n={aiWorking.length} list={<ul className="m-0 list-none p-0">{aiWorking.map(node)}</ul>} />}
         {unreadTasks.length > 0 && <GroupHead g="unread" n={unreadTasks.length} list={<ul className="m-0 list-none p-0">{unreadTasks.map(node)}</ul>} />}

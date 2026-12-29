@@ -1,5 +1,6 @@
 // タスクカレンダー: 月・週の表示。期日つきのタスクを日ごとに見る。
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { LoadError } from "./AutoRetry";
 import type { AppTask } from "../shared/types";
 import { shiftDay } from "../shared/time";
 import { localDay } from "../shared/time";
@@ -231,6 +232,7 @@ export function Calendar() {
   const [range, setRange] = useState({ first: today, last: today });
   const api = useRef<Api | null>(null);
   const covered = useRef<{ a: string; b: string } | null>(null);
+  const [retry, setRetry] = useState(0);
 
   const span = async (a: string, b: string): Promise<AppTask[]> => {
     const out: AppTask[] = [];
@@ -267,7 +269,7 @@ export function Calendar() {
       }
     };
     void run();
-  }, [range]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [range, retry]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const byDay = useMemo(() => {
     const m = new Map<string, Item[]>();
@@ -292,7 +294,7 @@ export function Calendar() {
   return (
     <Page title="タスクカレンダー" current="#/todos" right={<IconButton name="list" label="タスク一覧" href="#/todos" />}>
       <div className="mx-auto grid w-full max-w-[1280px] grid-cols-1 gap-x-6 gap-y-4 px-4 pb-10 pt-2 md:px-6 lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start">
-        {error && <div className="rounded-lg bg-orange-soft px-3 py-2 text-xs text-orange-ink lg:col-span-2" role="alert">{error}</div>}
+        {error && <LoadError className="lg:col-span-2" error={error} onRetry={() => { covered.current = null; setRetry((x) => x + 1); }} />}
 
         <div className="flex h-[70dvh] min-w-0 flex-col gap-3 lg:h-[calc(100dvh-132px-var(--topbar-h))]">
           <div className="flex flex-none flex-wrap items-center gap-2">

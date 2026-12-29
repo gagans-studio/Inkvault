@@ -1,5 +1,6 @@
 // タスクのすぐ追加の欄で使う、プロジェクトと期限の選択ポップアップ（ブラウザ標準の select・日付入力は使わない）。
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import { chatRefLabel, normalizeChatRef } from "../shared/chat-ref";
 import { DUE_PRESETS, monthGrid, weekdayOf } from "../shared/due-presets";
 import { localDay } from "../shared/time";
 import { TAG_SEP } from "../shared/tag-path";
@@ -145,6 +146,93 @@ export function DueSheet({ value, onPick, onClose }: { value: string | null; onP
             )}
           </div>
         </div>
+      </SheetCard>
+    </Sheet>
+  );
+}
+
+interface ChatCandidate {
+  ref: string;
+  chat: string;
+  title: string;
+  network: string;
+  unread: number;
+  muted: boolean;
+  readOnly: boolean;
+  lastText: string;
+}
+
+/** chat カード（返信欄）の宛先を付ける・付け替える・外す。Beeper の未読のあるチャットから選ぶか、宛先（120 や personal:11045）を直接入れる。選ぶとすぐ閉じる */
+export function ChatSheet({ value, onPick, onClose }: { value: string | null; onPick: (ref: string | null) => void; onClose: () => void }) {
+  const [list, setList] = useState<ChatCandidate[] | null>(null);
+  const [note, setNote] = useState("");
+  const [text, setText] = useState("");
+  useEffect(() => {
+    let alive = true;
+    fetch("/api/chat-candidates")
+      .then((r) => r.json() as Promise<{ enabled: boolean; reason?: string; error?: string; chats: ChatCandidate[] }>)
+      .then((x) => {
+        if (!alive) return;
+        setList(x.chats);
+        setNote(x.reason ?? x.error ?? "");
+      })
+      .catch(() => alive && (setList([]), setNote("候補を読めませんでした（宛先を直接入れられます）")));
+    return () => {
+      alive = false;
+    };
+  }, []);
+  const choose = (ref: string | null) => {
+    onPick(ref);
+    onClose();
+  };
+  const norm = normalizeChatRef(text);
+  return (
+    <Sheet label="chat の宛先を付ける" onClose={onClose}>
+      <SheetCard>
+        <div className="flex items-center px-4 pb-1 pt-3.5">
+          <div className="flex-1 text-[12px] font-semibold text-mute">chat（返信欄）の宛先</div>
+          {value && (
+            <button onClick={() => choose(null)} className="-mr-2 flex h-8 items-center rounded-pill px-3 text-[12.5px] text-ink-2 hover:bg-chip">
+              外す
+            </button>
+          )}
+        </div>
+        <form
+          className="flex items-center gap-2 px-3 pb-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (norm) choose(norm);
+          }}
+        >
+          <input
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            placeholder="120:24379（Beeper）か personal:11045（メール）"
+            aria-label="宛先を直接入れる"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            className="min-h-10 min-w-0 flex-1 rounded-lg border border-line bg-transparent px-3 text-[13.5px] text-ink outline-none placeholder:text-mute"
+          />
+          <button type="submit" disabled={!norm} className="min-h-10 flex-none rounded-pill bg-ink px-4 text-[13px] font-semibold text-paper disabled:opacity-30">付ける</button>
+        </form>
+        {text.trim() && !norm && <div className="px-4 pb-2 text-[11.5px] text-orange-ink">形が違います（Beeper は 120 か 120:24379、メールは アカウント名:番号）</div>}
+        <div className="px-4 pb-1 pt-1 text-[12px] font-semibold text-mute">Beeper の未読のチャット</div>
+        <ul className="m-0 max-h-[40vh] list-none overflow-y-auto p-0 pb-1.5">
+          {!list && <li className="px-4 py-3 text-[13px] text-mute">読み込み中…</li>}
+          {list && list.length === 0 && <li className="px-4 py-3 text-[13px] text-mute">{note || "未読のチャットはありません"}</li>}
+          {list?.map((c) => (
+            <li key={c.ref}>
+              <button onClick={() => choose(c.ref)} className={`${ROW} !min-h-14 py-1.5 ${normalizeChatRef(value) === c.ref ? "font-semibold" : ""}`}>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate">{c.title || chatRefLabel(c.ref)}</span>
+                  <span className="block truncate text-[11.5px] font-normal text-mute">{c.network}{c.unread ? ` · 未読 ${c.unread}` : ""}{c.muted ? " · ミュート" : ""}{c.readOnly ? " · 返信不可" : ""}{c.lastText ? ` · ${c.lastText}` : ""}</span>
+                </span>
+                {normalizeChatRef(value) === c.ref && <Glyph name="check" size={18} />}
+              </button>
+            </li>
+          ))}
+        </ul>
       </SheetCard>
     </Sheet>
   );

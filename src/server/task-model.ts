@@ -145,6 +145,7 @@ export interface Row {
   status: TaskStatus;
   source: string;
   source_key: string | null;
+  chat_ref?: string | null;
   url: string | null;
   propose: string;
   choices?: string | null;
@@ -175,6 +176,7 @@ export const toTask = (r: Row): Task => ({
   status: r.status,
   source: r.source,
   sourceKey: r.source_key,
+  chatRef: r.chat_ref ?? null,
   url: r.url,
   propose: JSON.parse(r.propose) as Task["propose"],
   choices: parseChoices(r.choices),

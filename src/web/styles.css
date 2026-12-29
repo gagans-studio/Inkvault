@@ -670,3 +670,24 @@ html[data-kbd] .pl-switch {
 @media (prefers-reduced-motion: reduce) {
   .gh-working a:not([aria-current]) { animation: none; }
 }
+
+
+/* 読み込み失敗の知らせ（AutoRetry.tsx）: 点が脈打ち、下の線が次の読み直しまで縮む。transform / opacity のみ */
+.gh-retry-dot { width: 10px; height: 10px; border-radius: 9999px; background: currentColor; animation: gh-retry-pulse 1.6s ease-in-out infinite; }
+.gh-retry-dot.gh-retry-busy { animation: gh-retry-spin 0.8s linear infinite; border-radius: 3px; }
+.gh-retry-bar { background: currentColor; opacity: 0.5; transform-origin: left center; animation-name: gh-retry-shrink; animation-timing-function: linear; animation-fill-mode: forwards; }
+@keyframes gh-retry-pulse { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(0.55); opacity: 0.5; } }
+@keyframes gh-retry-spin { to { transform: rotate(360deg); } }
+@keyframes gh-retry-shrink { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+@media (prefers-reduced-motion: reduce) {
+  .gh-retry-dot, .gh-retry-dot.gh-retry-busy { animation: none; }
+  .gh-retry-bar { animation: none; transform: scaleX(0.5); }
+}
+
+/* 付箋（FolderDock）が足されたとき、横から滑り込む（画面を開いている間に chat・browser が増えたとき） */
+.gh-dock-in { animation: gh-dock-in 0.42s cubic-bezier(0.22, 1, 0.36, 1) backwards; }
+@keyframes gh-dock-in { from { transform: translateX(105%); opacity: 0.4; } to { transform: translateX(0); opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .gh-dock-in { animation: gh-dock-fade 0.2s ease-out backwards; }
+}
+@keyframes gh-dock-fade { from { opacity: 0; } to { opacity: 1; } }

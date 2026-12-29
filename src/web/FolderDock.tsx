@@ -1,8 +1,8 @@
-// 画面の下に貼り付いた、重なったカード（agent / chat / meta / log。chat は返信できるタスクだけ）。箱に入ったファイルの束を、付箋（見出し）で開くイメージ。
-// 奥から agent → chat → meta → log の順に、少しずつ縦にずらして重なる（横は全幅）。見出しの文字は枠線の上に置いて、線を切る。見出しはタップで開閉、指で上下に動かすと好きな高さまで広がる。
+// 画面の下に貼り付いた、重なったカード（agent / browser / chat / meta。browser は開いている間だけ、chat は返信先があるタスクだけ）。箱に入ったファイルの束を、付箋（見出し）で開くイメージ。
+// 奥から agent → browser → chat → meta の順に、少しずつ縦にずらして重なる（横は全幅）。見出しの文字は枠線の上に置いて、線を切る。見出しはタップで開閉、指で上下に動かすと好きな高さまで広がる。
 // 3枚は別々に動かせる。ただし手前のカードは、奥のカードより高くならない（奥は必ず見出し1枚ぶん高い）。
 // 手前を高くすると奥が一緒に上がり、奥を低くすると手前が一緒に下がる（奥より高いカードができないように）。
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 export interface DockTab {
   id: string;
@@ -73,7 +73,10 @@ export function FolderDock({ tabs, onOccupy, memoryKey }: { tabs: DockTab[]; onO
   const [rootH, setRootH] = useState(700);
   const max = Math.max(n * HEAD + 120, rootH - 56);
   const mins = tabs.map((_, i) => closedHeight(i, n));
-  const [hs, setHs] = useState<number[]>(() => mins);
+  // 開いている高さの「ほしい値」。画面が一時的に縮んでも（アプリを離れて戻る・キーボード）ここは書き換えず、
+  // 見せる高さ hs だけをそのときの max に収める。画面が戻れば、元の高さに戻る（以前は縮んだ高さのまま残り、半分になっていた）
+  const [want, setHs] = useState<number[]>(() => mins);
+  const hs = useMemo(() => (want.length === n ? settle(want, 0, want[0], max) : mins), [want, n, max]); // eslint-disable-line react-hooks/exhaustive-deps
   const [dragging, setDragging] = useState(false);
   /** どの付箋も、タスクを開いた時点で裏で中身を読み込む（あとで引き上げたとき、描画待ちにならないように） */
   const [seen, setSeen] = useState<Set<string>>(() => new Set(tabs.map((t) => t.id)));
@@ -85,10 +88,19 @@ export function FolderDock({ tabs, onOccupy, memoryKey }: { tabs: DockTab[]; onO
   useLayoutEffect(() => {
     const el = root.current;
     if (!el) return;
-    const ro = new ResizeObserver(() => setRootH(el.clientHeight));
+    // 裏に回っている間や、測れない（高さ 0）ときの値は取らない（戻ったときに、高さが潰れた値を引きずらない）
+    const measure = () => {
+      const h = el.clientHeight;
+      if (h >= 120 && document.visibilityState === "visible") setRootH(h);
+    };
+    const ro = new ResizeObserver(measure);
     ro.observe(el);
-    setRootH(el.clientHeight);
-    return () => ro.disconnect();
+    measure();
+    document.addEventListener("visibilitychange", measure);
+    return () => {
+      ro.disconnect();
+      document.removeEventListener("visibilitychange", measure);
+    };
   }, []);
 
   // 前回の高さを、畳んだ状態から伸ばして戻す（2フレーム待って、高さの変化として見せる）
@@ -115,6 +127,32 @@ export function FolderDock({ tabs, onOccupy, memoryKey }: { tabs: DockTab[]; onO
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // 付箋が増減したとき（browser が開く・chat が付く・外れる）: 開いていた高さは付箋の id で引き継ぎ、新しい付箋は横から滑り込ませる
+  const idsKey = tabs.map((t) => t.id).join("|");
+  const prevIds = useRef(idsKey);
+  const [fresh, setFresh] = useState<ReadonlySet<string>>(() => new Set());
+  useEffect(() => {
+    if (prevIds.current === idsKey) return;
+    const before = prevIds.current.split("|");
+    prevIds.current = idsKey;
+    const ids = idsKey.split("|");
+    const added = ids.filter((id) => !before.includes(id));
+    // 前の並びで見えていた高さ（id → px）を、新しい並びに当てはめる
+    const saved: Record<string, number> = {};
+    before.forEach((id, i) => {
+      const v = want[i];
+      if (typeof v === "number" && v > closedHeight(i, before.length) + 1) saved[id] = v;
+    });
+    setHs(restoreHeights(saved, ids, max));
+    if (added.length) {
+      setSeen((s) => new Set([...s, ...added]));
+      setFresh(new Set(added));
+      const t = setTimeout(() => setFresh(new Set()), 700);
+      return () => clearTimeout(t);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [idsKey]);
+
   // いまの高さを覚える（引いている最中は覚えない）
   useEffect(() => {
     if (!memoryKey || !restored.current || dragging) return;
@@ -131,18 +169,16 @@ export function FolderDock({ tabs, onOccupy, memoryKey }: { tabs: DockTab[]; onO
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hs, dragging]);
 
-  // 画面が縮んだとき（キーボード）は、はみ出さないように詰める
-  useEffect(() => {
-    setHs((h) => settle(h, 0, h[0], max));
-  }, [max]);
+  // 画面が縮んだとき（キーボード）は、見せる高さを収める（上の hs。ほしい値は書き換えない）
 
   const isOpen = (i: number) => hs[i] > mins[i] + 1;
   const mark = (i: number) => setSeen((s) => (s.has(tabs[i].id) ? s : new Set(s).add(tabs[i].id)));
+  // 動かすときは、いま見えている高さ（hs）を土台にする（見えない値を土台にすると、動かした途端にジャンプする）
   const openTo = (i: number, to: number) => {
     mark(i);
-    setHs((h) => settle(h, i, to, max));
+    setHs(settle(hs, i, to, max));
   };
-  const close = (i: number) => setHs((h) => settle(h, i, mins[i], max));
+  const close = (i: number) => setHs(settle(hs, i, mins[i], max));
   const tap = (i: number) => (isOpen(i) ? close(i) : openTo(i, Math.max(Math.round(rootH * (tabs[i].open ?? 0.55)) - i * HEAD, mins[i] + 160)));
 
   // 左の矢印: そのカードを一番上まで伸ばす。すでに一番上なら、ふだん開く高さに戻す
@@ -168,7 +204,7 @@ export function FolderDock({ tabs, onOccupy, memoryKey }: { tabs: DockTab[]; onO
       setDragging(true);
       mark(d.at);
     }
-    setHs((h) => settle(h, d.at, d.h0 + dy, max));
+    setHs(settle(hs, d.at, d.h0 + dy, max));
   };
   const up = () => {
     const d = drag.current;
@@ -176,7 +212,7 @@ export function FolderDock({ tabs, onOccupy, memoryKey }: { tabs: DockTab[]; onO
     setDragging(false);
     if (!d) return;
     if (!d.moved) return tap(d.at);
-    setHs((h) => (h[d.at] - mins[d.at] < CLOSE_BELOW ? settle(h, d.at, mins[d.at], max) : h));
+    setHs(hs[d.at] - mins[d.at] < CLOSE_BELOW ? settle(hs, d.at, mins[d.at], max) : hs);
   };
   const cancel = () => {
     drag.current = null;
@@ -208,7 +244,7 @@ export function FolderDock({ tabs, onOccupy, memoryKey }: { tabs: DockTab[]; onO
           <section
             key={t.id}
             aria-label={t.label}
-            className={`pointer-events-auto absolute inset-x-0 bottom-0 flex flex-col rounded-t-2xl border border-b-0 border-ink bg-ground shadow-[0_-3px_10px_rgb(0_0_0/0.08)] ${dragging ? "" : entering ? "transition-[height] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none" : "transition-[height] duration-200 ease-out motion-reduce:transition-none"}`}
+            className={`${fresh.has(t.id) ? "gh-dock-in " : ""}pointer-events-auto absolute inset-x-0 bottom-0 flex flex-col rounded-t-2xl border border-b-0 border-ink bg-ground shadow-[0_-3px_10px_rgb(0_0_0/0.08)] ${dragging ? "" : entering ? "transition-[height] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none" : "transition-[height] duration-200 ease-out motion-reduce:transition-none"}`}
             style={{ height: hs[i], zIndex: i + 1 }}
           >
             {/* 見出し（付箋）。ここを押すと開閉、上下に動かすと高さが変わる */}

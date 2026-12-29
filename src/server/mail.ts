@@ -3,6 +3,7 @@
 // ここは「どのアカウントの、どのメールか」を決めて、そのコマンドを呼ぶだけ。呼び口は画面用ルート（Tailscale の本人確認の内側）だけで、
 // MCP（エージェント）には送る道を作らない。返信は、メールを受け取ったアカウントから出る（宛先は元の差出人だけ）。
 import { plainText, type ReplyThread } from "../shared/beeper-chat";
+import { parseChatRef } from "../shared/chat-ref";
 import type { AppTask } from "../shared/types";
 
 export class MailError extends Error {
@@ -19,7 +20,12 @@ export class MailError extends Error {
  * 返信できる形: `<アカウント名>:<メールの番号>`（`mail:` が前に付くこともある。例 `personal:11045`）。
  * Gmail のスレッド ID だけのもの（旧来の形）は、どのアカウントのどのメールか分からないので null（送る先を推測しない）。
  */
-export function mailTargetOf(t: Pick<AppTask, "source" | "sourceKey">): { account: string; id: string } | null {
+export function mailTargetOf(t: Pick<AppTask, "source" | "sourceKey"> & { chatRef?: string | null }): { account: string; id: string } | null {
+  // あとから付けた宛先（chat_ref）が最優先
+  if (t.chatRef) {
+    const c = parseChatRef(t.chatRef);
+    return c?.kind === "mail" ? { account: c.account, id: c.id } : null;
+  }
   if (t.source !== "mail" || !t.sourceKey) return null;
   const m = /^(?:mail:)?([a-z][a-z0-9_-]{0,31}):(\d{1,12})$/.exec(t.sourceKey.trim());
   return m ? { account: m[1], id: m[2] } : null;

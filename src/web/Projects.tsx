@@ -1,5 +1,6 @@
 // プロジェクトの詳細（説明・状態・絵文字・名前と、そのタスクとメモ）と、プロジェクトとタグの設定（新規作成・名前・まとめる・消す）。
 import { Glyph, useConfirm } from "./sheet";
+import { LoadError } from "./AutoRetry";
 import { ing } from "./dots";
 import type { EditorView } from "@codemirror/view";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
@@ -116,7 +117,7 @@ export function ProjectPage({ snap, id }: { snap: Snapshot | null; id: number })
       </div>
       <div className="relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-4 pb-10 md:px-10">
         <div className="mx-auto w-full min-w-0 max-w-[1280px]">
-          {error && <div className="mb-3 rounded-lg bg-orange-soft px-3 py-2 text-xs text-orange-ink" role="alert">{error}</div>}
+          {error && <LoadError className="mb-3" error={error} onRetry={reload} />}
           {!d && !error && <Skeleton />}
           {p && d && (
             <>

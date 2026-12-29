@@ -377,6 +377,8 @@ export interface AppTask {
   /** mail / beeper / ops / app（画面で足したもの）など */
   source: string;
   sourceKey: string | null;
+  /** chat カード（返信欄）の宛先。`beeper:<チャット ID>[:<メッセージ ID>]` か `mail:<アカウント>:<番号>`。元（source）とは別に、あとから付けられる。無ければ元の source / sourceKey から決める */
+  chatRef?: string | null;
   url: string | null;
   propose: ("kanban" | "task")[];
   /** AI が付けた選択肢（最大3つ）。無ければ空・未設定 */

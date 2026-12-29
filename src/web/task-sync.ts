@@ -18,6 +18,8 @@ export interface TaskFields {
   status?: AppTaskStatus;
   tags?: string[];
   aliases?: string[];
+  /** chat カードの宛先（`beeper:<チャット ID>[:<メッセージ ID>]` / `mail:<アカウント>:<番号>`）。null で外す */
+  chatRef?: string | null;
   /** 寝かせる日（YYYY-MM-DD）。null で起こす */
   sleepUntil?: string | null;
 }

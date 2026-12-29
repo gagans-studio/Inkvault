@@ -2,6 +2,7 @@
 // 題・タグ・プロジェクト・日時は平文（一覧・絞り込み用）、本文だけ暗号文。タグ・プロジェクトの名前はメモと共通。
 // 項目（item）とテンプレート（template）があり、テンプレートを選んで新しい項目を作れる。本文の [[MEMO-9]] [[VAULT-3]] で別のメモ・項目に繋げる。
 import { EditorView } from "@codemirror/view";
+import { LoadError } from "./AutoRetry";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { vaultRef } from "../shared/memo-ref";
 import type { Memo, MemoList, MemoSummary } from "../shared/types";
@@ -463,7 +464,7 @@ export function VaultPage({ open, query }: { open?: number | "new"; query?: URLS
             )}
             {warn && <div className="mx-4 mb-2 rounded-lg bg-chip px-3 py-2 text-xs text-ink-2">{warn}</div>}
             <div className="relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden pb-6">
-              {error && <div className="mx-4 mt-2 rounded-lg bg-orange-soft px-3 py-2 text-xs text-orange-ink" role="alert">{error}</div>}
+              {error && <LoadError className="mx-4 mt-2" error={error} onRetry={() => setBump((x) => x + 1)} />}
               {!list && !error && <Skeleton />}
               {list && list.memos.length === 0 && (
                 <div className="flex flex-col items-center gap-3 px-6 pt-16 text-center">

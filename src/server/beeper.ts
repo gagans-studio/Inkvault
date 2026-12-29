@@ -2,6 +2,7 @@
 // 実際に Beeper を動かすのは別のコマンド（deploy/beeper/inkvault-beeper。beeperbroker ユーザーで動き、鍵はそちらにだけある）。
 // ここは「どのチャットか」を決めて、そのコマンドを呼ぶだけ。呼び口は画面用ルート（Tailscale の本人確認の内側）だけで、MCP（エージェント）には送る道を作らない。
 import { toThread, type ReplyThread } from "../shared/beeper-chat";
+import { parseChatRef } from "../shared/chat-ref";
 import type { AppTask } from "../shared/types";
 
 export class BeeperError extends Error {
@@ -15,10 +16,16 @@ export class BeeperError extends Error {
 
 /**
  * タスクの元の ID（source_key）から、返信先の Beeper チャットを決める。
+ * `chat_ref`（あとから付けた宛先）があれば、そちらが先。無ければ source が beeper のときだけ、source_key から決める。
  * 見回りが付ける形: `<チャット ID>:<メッセージ ID>`（`beeper:` が前に付くこともある）。
  * 「multi:…」のように複数のチャットにまたがるもの・形が違うものは、返信先が決まらないので null（送る先を推測しない）。
  */
-export function beeperChatOf(t: Pick<AppTask, "source" | "sourceKey">): string | null {
+export function beeperChatOf(t: Pick<AppTask, "source" | "sourceKey"> & { chatRef?: string | null }): string | null {
+  // あとから付けた宛先（chat_ref）が最優先。元が何でも使える（Beeper の宛先でなければ決まらない＝元の形には戻らない）
+  if (t.chatRef) {
+    const c = parseChatRef(t.chatRef);
+    return c?.kind === "beeper" ? c.chat : null;
+  }
   if (t.source !== "beeper" || !t.sourceKey) return null;
   const m = /^(?:beeper:)?(\d{1,9}):\d+$/.exec(t.sourceKey.trim());
   return m ? m[1] : null;

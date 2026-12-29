@@ -61,10 +61,17 @@ export const TOOLS: Tool[] = [
   },
   { name: "browser_close", op: "task.browser_close", description: "タスクのブラウザカードを閉じる", inputSchema: obj({ id: taskId }, ["id"]) },
   {
+    name: "chat_attach",
+    op: "task.chat_attach",
+    description:
+      "タスクの chat カード（返信欄）に、返信先のチャットを付ける・付け替える・外す。元（source・key）が app など何のタスクでも付けられ、元は変わらない。Beeper は <チャット ID>（例 120）か <チャット ID>:<メッセージ ID>、メールは <アカウント名>:<メールの番号>（例 personal:11045）。形が合わないものは 400（宛先を推測しない）。付けただけでは送らない（送信はオーナーが画面で押す）。外すなら ref を null に",
+    inputSchema: obj({ id: taskId, ref: { type: ["string", "null"], description: "返信先。null で外す" } }, ["id", "ref"]),
+  },
+  {
     name: "reply_draft",
     op: "task.reply_draft",
     description:
-      "返信の案を、タスクの chat カードの入力欄に入れる・書き換える・取り下げる。送らない（送信はオーナーが画面で押す）。対象は source が beeper で、返信先のチャットが決まるタスクだけ。いまの案は task_get の replyDraft で読める。mode: set（既定。全文を置き換える。text が空なら取り下げ）／append（いまの案の後ろに text を足す）／replace（案の中の find を text に書き換える）／clear（取り下げる）",
+      "返信の案を、タスクの chat カードの入力欄に入れる・書き換える・取り下げる。送らない（送信はオーナーが画面で押す）。対象は返信先（chat カードの宛先）が決まるタスクだけ（source が beeper・mail の元の形か、chat_attach で付けたもの）。いまの案は task_get の replyDraft で読める。mode: set（既定。全文を置き換える。text が空なら取り下げ）／append（いまの案の後ろに text を足す）／replace（案の中の find を text に書き換える）／clear（取り下げる）",
     inputSchema: obj({ id: taskId, text: str("返信の文（4000字まで）。そのまま送れる形で書く。clear では不要"), mode: { type: "string", enum: ["set", "append", "replace", "clear"] }, find: str("replace のとき、書き換える元の文") }, ["id"]),
   },
   { name: "task_get", op: "task.get", description: "タスクを1件読む（記録つき）", inputSchema: obj({ id: taskId }, ["id"]) },
