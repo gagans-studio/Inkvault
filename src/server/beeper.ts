@@ -146,11 +146,12 @@ export class BeeperClient {
   }
 
   /** テキストを送る。送った先のチャット名などは、コマンドが返す */
-  async send(chat: string, text: string): Promise<{ chat: string; title: string }> {
+  async send(chat: string, text: string, replyTo?: string | null): Promise<{ chat: string; title: string }> {
     const t = text.replace(/\r\n/g, "\n").trim();
     if (!t) throw new BeeperError("返信の文が空", 400);
     if (t.length > MAX_REPLY) throw new BeeperError(`返信は ${MAX_REPLY} 字まで`, 400);
-    const v = (await this.call(["send", chat], t)) as { chat?: string; title?: string };
+    if (replyTo && (!MSG_ID_RE.test(replyTo) || replyTo.startsWith("-"))) throw new BeeperError("返信先の発言の ID の形が違う", 400);
+    const v = (await this.call(replyTo ? ["send", chat, "--reply-to", replyTo] : ["send", chat], t)) as { chat?: string; title?: string };
     return { chat: v.chat ?? chat, title: v.title ?? "" };
   }
 }

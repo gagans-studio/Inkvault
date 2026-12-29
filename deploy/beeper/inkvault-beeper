@@ -7,6 +7,7 @@
 
   inkvault-beeper messages CHAT [LIMIT]   チャットの直近のやり取り（古い順）を JSON で
   inkvault-beeper send CHAT               標準入力の文を、そのチャットへ送る。送った先を JSON で
+  inkvault-beeper send CHAT [--reply-to MSGID]   標準入力の文を送る。--reply-to を付けると、その発言への返信になる
   inkvault-beeper media CHAT MSGID IDX    その発言の IDX 番目の添付を取り出す。1行目に JSON（mime・name・size）、改行のあと中身
   inkvault-beeper react CHAT MSGID EMOJI    その発言に絵文字でリアクションする（unreact で外す）。送った先を JSON で
 
@@ -155,7 +156,12 @@ def main():
             die("添付が大きすぎる（25MB 超）")
         head = {"mime": str(att.get("mimeType") or ""), "name": str(att.get("fileName") or ""), "size": len(r.stdout)}
         sys.stdout.buffer.write(json.dumps(head, ensure_ascii=False).encode() + b"\n" + r.stdout)
-    elif len(a) == 2 and a[0] == "send":
+    elif a[:1] == ["send"] and len(a) in (2, 4):
+        reply_to = None
+        if len(a) == 4:
+            if a[2] != "--reply-to" or not MSGID_RE.fullmatch(a[3]) or a[3].startswith("-"):
+                die(f"返信先の発言 ID の形が違う: {a[3]!r}", 2)
+            reply_to = a[3]
         text = sys.stdin.read().replace("\r\n", "\n").strip()
         if not text:
             die("送る文が空", 2)
@@ -165,7 +171,10 @@ def main():
         if c.get("isReadOnly"):
             die("このチャットには送れない（読み取り専用）")
         # --message=... の形で渡す（先頭が - の文をオプションと取り違えない）
-        beeper(["send", "text", "--to", c["id"], f"--message={text}", "--wait"], False)
+        args = ["send", "text", "--to", c["id"], f"--message={text}", "--wait"]
+        if reply_to:
+            args.append(f"--reply-to={reply_to}")
+        beeper(args, False)
         print(json.dumps({"chat": c["id"], "title": c.get("title") or ""}, ensure_ascii=False))
     elif len(a) == 4 and a[0] in ("react", "unreact"):
         if not MSGID_RE.fullmatch(a[2]) or a[2].startswith("-"):

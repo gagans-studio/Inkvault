@@ -38,6 +38,9 @@ export function settle(heights: number[], at: number, to: number, max: number): 
   return h;
 }
 
+/** i 枚目が一番上まで伸びたときの高さ（奥ほど、手前の付箋ぶん低い） */
+export const topHeight = (i: number, max: number) => max - i * HEAD;
+
 /** 開いていた高さの記憶（付箋の id → px）。タスクごとに、離れても次に開いたとき同じ付箋を開き直す */
 export const dockMemoryKey = (taskId: number) => `inkvault-dock:${taskId}`;
 
@@ -142,6 +145,10 @@ export function FolderDock({ tabs, onOccupy, memoryKey }: { tabs: DockTab[]; onO
   const close = (i: number) => setHs((h) => settle(h, i, mins[i], max));
   const tap = (i: number) => (isOpen(i) ? close(i) : openTo(i, Math.max(Math.round(rootH * (tabs[i].open ?? 0.55)) - i * HEAD, mins[i] + 160)));
 
+  // 左の矢印: そのカードを一番上まで伸ばす。すでに一番上なら、ふだん開く高さに戻す
+  const atTop = (i: number) => hs[i] >= topHeight(i, max) - 1;
+  const rise = (i: number) => (atTop(i) ? openTo(i, Math.max(Math.round(rootH * (tabs[i].open ?? 0.55)) - i * HEAD, mins[i] + 160)) : openTo(i, topHeight(i, max)));
+
   const down = (e: React.PointerEvent, i: number) => {
     if (e.button !== 0 && e.pointerType === "mouse") return;
     drag.current = { y: e.clientY, h0: hs[i], at: i, moved: false };
@@ -219,6 +226,19 @@ export function FolderDock({ tabs, onOccupy, memoryKey }: { tabs: DockTab[]; onO
             >
               {/* 文字は枠線の上に置き、線を切る（fieldset の見出しのように。背景色で線を隠す） */}
               <span className="-translate-y-1/2 bg-ground px-2.5 leading-none">{t.label}</span>
+            </button>
+            {/* 左の小さな矢印。見出しの文字と同じく、枠線の上に置いて線を切る */}
+            <button
+              type="button"
+              onClick={() => rise(i)}
+              aria-label={atTop(i) ? `${t.label}を元の高さに戻す` : `${t.label}を一番上まで広げる`}
+              title={atTop(i) ? "元の高さに戻す" : "一番上まで広げる"}
+              className="absolute left-3 top-0 z-10 flex h-6 w-7 -translate-y-1/2 items-center justify-center rounded-full bg-ground text-mute transition-colors hover:text-ink active:text-ink"
+            >
+              <svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={`transition-transform duration-200 ${atTop(i) ? "rotate-180" : ""}`}>
+                <path d="M6 14l6-6 6 6" />
+                <path d="M6 20l6-6 6 6" opacity={0.45} />
+              </svg>
             </button>
             <div id={`dock-${t.id}`} className="min-h-0 overflow-hidden" style={{ height: body, marginBottom: i === n - 1 ? "env(safe-area-inset-bottom)" : 0 }} inert={body < 8}>
               {seen.has(t.id) && <div className={`h-full ${t.fill ? "px-3 pb-3" : "overflow-y-auto overscroll-contain px-4 pb-4"}`}>{t.node}</div>}
