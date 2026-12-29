@@ -20,7 +20,11 @@ export interface TaskChatConfig {
   /** 同時に動かせる数 */
   maxRuns: number;
   /** 返事が最後まで届いたとき、画面で見ている人がいなければ呼ぶ（タスクを未読にする） */
-  onReply?: (taskId: number, agent: string) => void;
+  onReply?: (taskId: number, agent: string, text: string) => void;
+  /** 実行が始まった / 終わった（通知欄の「作業中」の出し入れ） */
+  onRun?: (taskId: number, agent: string, running: boolean) => void;
+  /** 承認が必要になった（what あり）/ 答えた・終わった（what が null）。画面で見ている人がいれば呼ばない */
+  onApproval?: (taskId: number, agent: string, requestId: string, what: string | null) => void;
 }
 
 export class ChatError extends Error {
@@ -277,6 +281,16 @@ export class TaskChat {
     const abort = c.abort!;
     let ended = false;
     let completed = false;
+    let lastText = "";
+    const pending = new Set<string>();
+    const hook = <A extends unknown[]>(fn: ((...a: A) => void) | undefined, ...a: A) => {
+      try {
+        fn?.(...a);
+      } catch {
+        // 通知に失敗しても、会話は止めない
+      }
+    };
+    hook(this.cfg.onRun, c.taskId, agent, true);
     const timer = setTimeout(() => abort.abort(new Error("timeout")), this.cfg.maxRunMs);
     const feed = createSseParser((name, raw) => {
       let data: Record<string, unknown> = {};
@@ -292,6 +306,13 @@ export class TaskChat {
       if (typeof data.run_id === "string" && !c.runId) c.runId = data.run_id;
       if (name.startsWith("run.") || name === "error") ended = true;
       if (name === "run.completed") completed = true;
+      if (name === "assistant.delta" && typeof data.delta === "string") lastText += data.delta;
+      if (name === "assistant.completed" && typeof data.content === "string" && data.content.trim()) lastText = data.content;
+      if (name === "tool.started") lastText = "";
+      if (name === "approval.request" && typeof data.request_id === "string" && c.listeners.size === 0) {
+        pending.add(data.request_id);
+        hook(this.cfg.onApproval, c.taskId, agent, data.request_id, [data.description, data.command].filter((x) => typeof x === "string" && x).join(" ").slice(0, 300) || "実行の許可");
+      }
       this.emit(c, name, data);
     });
     try {
@@ -329,6 +350,8 @@ export class TaskChat {
       }
     } finally {
       clearTimeout(timer);
+      hook(this.cfg.onRun, c.taskId, agent, false);
+      for (const id of pending) hook(this.cfg.onApproval, c.taskId, agent, id, null);
       if (!ended) this.emit(c, "run.failed", { error: "Hermes との接続が途中で切れました" });
       c.running = false;
       c.abort = null;
@@ -344,7 +367,7 @@ export class TaskChat {
       // 画面で見ている人がいなければ、新しい返事が来たことを未読で知らせる
       if (completed && c.listeners.size === 0) {
         try {
-          this.cfg.onReply?.(c.taskId, agent);
+          this.cfg.onReply?.(c.taskId, agent, lastText);
         } catch {
           // 未読にできなくても、会話は止めない
         }
@@ -366,6 +389,11 @@ export class TaskChat {
     const r = await this.call(agent, `/v1/runs/${encodeURIComponent(runId)}/approval`, { method: "POST", body: JSON.stringify(body) });
     if (!r.ok) throw new ChatError(`承認を送れませんでした（Hermes が ${r.status}）`, 502);
     this.emit(c, "approval.answered", { request_id: requestId, choice });
+    try {
+      this.cfg.onApproval?.(taskId, agent, requestId, null);
+    } catch {
+      // 通知の消去に失敗しても続ける
+    }
   }
 
   /** 返事の途中で止める */

@@ -167,10 +167,11 @@ export function TaskReply({ taskId, onSent }: { taskId: number; onSent: (r: { ta
   const shown = [...withReacts, ...pending.filter((p) => !view.messages.some((m) => m.mine && m.text === plainText(p.text) && Date.parse(m.at) >= Date.parse(p.at) - 30_000))];
   const rows = buildRows(shown, view.kind === "group");
   const head = [view.network, view.title].filter(Boolean).join(" · ");
+  const sendTo = view.network?.startsWith("メール") ? "メール" : "Beeper";
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex flex-none items-center justify-between gap-2 pb-1.5">
-        <span className="min-w-0 flex-1 truncate text-[12px] text-mute">{head || "Beeper"}{view.kind === "group" ? "（グループ）" : ""}</span>
+        <span className="min-w-0 flex-1 truncate text-[12px] text-mute">{head || "返信"}{view.kind === "group" ? "（グループ）" : ""}</span>
       <button
         role="switch"
         aria-checked={done}
@@ -207,7 +208,7 @@ export function TaskReply({ taskId, onSent }: { taskId: number; onSent: (r: { ta
               {r.text}
             </div>
           ) : (
-            <Bubble key={r.key} row={r} taskId={taskId} onDouble={(id, on) => void react(id, DOUBLE_TAP, on)} onReply={(m) => setReplying({ id: m.id, sender: m.mine ? "自分" : m.sender, text: (m.text || (typeLabel(m.type) ? `［${typeLabel(m.type)}］` : "")).slice(0, 80) })} picking={picking === r.m.id} onPick={() => setPicking((p) => (p === r.m.id ? null : r.m.id))} onReact={react} />
+            <Bubble key={r.key} row={r} taskId={taskId} canReact={sendTo === "Beeper"} onDouble={(id, on) => void react(id, DOUBLE_TAP, on)} onReply={(m) => setReplying({ id: m.id, sender: m.mine ? "自分" : m.sender, text: (m.text || (typeLabel(m.type) ? `［${typeLabel(m.type)}］` : "")).slice(0, 80) })} picking={picking === r.m.id} onPick={() => setPicking((p) => (p === r.m.id ? null : r.m.id))} onReact={react} />
           ),
         )}
       </div>
@@ -265,7 +266,7 @@ export function TaskReply({ taskId, onSent }: { taskId: number; onSent: (r: { ta
           aria-label="返信を書く"
           className="min-h-10 min-w-0 flex-1 resize-none overflow-hidden rounded-[20px] border border-line-2 bg-paper px-4 py-2 text-[14px] leading-snug text-ink outline-none placeholder:text-mute focus:border-ink"
         />
-        <button onClick={() => void send()} disabled={!text.trim() || busy} aria-label="Beeper に送る" title="Beeper に送る" className="flex size-10 flex-none items-center justify-center rounded-full bg-ink text-paper disabled:bg-line-2">
+        <button onClick={() => void send()} disabled={!text.trim() || busy} aria-label={`${sendTo}に送る`} title={`${sendTo}に送る`} className="flex size-10 flex-none items-center justify-center rounded-full bg-ink text-paper disabled:bg-line-2">
           {busy ? (
             <span className="size-4 animate-spin rounded-full border-2 border-paper border-t-transparent" />
           ) : (
@@ -335,7 +336,7 @@ const LONG_MS = 450;
 const DOUBLE_MS = 320;
 const SLOP = 10;
 
-function Bubble({ row, taskId, onDouble, onReply, picking, onPick, onReact }: { row: MsgRow; taskId: number; onDouble: (msgId: string, on: boolean) => void; onReply: (m: ReplyMessage) => void; picking: boolean; onPick: () => void; onReact: (msgId: string, emoji: string, on: boolean) => void }) {
+function Bubble({ row, taskId, canReact, onDouble, onReply, picking, onPick, onReact }: { row: MsgRow; taskId: number; canReact: boolean; onDouble: (msgId: string, on: boolean) => void; onReply: (m: ReplyMessage) => void; picking: boolean; onPick: () => void; onReact: (msgId: string, emoji: string, on: boolean) => void }) {
   const { m } = row;
   const shownMedia = m.attachments.length > 0;
   const label = shownMedia ? "" : typeLabel(m.type);
@@ -374,7 +375,7 @@ function Bubble({ row, taskId, onDouble, onReply, picking, onPick, onReact }: { 
           if (g.long) return; // 長押しは返信になった。ダブルタップには数えない
           const now = Date.now();
           const l = lastTap.current;
-          if (now - l.t < DOUBLE_MS && Math.hypot(e.clientX - l.x, e.clientY - l.y) < 30) {
+          if (canReact && now - l.t < DOUBLE_MS && Math.hypot(e.clientX - l.x, e.clientY - l.y) < 30) {
             lastTap.current = { t: 0, x: 0, y: 0 };
             onDouble(m.id, !m.reactions.some((r) => r.key === DOUBLE_TAP && r.mine));
           } else lastTap.current = { t: now, x: e.clientX, y: e.clientY };
@@ -430,7 +431,7 @@ function Bubble({ row, taskId, onDouble, onReply, picking, onPick, onReact }: { 
       </div>
       {row.showTime && <span className="px-1 pt-0.5 text-[10.5px] text-mute">{hm(m.at)}</span>}
       {/* リアクションを付ける（自分の発言・送ったばかりの仮の発言にはしない。付けた先の絵文字は、上のチップを押して外す） */}
-      {!m.mine && !m.id.startsWith("local-") && (
+      {canReact && !m.mine && !m.id.startsWith("local-") && (
         <div className={`${m.reactions.length ? "mt-3" : "mt-0.5"} flex items-center ${m.mine ? "justify-end" : ""}`}>
           {picking ? (
             <div role="group" aria-label="リアクションを選ぶ" className="flex items-center gap-0.5 rounded-full border border-line-2 bg-paper px-1 py-0.5 shadow-sm">

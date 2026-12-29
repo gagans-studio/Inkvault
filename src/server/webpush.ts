@@ -96,7 +96,8 @@ export class WebPush {
   /** 通知の流れにつなぐ */
   attach(feed: NotifyFeed) {
     feed.subscribe((e: NoticeEvent) => {
-      if (e.type === "notice") void this.notify(e);
+      // 実行中（run）は通知欄に常駐させるもの。ブラウザに毎回出すと邪魔なので、APK だけ
+      if (e.type === "notice" && e.topic !== "run") void this.notify(e);
     });
   }
 }

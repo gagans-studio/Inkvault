@@ -33,6 +33,9 @@ public class NotifyService extends Service {
     static final String CH_CONN = "connection";
     static final String CH_CARD = "cards";
     static final String CH_REPLY = "replies";
+    static final String CH_MESSAGE = "messages";
+    static final String CH_APPROVAL = "approvals";
+    static final String CH_RUN = "running";
     static final String CH_SYSTEM = "system";
     static final int ONGOING_ID = 1;
 
@@ -61,6 +64,11 @@ public class NotifyService extends Service {
         nm.createNotificationChannel(conn);
         nm.createNotificationChannel(new NotificationChannel(CH_CARD, "BackLog", NotificationManager.IMPORTANCE_HIGH));
         nm.createNotificationChannel(new NotificationChannel(CH_REPLY, "エージェントの返事", NotificationManager.IMPORTANCE_DEFAULT));
+        nm.createNotificationChannel(new NotificationChannel(CH_MESSAGE, "メール・SNS", NotificationManager.IMPORTANCE_HIGH));
+        nm.createNotificationChannel(new NotificationChannel(CH_APPROVAL, "承認待ち", NotificationManager.IMPORTANCE_HIGH));
+        NotificationChannel run = new NotificationChannel(CH_RUN, "作業中（常駐）", NotificationManager.IMPORTANCE_LOW);
+        run.setDescription("エージェントが作業している間だけ出る表示（音・バイブなし）");
+        nm.createNotificationChannel(run);
         nm.createNotificationChannel(new NotificationChannel(CH_SYSTEM, "デプロイ・root など", NotificationManager.IMPORTANCE_DEFAULT));
     }
 
@@ -214,15 +222,23 @@ public class NotifyService extends Service {
         int id = idFor(key);
         // アプリ本体でそのセッションを開いて見ているなら、返事は知らせない（バブルも浮かべない）
         if (kind.equals("reply") && Bubbles.watching(n)) return;
-        String channel = kind.equals("card") ? CH_CARD : kind.equals("reply") ? CH_REPLY : CH_SYSTEM;
+        String topic = n.optString("topic");
+        boolean run = topic.equals("run");
+        String channel = run ? CH_RUN
+            : topic.equals("message") ? CH_MESSAGE
+            : topic.equals("approval") ? CH_APPROVAL
+            : topic.equals("reply") ? CH_REPLY
+            : kind.equals("card") ? CH_CARD : kind.equals("reply") ? CH_REPLY : CH_SYSTEM;
         int pr = n.optInt("priority", 3);
         NotificationCompat.Builder b = new NotificationCompat.Builder(this, channel)
             .setSmallIcon(R.drawable.ic_stat_hermes)
             .setContentTitle(n.optString("title"))
             .setContentText(n.optString("message"))
             .setStyle(new NotificationCompat.BigTextStyle().bigText(n.optString("message")))
-            .setPriority(pr >= 5 ? NotificationCompat.PRIORITY_MAX : pr >= 4 ? NotificationCompat.PRIORITY_HIGH : NotificationCompat.PRIORITY_DEFAULT)
-            .setAutoCancel(true)
+            .setPriority(run ? NotificationCompat.PRIORITY_LOW : pr >= 5 ? NotificationCompat.PRIORITY_MAX : pr >= 4 ? NotificationCompat.PRIORITY_HIGH : NotificationCompat.PRIORITY_DEFAULT)
+            .setAutoCancel(!run)
+            .setOngoing(run)
+            .setOnlyAlertOnce(run)
             .setContentIntent(openIntent(this, path, id));
         // エージェントの返事は「会話」にして、バブル（ほかのアプリの上に浮かぶ丸）でも出せるようにする
         // 承認依頼も、どのセッションのものか分かれば同じくバブルにする

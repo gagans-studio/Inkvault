@@ -56,6 +56,8 @@ export const config = {
   hermesKeys: hermesKeysFrom(process.env),
   /** Beeper に返信するコマンド（例: `sudo -n -u beeperbroker /usr/local/bin/inkvault-beeper`）。空なら返信欄は使えない */
   beeperCmd: env("INKVAULT_BEEPER_CMD"),
+  /** メールに返信するコマンド（例: `sudo -n -u mailbroker /usr/local/bin/inkvault-mail`）。空なら、メールの返信欄は使えない */
+  mailCmd: env("INKVAULT_MAIL_CMD"),
   /** 1回の返事を待つ上限（分）・同時に動かせる数 */
   chatMaxMin: Number(env("INKVAULT_CHAT_MAX_MIN", "15")),
   chatMaxRuns: Number(env("INKVAULT_CHAT_MAX_RUNS", "4")),

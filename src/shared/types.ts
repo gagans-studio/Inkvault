@@ -593,6 +593,12 @@ export interface AppNotice {
   priority: number;
   path: string;
   actions: { label: string; option?: string; path?: string }[];
+  /**
+   * 通知の種類（見え方・音・出し方を分ける）。無ければ kind から決める。
+   *  reply＝エージェントの返事 / run＝実行中（常駐。通知欄に1本だけ出して、終わったら消す。音なし・Web Push には送らない）/
+   *  message＝メール・SNS の新着 / approval＝承認待ち（最優先） / card＝そのほかの未読
+   */
+  topic?: "reply" | "run" | "message" | "approval" | "card";
   /** kind が reply のとき、返事をしたエージェントとセッション（画面の返事バブルが、開いているセッションかを見分ける） */
   agent?: string;
   session?: string;

@@ -412,13 +412,13 @@ export function TaskDetail({ id, snap, onChanged, onBack }: { id: number; snap: 
       {/* 画面の下に貼り付いた付箋（agent / chat / meta / log）。agent＝エージェントとの会話、chat＝新しい連絡への返信（返信できるタスクだけ）。タップか指で引いて、好きな高さまで開く */}
       {task && (
         <FolderDock
-          key={`${id}:${offlineView}:${task.source === "beeper"}`}
+          key={`${id}:${offlineView}:${task.source === "beeper" || task.source === "mail"}`}
           onOccupy={setDockPx}
           memoryKey={dockMemoryKey(id)}
           tabs={[
             ...(offlineView ? [] : [{ id: "agent", label: "agent", fill: true, node: <TaskChat taskId={id} creator={task.createdBy} /> }]),
-            // 新しい連絡への返信（いまは Beeper）。連絡の元のタスクにだけ付く
-            ...(offlineView || task.source !== "beeper"
+            // 新しい連絡（Beeper・メール）への返信。連絡の元のタスクにだけ付く
+            ...(offlineView || (task.source !== "beeper" && task.source !== "mail")
               ? []
               : [
                   {

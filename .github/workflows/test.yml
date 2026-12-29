@@ -29,6 +29,8 @@ jobs:
         run: python3 -I rootd/test_inkvault_rootd.py
       - name: Beeper 返信の窓口のテスト
         run: python3 -I -m unittest discover -s deploy/beeper -p 'test_inkvault_beeper.py'
+      - name: inkvault-mail（メール返信窓口）の試験
+        run: python3 -I -m unittest discover -s deploy/mail -p 'test_inkvault_mail.py'
       - name: 更新 CLI のテスト
         run: python3 -I -W ignore -m unittest discover -s tests -p 'test_update.py'
       - name: 自動デプロイのテスト
