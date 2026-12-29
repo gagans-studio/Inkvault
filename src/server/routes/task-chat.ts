@@ -74,9 +74,10 @@ export function taskChatRoutes({ app, cfg, hub, tasks, chat }: RouteContext) {
   app.post("/api/task-chat/:id/:agent/send", async (c) => {
     try {
       const { task, agent, chat } = target(c);
-      const b = (await c.req.json().catch(() => ({}))) as { text?: unknown };
+      const b = (await c.req.json().catch(() => ({}))) as { text?: unknown; mode?: unknown };
       if (typeof b.text !== "string") throw new ChatError("text が要ります", 400);
-      await chat.send({ id: task.id, ref: task.ref, title: task.title, body: task.body, project: task.project, due: task.due, status: task.status }, agent, b.text);
+      if (b.mode !== undefined && b.mode !== "queue" && b.mode !== "interrupt") throw new ChatError("mode は queue か interrupt です", 400);
+      await chat.send({ id: task.id, ref: task.ref, title: task.title, body: task.body, project: task.project, due: task.due, status: task.status }, agent, b.text, b.mode);
       return c.json({ ok: true });
     } catch (e) {
       return fail(c, e);
@@ -89,6 +90,17 @@ export function taskChatRoutes({ app, cfg, hub, tasks, chat }: RouteContext) {
       const b = (await c.req.json().catch(() => ({}))) as { requestId?: unknown; choice?: unknown };
       if (typeof b.requestId !== "string" || typeof b.choice !== "string") throw new ChatError("requestId と choice が要ります", 400);
       await chat.approve(task.id, agent, b.requestId, b.choice);
+      return c.json({ ok: true });
+    } catch (e) {
+      return fail(c, e);
+    }
+  });
+
+  // 預けた順番待ちを取り消す
+  app.post("/api/task-chat/:id/:agent/queue/clear", (c) => {
+    try {
+      const { task, agent, chat } = target(c);
+      chat.clearQueue(task.id, agent);
       return c.json({ ok: true });
     } catch (e) {
       return fail(c, e);

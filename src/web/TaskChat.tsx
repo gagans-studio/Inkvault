@@ -2,6 +2,8 @@
 // 考え中（thinking）・道具の呼び出し（引数と結果）・承認・本文を、流れるまま見せる。
 // 相手は、上のボタンを押して選ぶ。
 import { lastAgent, rememberAgent } from "./chat-last";
+import { loadChatInput, saveChatInput } from "./draft-store";
+import { AgentPicker } from "./AgentPicker";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { applyChatEvent, isRunning, markApproval, toolSummary, type ChatApproval, type ChatEvent, type ChatItem, type ChatTool } from "../shared/task-chat";
 import { Author } from "./author";
@@ -17,7 +19,7 @@ const pretty = (v: unknown, max = 4000) => {
   return s.length > max ? `${s.slice(0, max)}\n…（${s.length - max} 字省略）` : s;
 };
 
-export function TaskChat({ taskId }: { taskId: number }) {
+export function TaskChat({ taskId, creator }: { taskId: number; creator?: string }) {
   const [agents, setAgents] = useState<Agent[] | null>(null);
   const [enabled, setEnabled] = useState(true);
   const [agent, setAgent] = useState<string | null>(null);
@@ -29,12 +31,14 @@ export function TaskChat({ taskId }: { taskId: number }) {
       .then((x) => {
         setEnabled(x.enabled);
         setAgents(x.agents);
-        const pick = lastAgent(localStorage, taskId, x.agents.map((a) => a.id));
+        const pick = lastAgent(localStorage, taskId, x.agents.map((a) => a.id), creator);
         setAgent(pick ?? null);
         // このタスクでも全体でも前回の相手が無ければ、選んでもらう
         setPicking(!pick);
       })
       .catch(() => setAgents([]));
+    // creator は最初の相手を決めるだけ（あとで変わっても開き直さない）
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [taskId]);
 
   if (agents === null) return <div className="py-6 text-center text-[12.5px] text-mute">読み込み中…</div>;
@@ -58,23 +62,16 @@ export function TaskChat({ taskId }: { taskId: number }) {
         </button>
       </div>
       {picking || !current ? (
-        <ul role="listbox" aria-label="話す相手" className="m-0 flex min-h-0 flex-1 list-none flex-col gap-1.5 overflow-y-auto p-0">
-          {agents.map((a) => (
-            <li key={a.id} role="option" aria-selected={a.id === agent}>
-              <button
-                onClick={() => {
-                  setAgent(a.id);
-                  setPicking(false);
-                  rememberAgent(localStorage, taskId, a.id);
-                }}
-                className={`flex min-h-11 w-full items-center gap-2.5 rounded-xl border px-3 text-left text-[13.5px] ${a.id === agent ? "border-ink font-semibold text-ink" : "border-line text-ink-2 hover:border-ink"}`}
-              >
-                <Author a={a.id} size={22} name />
-                {a.id === agent && <span className="ml-auto text-[12px] font-normal text-mute">選択中</span>}
-              </button>
-            </li>
-          ))}
-        </ul>
+        <AgentPicker
+          agents={agents}
+          selected={agent}
+          creator={creator}
+          onPick={(id) => {
+            setAgent(id);
+            setPicking(false);
+            rememberAgent(localStorage, taskId, id);
+          }}
+        />
       ) : (
         <Conversation key={`${taskId}:${current.id}`} taskId={taskId} agent={current.id} />
       )}
@@ -86,14 +83,24 @@ function Conversation({ taskId, agent }: { taskId: number; agent: string }) {
   const [items, setItems] = useState<ChatItem[]>([]);
   const [running, setRunning] = useState(false);
   const [loaded, setLoaded] = useState(false);
-  const [text, setText] = useState("");
+  const [text, setTextRaw] = useState(() => loadChatInput(taskId, agent));
+  /** 実行中に送ろうとしたとき、順番待ちか割り込みかを選んでもらう */
+  const [choosing, setChoosing] = useState(false);
+  /** 順番待ちに預けた発言（返事が終わったら順に送られる） */
+  const [queue, setQueue] = useState<string[]>([]);
+  /** 新しい発言が始まるたびに増やす。古い実行の「履歴の取り直し」が、いまの表示を上書きしないように */
+  const gen = useRef(0);
+  const setText = (v: string) => {
+    setTextRaw(v);
+    saveChatInput(taskId, agent, v);
+  };
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const boxRef = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
   const url = `/api/task-chat/${taskId}/${agent}`;
 
-  const load = useCallback(async () => json<{ items: ChatItem[]; running: boolean; after: number }>(await fetch(url)), [url]);
+  const load = useCallback(async () => json<{ items: ChatItem[]; running: boolean; after: number; queue?: string[] }>(await fetch(url)), [url]);
 
   // 履歴を読んでから、続きの出来事を受ける（途中のものは、その実行の頭から）
   useEffect(() => {
@@ -105,17 +112,24 @@ function Conversation({ taskId, agent }: { taskId: number; agent: string }) {
         if (dead) return;
         setItems(h.items);
         setRunning(h.running);
+        setQueue(h.queue ?? []);
         setLoaded(true);
         es = new EventSource(`${url}/stream?after=${h.after}`);
         es.addEventListener("chat", (m) => {
           const ev = JSON.parse((m as MessageEvent).data) as ChatEvent;
+          if (ev.type === "queue.updated") return setQueue(Array.isArray(ev.data.items) ? (ev.data.items as unknown[]).map(String) : []);
           setItems((cur) => applyChatEvent(cur, ev));
-          if (ev.type === "user.message") setRunning(true);
+          if (ev.type === "user.message") {
+            gen.current++;
+            if (refetch) clearTimeout(refetch);
+            setRunning(true);
+          }
           else if ((ev.type.startsWith("run.") && ev.type !== "run.started") || ev.type === "error") {
             setRunning(false);
             // 終わったら、Hermes に残った正式な履歴（道具の結果まで）に置き換える
             if (refetch) clearTimeout(refetch);
-            refetch = setTimeout(() => void load().then((r) => !dead && r.items.length > 0 && setItems(r.items)).catch(() => {}), 400);
+            const g = gen.current;
+            refetch = setTimeout(() => void load().then((r) => !dead && g === gen.current && r.items.length > 0 && setItems(r.items)).catch(() => {}), 400);
           }
         });
       })
@@ -137,13 +151,16 @@ function Conversation({ taskId, agent }: { taskId: number; agent: string }) {
     if (el && stick.current) el.scrollTop = el.scrollHeight;
   }, [items, running]);
 
-  const send = async (override?: string) => {
+  const send = async (override?: string, mode?: "queue" | "interrupt") => {
     const t = (override ?? text).trim();
-    if (!t || sending || running) return;
+    if (!t || sending) return;
+    // 実行中は、順番待ちか割り込みかを選んでから（選ぶ前は送らない）
+    if ((running || isRunning(items)) && !mode) return setChoosing(true);
+    setChoosing(false);
     setSending(true);
     setError(null);
     try {
-      const r = await fetch(`${url}/send`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: t }) });
+      const r = await fetch(`${url}/send`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: t, ...(mode ? { mode } : {}) }) });
       const j = (await r.json().catch(() => ({}))) as { ok?: boolean; error?: string };
       if (!r.ok || j.ok === false) throw new Error(j.error ?? `送れませんでした（${r.status}）`);
       if (override === undefined) setText("");
@@ -154,6 +171,7 @@ function Conversation({ taskId, agent }: { taskId: number; agent: string }) {
       setSending(false);
     }
   };
+  const clearQueue = () => void fetch(`${url}/queue/clear`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }).catch(() => {});
   const stop = () => void fetch(`${url}/stop`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }).catch(() => {});
   const approve = async (a: ChatApproval, choice: string) => {
     setItems((cur) => markApproval(cur, a.requestId, choice));
@@ -171,7 +189,7 @@ function Conversation({ taskId, agent }: { taskId: number; agent: string }) {
   const last = items[items.length - 1];
   // 返事を待っていて、まだ本文が流れていないとき、入力中の点を出す
   const typing = busy && !(last?.kind === "assistant" && last.streaming);
-  const canSend = !!text.trim() && !sending && !busy;
+  const canSend = !!text.trim() && !sending;
   return (
     <>
       <div
@@ -218,6 +236,39 @@ function Conversation({ taskId, agent }: { taskId: number; agent: string }) {
           {error}
         </div>
       )}
+      {queue.length > 0 && (
+        <div className="mt-2 flex-none rounded-lg border border-dashed border-line-2 bg-paper px-3 py-2 text-[12.5px]" aria-label="順番待ち">
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-semibold text-ink">順番待ち {queue.length} 件（返事が終わったら送ります）</span>
+            <button onClick={clearQueue} className="min-h-7 flex-none rounded-md px-2 text-mute hover:text-ink">
+              取り消す
+            </button>
+          </div>
+          <ul className="m-0 mt-1 flex list-none flex-col gap-0.5 p-0 text-ink-2">
+            {queue.map((q, i) => (
+              <li key={i} className="truncate">
+                {i + 1}. {q}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {choosing && (
+        <div role="group" aria-label="実行中の送り方" className="mt-2 flex flex-none flex-col gap-1.5 rounded-xl border border-ink bg-paper p-2 text-[13px]">
+          <div className="px-1 text-[12px] text-mute">返事の途中です。どう送りますか？</div>
+          <button onClick={() => void send(undefined, "queue")} className="flex min-h-11 flex-col items-start justify-center rounded-lg border border-line-2 px-3 text-left hover:border-ink">
+            <span className="font-semibold text-ink">順番待ちに入れる</span>
+            <span className="text-[11.5px] text-mute">いまの返事が終わってから送ります</span>
+          </button>
+          <button onClick={() => void send(undefined, "interrupt")} className="flex min-h-11 flex-col items-start justify-center rounded-lg border border-line-2 px-3 text-left hover:border-ink">
+            <span className="font-semibold text-ink">割り込む</span>
+            <span className="text-[11.5px] text-mute">いまの返事を止めて、すぐ送ります</span>
+          </button>
+          <button onClick={() => setChoosing(false)} className="min-h-8 text-[12px] text-mute hover:text-ink">
+            やめる
+          </button>
+        </div>
+      )}
       <div className="mt-2 flex flex-none items-end gap-2">
         <textarea
           value={text}
@@ -229,11 +280,11 @@ function Conversation({ taskId, agent }: { taskId: number; agent: string }) {
             }
           }}
           rows={Math.min(5, Math.max(1, text.split("\n").length))}
-          placeholder={busy ? "返事の途中です" : "メッセージ"}
+          placeholder={busy ? "返事の途中です（送ると、順番待ちか割り込みを選べます）" : "メッセージ"}
           aria-label="話しかける"
           className="min-h-10 min-w-0 flex-1 resize-none rounded-[20px] border border-line-2 bg-paper px-4 py-2 text-[14px] leading-snug text-ink outline-none placeholder:text-mute focus:border-ink"
         />
-        {busy ? (
+        {busy && !text.trim() ? (
           <button onClick={stop} aria-label="止める" title="止める" className="flex size-10 flex-none items-center justify-center rounded-full border border-ink text-ink">
             <svg width={14} height={14} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
               <rect x="5" y="5" width="14" height="14" rx="2" />
