@@ -5,7 +5,7 @@ import { EditorView } from "@codemirror/view";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { vaultRef } from "../shared/memo-ref";
 import type { Memo, MemoList, MemoSummary } from "../shared/types";
-import { AmoebaLoader, Skeleton } from "./loading";
+import { Loader, Skeleton } from "./loading";
 import { BusyVeil, ing } from "./dots";
 import { BodyEditor, ProjectField, TagField, MdInsertButton } from "./memo-fields";
 import { json, FolderIcon, TagIcon } from "./memo-light";
@@ -499,7 +499,7 @@ export function VaultPage({ open, query }: { open?: number | "new"; query?: URLS
                 <div className="text-sm">一覧から選ぶか、＋で作ります</div>
               </div>
             ) : (
-              <Suspense fallback={<AmoebaLoader />}>
+              <Suspense fallback={<Loader />}>
                 {open === "new" && newKind === "item" && !unlocked ? (
                   <div className="mx-auto flex w-full max-w-[420px] flex-col gap-3 px-5 pt-10">
                     <div className="text-[15px] font-bold">新しい項目を作る前に、鍵を開きます</div>

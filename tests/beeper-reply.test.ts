@@ -341,6 +341,27 @@ describe("エージェントの返信案（MCP reply_draft）", () => {
     expect(replies.get(t.id)).toBeNull();
   });
 
+  test("エージェントは案を読み、足し・書き換え・取り下げができる（task_get の replyDraft と mode）", async () => {
+    const { mcp, beeperTask, replies } = setup();
+    const t = beeperTask();
+    const none = await mcp("task_get", { id: t.ref });
+    expect(JSON.parse(none.result?.content?.[0]?.text ?? "{}").replyDraft).toBeNull();
+    await mcp("reply_draft", { id: t.ref, text: "承知しました。" });
+    await mcp("reply_draft", { id: t.ref, mode: "append", text: "1/10で大丈夫です" });
+    expect(replies.get(t.id)?.text).toBe("承知しました。\n1/10で大丈夫です");
+    const got = await mcp("task_get", { id: t.ref });
+    expect(JSON.parse(got.result?.content?.[0]?.text ?? "{}").replyDraft).toMatchObject({ text: "承知しました。\n1/10で大丈夫です", author: "aki" });
+    await mcp("reply_draft", { id: t.ref, mode: "replace", find: "1/10", text: "1/11" });
+    expect(replies.get(t.id)?.text).toBe("承知しました。\n1/11で大丈夫です");
+    // 無い文を指すと断り、案は変わらない。find が空でも断る
+    expect((await mcp("reply_draft", { id: t.ref, mode: "replace", find: "存在しない", text: "x" })).result?.isError).toBe(true);
+    expect((await mcp("reply_draft", { id: t.ref, mode: "replace", text: "x" })).result?.isError).toBe(true);
+    expect((await mcp("reply_draft", { id: t.ref, mode: "nope", text: "x" })).result?.isError).toBe(true);
+    expect(replies.get(t.id)?.text).toBe("承知しました。\n1/11で大丈夫です");
+    await mcp("reply_draft", { id: t.ref, mode: "clear" });
+    expect(replies.get(t.id)).toBeNull();
+  });
+
   test("返信先が決まらないタスク・長すぎる案は断る", async () => {
     const { mcp, beeperTask, replies } = setup();
     const multi = await mcp("reply_draft", { id: beeperTask("multi:a:b").id, text: "案" });

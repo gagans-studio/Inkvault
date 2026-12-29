@@ -25,19 +25,23 @@
   form { width: 100%; display: flex; flex-direction: column; gap: 10px; text-align: left; }
   label { font-size: 12.5px; color: var(--mute); display: flex; flex-direction: column; gap: 6px; }
   input { height: 48px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); padding: 0 12px; font-size: 15px; }
-  /* つないでいる間: Inkvault の起動画面（src/web/index.html）と同じ絵を同じ位置に出し、そのまま読み込み画面へ続ける */
+  /* つないでいる間: Inkvault の起動画面（src/web/index.html）と同じ絵（回るリングとしずく）を同じ位置に出す */
   #connecting { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; }
-  #connecting svg { filter: drop-shadow(0 0 0.6px #0d0d0f) drop-shadow(0 0 0.6px #0d0d0f) drop-shadow(0 0 5px rgb(252 238 10 / .45)); }
-  #connecting g.a { transform-origin: 100px 100px; animation: gh-sway 2.6s ease-in-out infinite alternate; }
-  #connecting g.a:nth-child(2n) { animation-duration: 1.9s; animation-direction: alternate-reverse; }
-  #connecting g.a:nth-child(3n) { animation-duration: 2.2s; }
-  #connecting g.p { animation: gh-look 2.8s ease-in-out infinite alternate; }
-  @keyframes gh-look { from { transform: translate(-5px, -2px); } to { transform: translate(5px, 3px); } }
-  @keyframes gh-sway { from { transform: rotate(-10deg) scale(.86); } to { transform: rotate(10deg) scale(1.08); } }
-  @media (prefers-reduced-motion: reduce) { #connecting g.a, #connecting g.p { animation: none; } }
+  #connecting svg { width: 56px; height: 56px; }
+  #connecting .t { stroke: rgb(23 23 26 / 0.12); }
+  #connecting .a { stroke: #fcee0a; }
+  #connecting path.a { stroke: none; fill: #fcee0a; }
+  #connecting .e { stroke: #0d0d0f; opacity: 0.85; }
+  #connecting path.e { stroke: none; fill: #0d0d0f; }
+  @media (prefers-color-scheme: dark) { #connecting .t { stroke: rgb(242 241 236 / 0.14); } #connecting .e { opacity: 0; } }
+  #connecting g.spin { transform-origin: 32px 32px; animation: gh-spin 1s linear infinite; }
+  #connecting g.drop { transform-origin: 32px 32px; animation: gh-pulse 1.8s ease-in-out infinite; }
+  @keyframes gh-spin { to { transform: rotate(360deg); } }
+  @keyframes gh-pulse { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(0.88); opacity: 0.7; } }
+  @media (prefers-reduced-motion: reduce) { #connecting g.spin, #connecting g.drop { animation: none; } }
   /* 文字は絵の下に重ねる（絵の位置を動かさない） */
   body.connecting main > :not(#connecting):not(#status) { display: none; }
-  body.connecting #status { position: fixed; left: 16px; right: 16px; top: calc(50% + 112px); text-align: center; color: var(--mute); font-size: 13px; }
+  body.connecting #status { position: fixed; left: 16px; right: 16px; top: calc(50% + 52px); text-align: center; color: var(--mute); font-size: 13px; }
   #guide { display: block; padding: 10px 4px; text-align: center; font-size: 13px; color: var(--ink-2); }
   [hidden] { display: none !important; }
 </style>
@@ -48,21 +52,16 @@
   <h1>Inkvault</h1>
 
   <div id="connecting" hidden>
-      <svg width="200" height="200" viewBox="0 0 200 200" aria-hidden="true">
-        <defs><filter id="gh-splash-goo" x="0" y="0" width="200" height="200" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="4" /><feColorMatrix values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 20 -9" /></filter></defs>
-        <g filter="url(#gh-splash-goo)" fill="none" stroke="#fcee0a" stroke-width="11" stroke-linecap="round">
-          <g class="a"><path d="M100 78C94 58 106 44 98 24" /></g>
-          <g class="a"><path d="M116 84C130 72 134 64 148 58" /></g>
-          <g class="a"><path d="M122 100C142 94 152 108 174 100" /></g>
-          <g class="a"><path d="M116 116C126 128 136 130 142 146" /></g>
-          <g class="a"><path d="M100 122C106 142 94 156 102 178" /></g>
-          <g class="a"><path d="M84 116C72 126 66 136 54 142" /></g>
-          <g class="a"><path d="M78 100C58 106 48 92 26 100" /></g>
-          <g class="a"><path d="M84 84C74 72 64 70 56 54" /></g>
-          <circle cx="100" cy="100" r="30" fill="#fcee0a" stroke="none" />
+      <svg width="64" height="64" viewBox="0 0 64 64" aria-hidden="true">
+        <circle class="t" cx="32" cy="32" r="26" fill="none" stroke-width="4" />
+        <g class="spin">
+          <circle class="e" cx="32" cy="32" r="26" fill="none" stroke-width="8" stroke-linecap="round" stroke-dasharray="38 126" />
+          <circle class="a" cx="32" cy="32" r="26" fill="none" stroke-width="4.5" stroke-linecap="round" stroke-dasharray="38 126" />
         </g>
-        <circle cx="100" cy="100" r="17" fill="#F3F1EC" />
-        <g class="p"><circle cx="100" cy="100" r="9.5" fill="#0D0D0F" /><circle cx="97" cy="96" r="2.6" fill="#fff" /></g>
+        <g class="drop">
+          <path class="e" d="M32 19C32 19 24 28.5 24 35.5a8 8 0 0 0 16 0C40 28.5 32 19 32 19Z" />
+          <path class="a" d="M32 21.5C32 21.5 26 29.2 26 35.5a6 6 0 0 0 12 0C38 29.2 32 21.5 32 21.5Z" />
+        </g>
       </svg>
   </div>
   <p id="status" role="status"></p>

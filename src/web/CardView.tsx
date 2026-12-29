@@ -6,7 +6,7 @@ import { act, ActFailed, hideCard, isHiddenCard, markSeen, refreshSnapshot, unhi
 import { TaskBadges, refsIn } from "./badges";
 import { Avatar, Icon, ago, profileOf } from "./ui";
 import { CopyRef, toast, useLongPress } from "./touch";
-import { AmoebaLoader } from "./loading";
+import { Loader } from "./loading";
 
 const TONE: Record<CardOption["tone"], string> = {
   primary: "bg-approve text-on-approve border-transparent",
@@ -237,12 +237,12 @@ export function CardView({ snap, cardKey }: { snap: Snapshot | null; cardKey: st
   }, []);
 
   if (!snap) {
-    return <AmoebaLoader />;
+    return <Loader />;
   }
 
   // 無いカードを開いても行き止まりの画面にしない。まず今の一覧を取り直し（前回の写しが古いだけかもしれない）、
   // それでも無ければ判断済み。次のカード（無ければホーム）へ静かに移る
-  if (!card && !done && !stale && !isHiddenCard(cardKey) && gone.key !== cardKey) return <AmoebaLoader />;
+  if (!card && !done && !stale && !isHiddenCard(cardKey) && gone.key !== cardKey) return <Loader />;
 
   if (!card) {
     return (
