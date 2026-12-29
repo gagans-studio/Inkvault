@@ -7,6 +7,7 @@ import { AgentTokenStore } from "../src/server/agent-tokens";
 import { AgentOps } from "../src/server/agent-ops";
 import { MemoStore } from "../src/server/memos";
 import { TOOLS } from "../src/server/routes/mcp";
+import { ProjectStore } from "../src/server/projects";
 import { Store } from "../src/server/store";
 import { TaskStore } from "../src/server/tasks";
 
@@ -73,6 +74,30 @@ describe("MCP の窓口", () => {
     expect(memos.history(memo.id)[0].author).toBe("aki/acct");
     const list = await call("task_list", { source: "mail" });
     expect(JSON.parse(list.result!.content[0].text)).toHaveLength(1);
+  });
+
+  test("project_list: 画面の設定（ProjectStore.all）と同じ名前を、名前順で返す。q で絞れる。task_add に渡しても新しいプロジェクトは増えない", async () => {
+    const store = new Store(":memory:");
+    const memos = new MemoStore(store.db);
+    const tasks = new TaskStore(store.db, "TASK");
+    const projects = new ProjectStore(store.db, memos, tasks);
+    void new AgentTokenStore(store.db);
+    store.db.query("INSERT INTO agent_tokens (name, hash, created_at) VALUES (?, ?, ?)").run("aki", sha("tok-aki"), Date.now());
+    for (const n of ["仕事/B社", "プライベート", "仕事/A社"]) projects.create({ name: n });
+    const ops = new AgentOps(memos, tasks, () => {}, null, null, projects);
+    const config = { ...base, devNoAuth: false };
+    const app = createApp(config, new Hub(config, store, null), store, ".", { memos, tasks, projects, agentRun: (op, a, w) => ops.run(op, a, w) });
+    const call = async (name: string, args: unknown) => {
+      const r = await app.request("/mcp", { method: "POST", body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }), headers: { "Content-Type": "application/json", Authorization: "Bearer tok-aki" } });
+      const j = (await r.json()) as { result: { content: { text: string }[]; isError: boolean } };
+      return JSON.parse(j.result.content[0].text) as { name: string }[];
+    };
+    const all = await call("project_list", {});
+    expect(all.map((p) => p.name)).toEqual(projects.all().map((p) => p.name));
+    expect(all.map((p) => p.name)).toEqual(["プライベート", "仕事/A社", "仕事/B社"].sort());
+    expect((await call("project_list", { q: "a社" })).map((p) => p.name)).toEqual(["仕事/A社"]);
+    await call("task_add", { source: "mail", key: "p1", title: "t", project: all[0].name });
+    expect((await call("project_list", {})).length).toBe(3);
   });
 
   test("道具の失敗は isError で返す。知らないツール・arguments の形はプロトコルの失敗", async () => {

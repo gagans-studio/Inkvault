@@ -5,6 +5,7 @@
 import type { AgentProfiles } from "./agent-profiles";
 import type { HabitStore } from "./habits";
 import { MemoError, type MemoStore } from "./memos";
+import type { ProjectStore } from "./projects";
 import { beeperChatOf } from "./beeper";
 import type { ReplyDrafts } from "./replies";
 import { normalizeStatus, TaskError, type TaskStatus, type TaskStore } from "./tasks";
@@ -17,6 +18,7 @@ export class AgentOps {
     private onTasks: () => void = () => {},
     private habits: HabitStore | null = null,
     private profiles: AgentProfiles | null = null,
+    private projects: ProjectStore | null = null,
     /** 返信の下書き（入力欄に案を入れるだけ。送るのは画面から、オーナーだけ） */
     private replies: ReplyDrafts | null = null,
   ) {}
@@ -32,6 +34,15 @@ export class AgentOps {
     if (op === "habit.list") {
       if (!this.habits) throw new MemoError("習慣は使えない", 404);
       return this.habits.overview();
+    }
+    // プロジェクトの一覧は読むだけ（画面の設定と同じ: 完了・空のものも全部。name は task_add / memo_create の project にそのまま渡せる）
+    if (op === "project.list") {
+      if (!this.projects) throw new MemoError("プロジェクトは使えない", 404);
+      const q = typeof a.q === "string" ? a.q.trim().toLowerCase() : "";
+      return this.projects
+        .all()
+        .filter((p) => !q || p.name.toLowerCase().includes(q))
+        .map((p) => ({ name: p.name, emoji: p.emoji, status: p.status, openTasks: p.openTasks }));
     }
     const str = (k: string) => (typeof a[k] === "string" ? (a[k] as string) : undefined);
     const id = () => {

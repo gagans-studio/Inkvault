@@ -61,7 +61,7 @@ hub.setProfiles(agentProfiles);
 config.nameOf = (id) => hub.agents().find((p) => p.id.toLowerCase() === id.toLowerCase())?.name ?? id;
 const replies = new ReplyDrafts(store.db);
 const beeper = config.beeperCmd.trim() ? new BeeperClient(config.beeperCmd.trim().split(/\s+/)) : undefined;
-const ops = new AgentOps(memos, tasks, () => hub.changed(), habits, agentProfiles, replies);
+const ops = new AgentOps(memos, tasks, () => hub.changed(), habits, agentProfiles, projects, replies);
 // 番号の無いタスク（番号を付ける仕組みの前に作られたもの）に番号を付ける
 const assignRefs = () => {
   if (tasks.assignRefs() > 0) hub.changed();

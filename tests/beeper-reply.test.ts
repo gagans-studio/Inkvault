@@ -48,7 +48,7 @@ function setup() {
   const tasks = new TaskStore(store.db, "TASK");
   const replies = new ReplyDrafts(store.db);
   const fb = fakeBeeper();
-  const ops = new AgentOps(memos, tasks, () => {}, null, null, replies);
+  const ops = new AgentOps(memos, tasks, () => {}, null, null, null, replies);
   const app = createApp(config, new Hub(config, store, null), store, ".", { memos, tasks, replies, beeper: fb.client, agentRun: (op, a, w) => ops.run(op, a, w) });
   const req = (path: string, init: RequestInit = {}, headers: Record<string, string> = { ...PHONE, ...ME }, env: object | undefined = tailscaleEnv()) =>
     app.request(path, { ...init, headers: { "Content-Type": "application/json", ...headers, ...(init.headers as object) } }, env);
