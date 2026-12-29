@@ -1,6 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
+import { ErrorBoundary, watchChunkErrors } from "./ErrorBoundary";
 import "./styles.css";
 import { applyLook } from "./theme";
 import { startMemoSync } from "./memo-db";
@@ -10,6 +11,7 @@ import { loadAbout } from "./identity";
 import { burst } from "./loading";
 import { startKeyboardWatch } from "./keyboard";
 
+watchChunkErrors();
 applyLook();
 void loadAbout();
 startVersionWatch();
@@ -20,7 +22,9 @@ if (document.querySelector(".gh-splash")) burst();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <App />
+    <ErrorBoundary>
+      <App />
+    </ErrorBoundary>
   </StrictMode>,
 );
 
