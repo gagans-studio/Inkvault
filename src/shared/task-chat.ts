@@ -51,9 +51,16 @@ export interface ChatUsage {
 }
 
 /** タスク × エージェントの会話の名前（Hermes のセッション id）。決まった形なので対応表は要らない */
-export function chatSessionId(taskId: number, agent: string): string {
-  return `inkvault-task-${taskId}-${agent}`;
+export function chatSessionId(taskId: number, agent: string, n = 1): string {
+  return n > 1 ? `inkvault-task-${taskId}-${agent}-s${n}` : `inkvault-task-${taskId}-${agent}`;
 }
+
+/** 画面・API での会話の呼び名。1つめは相手の名前だけ（`reki`）、2つめ以降は `reki~2`。同じタスク・同じ相手で、新しい会話（新規セッション）を始められる */
+export function splitChatAgent(v: string): { agent: string; n: number } | null {
+  const m = /^([A-Za-z0-9_-]{1,32})(?:~([2-9]|[1-9]\d{1,2}))?$/.exec(v);
+  return m ? { agent: m[1], n: m[2] ? Number(m[2]) : 1 } : null;
+}
+export const joinChatAgent = (agent: string, n: number) => (n > 1 ? `${agent}~${n}` : agent);
 
 export const CHAT_AGENT_RE = /^[A-Za-z0-9_-]{1,32}$/;
 

@@ -2,10 +2,11 @@ import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test
 import { createApp } from "../src/server/app";
 import { config as base, hermesKeysFrom } from "../src/server/config";
 import { Hub } from "../src/server/hub";
+import { AppSettings } from "../src/server/settings";
 import { Store } from "../src/server/store";
 import { TaskStore } from "../src/server/tasks";
 import { TaskChat, createSseParser } from "../src/server/task-chat";
-import { applyChatEvent, CONTEXT_CLOSE, CONTEXT_OPEN, hasContext, itemsFromMessages, stripContext, toolSummary, chatSessionId, type ChatItem, type ChatTool } from "../src/shared/task-chat";
+import { applyChatEvent, CONTEXT_CLOSE, CONTEXT_OPEN, hasContext, itemsFromMessages, stripContext, toolSummary, chatSessionId, joinChatAgent, splitChatAgent, type ChatItem, type ChatTool } from "../src/shared/task-chat";
 
 // ---- 画面に出す項目の組み立て（Hermes の出来事の形は、Hermes の api_server.py のとおり） ----
 describe("出来事から項目を組み立てる", () => {
@@ -77,6 +78,18 @@ describe("出来事から項目を組み立てる", () => {
 
   test("セッション名は決まった形", () => {
     expect(chatSessionId(12, "reki")).toBe("inkvault-task-12-reki");
+    // 新規セッション（2つめ以降）は番号を付ける。最初の会話の名前は変えない（今までの履歴がそのまま使える）
+    expect(chatSessionId(12, "reki", 1)).toBe("inkvault-task-12-reki");
+    expect(chatSessionId(12, "reki", 3)).toBe("inkvault-task-12-reki-s3");
+  });
+
+  test("画面・API での会話の呼び名: reki / reki~2", () => {
+    expect(splitChatAgent("reki")).toEqual({ agent: "reki", n: 1 });
+    expect(splitChatAgent("reki~2")).toEqual({ agent: "reki", n: 2 });
+    expect(splitChatAgent("reki~12")).toEqual({ agent: "reki", n: 12 });
+    for (const bad of ["reki~1", "reki~0", "reki~", "reki~x", "reki~2~3", "~2", "", "../x"]) expect(splitChatAgent(bad)).toBeNull();
+    expect(joinChatAgent("reki", 1)).toBe("reki");
+    expect(joinChatAgent("reki", 4)).toBe("reki~4");
   });
 });
 
@@ -203,7 +216,7 @@ function setup(over: Partial<{ key: string; keys: Record<string, string>; maxRun
   const store = new Store(":memory:");
   const tasks = new TaskStore(store.db, "TASK");
   const t = tasks.create({ title: "見積を出す", body: "金額は税込で", due: "2026-12-30" }, "owner");
-  const chat = new TaskChat({ url: `http://127.0.0.1:${mock.port}`, key: over.key ?? KEY, keys: over.keys ?? { reki: `${KEY}-reki` }, defaultAgent: "mica", maxRunMs: over.maxRunMs ?? 5000, maxRuns: over.maxRuns ?? 4, onReply: over.onReply, onRun: over.onRun, onApproval: over.onApproval });
+  const chat = new TaskChat({ url: `http://127.0.0.1:${mock.port}`, key: over.key ?? KEY, keys: over.keys ?? { reki: `${KEY}-reki` }, defaultAgent: "mica", sessions: new AppSettings(store.db), maxRunMs: over.maxRunMs ?? 5000, maxRuns: over.maxRuns ?? 4, onReply: over.onReply, onRun: over.onRun, onApproval: over.onApproval });
   made.push(chat);
   const cfg = { ...base, devNoAuth: true };
   const app = createApp(cfg, new Hub(cfg, store, null), store, ".", { tasks, chat });
@@ -544,5 +557,47 @@ describe("タスクの会話（Hermes の API サーバーにつなぐ）", () =
     await r2.cancel();
     expect(t2).not.toContain("id: 7\n");
     expect(t2).toContain("id: 8\n");
+  });
+
+  test("新規セッション: 同じ相手と新しい会話を始められる。履歴は別々で、前提は新しい会話の最初に付く", async () => {
+    const { app, chat, t, post } = setup();
+    const j = async (path: string, init?: RequestInit) => (await app.request(`/api/task-chat/${t.id}/${path}`, init)).json() as Promise<Record<string, unknown>>;
+    expect(await j("reki/sessions")).toEqual({ ok: true, count: 1 });
+    expect((await post("reki~2/send", { text: "まだ無い" })).status).toBe(404);
+
+    const g1: { type: string }[] = [];
+    chat.subscribe(t.id, "reki", 0, (e) => g1.push(e));
+    expect((await post("reki/send", { text: "一つ目の会話" })).status).toBe(200);
+    await until(() => g1.some((e) => e.type === "run.completed"));
+
+    expect(await j("reki/sessions", { method: "POST" })).toEqual({ ok: true, count: 2, n: 2 });
+    expect(await j("reki/sessions")).toEqual({ ok: true, count: 2 });
+    const g2: { type: string }[] = [];
+    chat.subscribe(t.id, "reki", 0, (e) => g2.push(e), 2);
+    expect((await post("reki~2/send", { text: "二つ目の会話" })).status).toBe(200);
+    await until(() => g2.some((e) => e.type === "run.completed"));
+    expect(g1.filter((e) => e.type === "run.completed")).toHaveLength(1);
+
+    const a = sessions.get(chatSessionId(t.id, "reki"))!;
+    const b = sessions.get(chatSessionId(t.id, "reki", 2))!;
+    expect(a.turns).toHaveLength(1);
+    expect(a.turns[0].endsWith("一つ目の会話")).toBe(true);
+    expect(b.turns).toHaveLength(1);
+    expect(b.turns[0]).toContain("見積を出す"); // 新しい会話の最初にも、タスクの前提が付く
+    expect(b.turns[0].endsWith("二つ目の会話")).toBe(true);
+
+    const h = (await j("reki~2")) as { items: { kind: string; text?: string }[] };
+    expect(h.items.filter((i) => i.kind === "user").map((i) => i.text)).toEqual(["二つ目の会話"]);
+    const h1 = (await j("reki")) as { items: { kind: string; text?: string }[] };
+    expect(h1.items.filter((i) => i.kind === "user").map((i) => i.text)).toEqual(["一つ目の会話"]);
+  });
+
+  test("新規セッションは20個まで。置き場が無いときは使えない", async () => {
+    const { app, t } = setup();
+    for (let i = 2; i <= 20; i++) expect((await app.request(`/api/task-chat/${t.id}/reki/sessions`, { method: "POST" })).status).toBe(200);
+    const over = await app.request(`/api/task-chat/${t.id}/reki/sessions`, { method: "POST" });
+    expect(over.status).toBe(409);
+    expect(((await (await app.request(`/api/task-chat/${t.id}/reki/sessions`)).json()) as { count: number }).count).toBe(20);
+    expect((await app.request(`/api/task-chat/${t.id}/reki~21`)).status).toBe(404);
   });
 });
