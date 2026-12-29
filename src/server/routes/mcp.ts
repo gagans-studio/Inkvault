@@ -52,6 +52,13 @@ export const TOOLS: Tool[] = [
   },
   { name: "task_status", op: "task.status", description: "タスクの状態を動かす（todo・done）", inputSchema: obj({ id: taskId, status: { type: "string", enum: ["todo", "done"] }, note: str("ひとこと") }, ["id", "status"]) },
   { name: "task_comment", op: "task.comment", description: "タスクにコメントを足す", inputSchema: obj({ id: num("タスクの数字の id"), text: str("コメント") }, ["id", "text"]) },
+  {
+    name: "reply_draft",
+    op: "task.reply_draft",
+    description:
+      "Beeper の返信の案を、タスクの chat カードの入力欄に入れる。送らない（送信はオーナーが画面で押す）。対象は source が beeper で、返信先のチャットが決まるタスクだけ。text を空にすると案を取り下げる。同じタスクの前の案は置き換わる",
+    inputSchema: obj({ id: taskId, text: str("返信の文（4000字まで）。そのまま送れる形で書く") }, ["id", "text"]),
+  },
   { name: "task_get", op: "task.get", description: "タスクを1件読む（記録つき）", inputSchema: obj({ id: taskId }, ["id"]) },
   { name: "task_find", op: "task.find", description: "登録済みか調べる（source と key から）。判断が残っていればそれも分かる", inputSchema: obj({ source: str("元の種類"), key: str("元の ID") }, ["source", "key"]) },
   {

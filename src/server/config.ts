@@ -54,6 +54,8 @@ export const config = {
   hermesDefaultAgent: env("INKVAULT_HERMES_DEFAULT_AGENT", "mica"),
   /** 名前つきのエージェントの鍵。INKVAULT_HERMES_KEY_<名前>（Hermes は名前つきのプロファイルに、そのプロファイル自身の API_SERVER_KEY を求める） */
   hermesKeys: hermesKeysFrom(process.env),
+  /** Beeper に返信するコマンド（例: `sudo -n -u beeperbroker /usr/local/bin/inkvault-beeper`）。空なら返信欄は使えない */
+  beeperCmd: env("INKVAULT_BEEPER_CMD"),
   /** 1回の返事を待つ上限（分）・同時に動かせる数 */
   chatMaxMin: Number(env("INKVAULT_CHAT_MAX_MIN", "15")),
   chatMaxRuns: Number(env("INKVAULT_CHAT_MAX_RUNS", "4")),
