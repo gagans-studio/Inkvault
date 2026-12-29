@@ -5,7 +5,7 @@ import { MemoMenu } from "./pjmenus";
 import { TopBar } from "./topbar";
 import { useStale } from "./version";
 import { Toaster } from "./touch";
-import { AmoebaLoader } from "./loading";
+import { Loader } from "./loading";
 import { useAbout } from "./identity";
 import type { Snapshot } from "../shared/types";
 
@@ -32,7 +32,7 @@ const Calendar = lazy(() => import("./Calendar").then((m) => ({ default: m.Calen
 const Habits = lazy(() => import("./Habits").then((m) => ({ default: m.Habits })));
 const Stats = lazy(() => import("./Stats").then((m) => ({ default: m.Stats })));
 const ProjectPage = lazy(() => import("./Projects").then((m) => ({ default: m.ProjectPage })));
-const loading = <AmoebaLoader />;
+const loading = <Loader />;
 
 function useHash() {
   const [hash, setHash] = useState(location.hash || "#/");
@@ -100,7 +100,7 @@ function Routes() {
   if (useAbout().setupDone === false) return <Welcome />;
   // 上のバー + 本文。バーの高さ（--topbar-h）の分だけ本文が縮む。キーボードが開いている間は畳む
   return (
-    <div className="flex h-dvh flex-col">
+    <div className="gh-app flex flex-col">
       <div className="kbd-fold flex-none">
         <TopBar online={online} />
       </div>

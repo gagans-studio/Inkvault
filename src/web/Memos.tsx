@@ -6,7 +6,7 @@ import type { MemoList, MemoSummary } from "../shared/types";
 import { PageHead } from "./pagehead";
 import { Icon, ago } from "./ui";
 import { FolderIcon, json, ProjectGlyph, TagIcon, useProjectEmojis } from "./memo-light";
-import { AmoebaLoader, Skeleton } from "./loading";
+import { Loader, Skeleton } from "./loading";
 import { Glyph } from "./sheet";
 import { PopButton, ProjectPanel, ROW, TagPanel } from "./facet-ui";
 import { DEFAULT_SORT, filterCount, filterMemos, isMemoSort, type MemoFilter, type MemoSort, NO_FILTER, SORTS, sortMemos } from "./memo-order";
@@ -365,7 +365,7 @@ export function MemoListPage({ open }: { open?: number | "new" }) {
                 <div className="text-sm">一覧からメモを選ぶか、＋で書きはじめます</div>
               </div>
             ) : (
-              <Suspense fallback={<AmoebaLoader />}>
+              <Suspense fallback={<Loader />}>
                 <MemoPage key={editorKey} id={route} />
               </Suspense>
             )}

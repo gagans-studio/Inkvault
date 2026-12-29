@@ -7,7 +7,6 @@ import { getAbout } from "./identity";
 import { t, t as tr } from "./i18n";
 import { BubbleSection, PushSection } from "./webpush";
 import { RELEASE_NOTES, versionName } from "../shared/release-notes";
-import { ProfileCard } from "./ProfileCard";
 import { Security } from "./Security";
 import { AgentTokens } from "./AgentTokens";
 
@@ -127,7 +126,6 @@ function AboutApp() {
 function General() {
   return (
     <div className="flex flex-col gap-3 pb-6 pt-2.5">
-      <ProfileCard />
       <LookPicker />
       <ThemePicker />
       <PushSection />

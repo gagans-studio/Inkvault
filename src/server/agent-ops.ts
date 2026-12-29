@@ -153,7 +153,8 @@ export class AgentOps {
         // id は数字か番号（TASK-123）
         const t = typeof a.id === "string" && /^[A-Za-z]+-\d+$/.test(a.id) ? tasks.byRef(a.id) : tasks.get(id());
         if (!t) throw new TaskError("このタスクは無い", 404);
-        return { ...t, events: tasks.events(t.id) };
+        // 返信欄（chat カード）に入っている文。エージェントが読んで書き換えられるように（reply_draft の mode）
+        return { ...t, events: tasks.events(t.id), ...(this.replies ? { replyDraft: this.replies.get(t.id) } : {}) };
       }
       case "find": {
         const src = String(str("source") ?? "").toLowerCase();
@@ -170,14 +171,28 @@ export class AgentOps {
         const t = tasks.get(ref("id"));
         if (!t) throw new TaskError("このタスクは無い", 404);
         if (!beeperChatOf(t)) throw new TaskError("返信先の Beeper チャットが決まらないタスク（source が beeper で、key が <チャット ID>:<メッセージ ID> の形のものだけ）", 400);
+        // mode: set（置き換え。既定）・append（いまの案の後ろに足す）・replace（案の中の find を text に書き換える）・clear（取り下げる）
+        const mode = str("mode") ?? "set";
+        const cur = this.replies.get(t.id)?.text ?? "";
+        const text = str("text") ?? "";
+        let next: string;
+        if (mode === "set") next = text;
+        else if (mode === "clear") next = "";
+        else if (mode === "append") next = cur ? `${cur}${cur.endsWith("\n") ? "" : "\n"}${text}` : text;
+        else if (mode === "replace") {
+          const find = str("find") ?? "";
+          if (!find) throw new TaskError("replace には find（書き換える文）が要る", 400);
+          if (!cur.includes(find)) throw new TaskError("いまの案に find の文が無い（task_get の replyDraft で読み直す）", 400);
+          next = cur.replace(find, () => text);
+        } else throw new TaskError("mode は set・append・replace・clear のどれか", 400);
         let draft;
         try {
-          draft = this.replies.set(t.id, str("text") ?? "", author);
+          draft = this.replies.set(t.id, next, author);
         } catch (e) {
           throw new TaskError(e instanceof Error ? e.message : String(e), 400);
         }
         // 開いていなければ未読にして、新しい案があると分かるようにする
-        tasks.comment(t.id, draft ? "返信の案を入力欄に入れた" : "返信の案を取り下げた", author);
+        tasks.comment(t.id, !draft ? "返信の案を取り下げた" : mode === "set" ? "返信の案を入力欄に入れた" : "返信の案を書き換えた", author);
         this.onTasks();
         return { id: t.id, draft };
       }

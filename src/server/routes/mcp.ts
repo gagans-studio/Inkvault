@@ -56,8 +56,8 @@ export const TOOLS: Tool[] = [
     name: "reply_draft",
     op: "task.reply_draft",
     description:
-      "Beeper の返信の案を、タスクの chat カードの入力欄に入れる。送らない（送信はオーナーが画面で押す）。対象は source が beeper で、返信先のチャットが決まるタスクだけ。text を空にすると案を取り下げる。同じタスクの前の案は置き換わる",
-    inputSchema: obj({ id: taskId, text: str("返信の文（4000字まで）。そのまま送れる形で書く") }, ["id", "text"]),
+      "返信の案を、タスクの chat カードの入力欄に入れる・書き換える・取り下げる。送らない（送信はオーナーが画面で押す）。対象は source が beeper で、返信先のチャットが決まるタスクだけ。いまの案は task_get の replyDraft で読める。mode: set（既定。全文を置き換える。text が空なら取り下げ）／append（いまの案の後ろに text を足す）／replace（案の中の find を text に書き換える）／clear（取り下げる）",
+    inputSchema: obj({ id: taskId, text: str("返信の文（4000字まで）。そのまま送れる形で書く。clear では不要"), mode: { type: "string", enum: ["set", "append", "replace", "clear"] }, find: str("replace のとき、書き換える元の文") }, ["id"]),
   },
   { name: "task_get", op: "task.get", description: "タスクを1件読む（記録つき）", inputSchema: obj({ id: taskId }, ["id"]) },
   { name: "task_find", op: "task.find", description: "登録済みか調べる（source と key から）。判断が残っていればそれも分かる", inputSchema: obj({ source: str("元の種類"), key: str("元の ID") }, ["source", "key"]) },

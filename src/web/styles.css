@@ -46,7 +46,7 @@
   --color-paper: #ffffff;
   /* アクセントの塗り（bg-lime）の上の文字。旧版はライムに黒、新版は青に白 */
   --color-on-lime: #17171a;
-  /* 承認・許可・決定の塗り。見た目（Moss / Cobalt）や白黒に関わらず、アメーバと同じネオンの黄に黒文字 */
+  /* 承認・許可・決定の塗り。見た目（Moss / Cobalt）や白黒に関わらず、ネオンの黄に黒文字 */
   --color-approve: #fcee0a;
   --color-on-approve: #0d0d0f;
   /* 横長のボタン・絞り込み（旧版はまるいピル、新版は角の小さい四角） */
@@ -193,7 +193,6 @@
   letter-spacing: 0.12em;
   font-weight: 700;
 }
-/* 小さなアメーバ（dots.tsx）: 新版は線で描いた青 */
 /* メモの json の箱（json-box.ts）: 枠・背景・影なし。Moss は基本の形のまま。Cobalt は見出しを大文字・字間広めの青にして締める */
 :root[data-look="new"] .cm-lp-jbox .jb-k .jb-label {
   letter-spacing: 0.04em;
@@ -335,49 +334,6 @@ button:not(:disabled):active {
   .gh-bubble-sheen, .gh-bubble-fade { animation: none; }
 }
 
-/* つながらなかったときの表示（loading.tsx の Unreachable）: 触手が窓口へ伸びて、×の火花に弾かれて縮む。3.2秒の繰り返し */
-@keyframes gh-unr-arm {
-  0%, 8% { transform: scaleX(0.12); }
-  38% { transform: scaleX(1); }
-  46% { transform: scaleX(1); }
-  54% { transform: scaleX(0.82); }
-  88%, 100% { transform: scaleX(0.12); }
-}
-@keyframes gh-unr-spark {
-  0%, 38% { opacity: 0; transform: scale(0.4); }
-  44% { opacity: 1; transform: scale(1.25); }
-  58% { opacity: 1; transform: scale(1); }
-  74%, 100% { opacity: 0; transform: scale(1); }
-}
-@keyframes gh-unr-port {
-  0%, 38%, 62%, 100% { transform: translate3d(0, 0, 0); }
-  42% { transform: translate3d(3px, 0, 0); }
-  46% { transform: translate3d(-3px, 0, 0); }
-  50% { transform: translate3d(2px, 0, 0); }
-  54% { transform: translate3d(-1px, 0, 0); }
-}
-@keyframes gh-unr-body {
-  0%, 38%, 100% { transform: scale(1, 1); }
-  52% { transform: scale(0.92, 1.06) translate3d(-3px, 0, 0); }
-  66% { transform: scale(1.04, 0.97); }
-}
-@keyframes gh-unr-pupil {
-  0%, 8% { transform: translate3d(-1px, 0, 0); }
-  38%, 54% { transform: translate3d(2px, 0, 0); }
-  88%, 100% { transform: translate3d(-1px, 0, 0); }
-}
-.gh-unr-arm, .gh-unr-spark, .gh-unr-port, .gh-unr-body, .gh-unr-pupil { transform-box: fill-box; }
-.gh-unr-arm { transform-origin: 0 50%; animation: gh-unr-arm 3.2s ease-in-out infinite; }
-.gh-unr-spark { transform-origin: 50% 50%; animation: gh-unr-spark 3.2s ease-out infinite; opacity: 0; }
-.gh-unr-port { animation: gh-unr-port 3.2s ease-out infinite; }
-.gh-unr-body { transform-origin: 50% 50%; animation: gh-unr-body 3.2s ease-in-out infinite; }
-.gh-unr-pupil { animation: gh-unr-pupil 3.2s ease-in-out infinite; }
-@media (prefers-reduced-motion: reduce) {
-  .gh-unr-arm, .gh-unr-port, .gh-unr-body, .gh-unr-pupil { animation: none; }
-  .gh-unr-arm { transform: scaleX(0.9); }
-  .gh-unr-spark { animation: none; opacity: 1; }
-}
-
 /* レポートの動き（Material の emphasized decelerate に寄せる）。動きを減らす設定なら出さない */
 /* 問題のある接続の丸 */
 @keyframes gh-pulse {
@@ -504,68 +460,32 @@ button:not(:disabled):active {
 @keyframes pl-dot3 { 0%, 44% { opacity: 0; } 56%, 80% { opacity: 1; } 95%, 100% { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .pl-dots i { animation: none; opacity: 1; } }
 
-/* 考え中の小さなアメーバ: 体がゆっくり形を変え、短い触手がゆれて、目がきょろきょろする */
-.pl-mini { position: relative; display: inline-block; width: 1.05em; height: 1em; vertical-align: -0.12em; margin-right: 0.35em; }
-.pl-mini-body {
-  position: absolute; inset: 0.08em 0.12em 0.08em 0.02em; background: var(--color-amoeba);
-  border-radius: 58% 42% 50% 50% / 50% 56% 44% 50%;
-  animation: pl-mini-morph 2.4s ease-in-out infinite;
-}
-.pl-mini-arm {
-  position: absolute; right: -0.12em; top: 0.38em; width: 0.42em; height: 0.2em; border-radius: 999px; background: var(--color-amoeba);
-  transform-origin: 0 50%; animation: pl-mini-arm 1.6s ease-in-out infinite;
-}
-.pl-mini-eye {
-  position: absolute; left: 0.3em; top: 0.3em; width: 0.4em; height: 0.4em; border-radius: 50%;
-  background: radial-gradient(circle at 60% 50%, #0d0d0f 0 38%, #f3f1ec 40%);
-  animation: pl-mini-look 3.2s ease-in-out infinite;
-}
-@keyframes pl-mini-morph {
-  0%, 100% { border-radius: 58% 42% 50% 50% / 50% 56% 44% 50%; transform: scale(1, 1); }
-  33% { border-radius: 44% 56% 58% 42% / 58% 44% 56% 42%; transform: scale(1.06, 0.95); }
-  66% { border-radius: 52% 48% 40% 60% / 44% 52% 48% 56%; transform: scale(0.96, 1.05); }
-}
-@keyframes pl-mini-arm { 0%, 100% { transform: rotate(-18deg) scaleX(0.7); } 50% { transform: rotate(16deg) scaleX(1.15); } }
-@keyframes pl-mini-look {
-  0%, 40%, 100% { background: radial-gradient(circle at 62% 50%, #0d0d0f 0 38%, #f3f1ec 40%); }
-  55%, 85% { background: radial-gradient(circle at 38% 58%, #0d0d0f 0 38%, #f3f1ec 40%); }
-}
-@media (prefers-reduced-motion: reduce) { .pl-mini-body, .pl-mini-arm, .pl-mini-eye { animation: none; } }
+/* 小さな回るリング（dots.tsx の MiniSpinner）: 行・ボタンの頭に置く。色は文字の色 */
+.pl-spin { display: inline-block; width: 0.95em; height: 0.95em; vertical-align: -0.12em; margin-right: 0.4em; border-radius: 50%; border: 2px solid color-mix(in srgb, currentColor 22%, transparent); border-top-color: currentColor; animation: gh-spin 0.8s linear infinite; }
+@keyframes gh-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .pl-spin { animation: none; } }
+
 /* 時間のかかる操作の間の覆い（dots.tsx の BusyVeil）。押した直後に出し、一瞬で終わるときはちらつかないよう少し遅れて見せる */
 .pl-busy-veil { animation: pl-busy-in 0.18s ease-out 0.12s both; }
 .pl-busy-card { animation: pl-busy-pop 0.22s cubic-bezier(0.2, 0.8, 0.2, 1) 0.12s both; }
 @keyframes pl-busy-in { from { opacity: 0; } }
 @keyframes pl-busy-pop { from { opacity: 0; transform: translateY(8px) scale(0.96); } }
 @media (prefers-reduced-motion: reduce) { .pl-busy-card { animation: pl-busy-in 0.18s ease-out 0.12s both; } }
-/* 小さなアメーバ: Cobalt は線で描く（基本の決まりより後に置く） */
-:root[data-look="new"] .pl-mini-body {
-  background: transparent;
-  box-shadow: inset 0 0 0 1.5px var(--color-amoeba);
-}
-:root[data-look="new"] .pl-mini-arm {
-  background: var(--color-amoeba);
-  height: 1.5px;
-  top: 0.45em;
-}
-:root[data-look="new"] .pl-mini-eye {
-  background: radial-gradient(circle at 60% 50%, var(--color-amoeba) 0 40%, transparent 44%);
-}
+/* 読み込みのリング（loading.tsx の RingMark。起動画面 index.html も同じ絵）。
+   黄は暗い地ではそのまま、明るい地では一段下に黒い縁を敷いて輪郭を立てる。動かすのは transform / opacity だけ */
+.gh-ring-track { stroke: color-mix(in srgb, var(--color-ink) 12%, transparent); }
+.gh-ring-arc { stroke: #fcee0a; }
+.gh-ring-edge { stroke: #0d0d0f; opacity: 0.85; }
+.gh-ring-edge-fill { fill: #0d0d0f; opacity: 0.85; }
+.gh-ring-drop-fill { fill: #fcee0a; }
+:root[data-theme="dark"] .gh-ring-edge, :root[data-theme="dark"] .gh-ring-edge-fill { opacity: 0; }
+.gh-ring-spin { transform-origin: 32px 32px; animation: gh-spin 1s linear infinite; }
+.gh-ring-drop { transform-origin: 32px 32px; animation: gh-ring-pulse 1.8s ease-in-out infinite; }
+@keyframes gh-ring-pulse { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(0.88); opacity: 0.7; } }
+@media (prefers-reduced-motion: reduce) { .gh-ring-spin, .gh-ring-drop { animation: none; } }
 
-/* アメーバの色: Moss・Cobalt ともネオンの黄（サイバーパンク）。暗い地では光をにじませ、明るい地では黒い縁で輪郭を立てる */
-:root {
-  --color-amoeba: #fcee0a;
-  --amoeba-neon: drop-shadow(0 0 0.6px #0d0d0f) drop-shadow(0 0 0.6px #0d0d0f) drop-shadow(0 0 5px rgb(252 238 10 / 0.45));
-  /* メニューのアメーバ（SVG のフィルターで光らせる）の縁。白地では黄が飛ぶので細い黒で縁取る */
-  --amoeba-edge: #0d0d0f;
-}
-:root[data-theme="dark"] {
-  --amoeba-neon: drop-shadow(0 0 3px rgb(252 238 10 / 0.75)) drop-shadow(0 0 12px rgb(252 238 10 / 0.35));
-  --amoeba-edge: transparent;
-}
-.pl-neon,
-.pl-mini {
-  filter: var(--amoeba-neon);
-}
+/* アプリ全体の枠。高さは dvh。キーボードが開いている間は keyboard.ts が --app-h / --app-y を、見えている領域（visualViewport）に合わせる */
+.gh-app { height: var(--app-h, 100dvh); transform: translateY(var(--app-y, 0px)); }
 
 /* スマホでキーボードが開いている間、チャット画面の上のカードと下のバーをにゅっと畳む（閉じたら戻る）。幅の広い画面では何もしない */
 @media (max-width: 1023px) {
@@ -594,7 +514,7 @@ html[data-kbd] .pl-switch {
 }
 
 /* 長押しで出す直近の一覧。カードは半透明で1枚ずつ離す。
-   後ろでアメーバなどが動いていることがあるので、backdrop-filter のぼかしは使わない（毎フレーム計算し直して重くなる） */
+   後ろで何かが動いていることがあるので、backdrop-filter のぼかしは使わない（毎フレーム計算し直して重くなる） */
 .pl-switch-card {
   /* 後ろの画面がうっすら見える程度。これより薄いと、後ろのボタンや文字がカードの文字に重なって読みにくい */
   background: color-mix(in srgb, var(--color-paper) 84%, transparent);

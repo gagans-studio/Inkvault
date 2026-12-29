@@ -70,7 +70,7 @@ self.addEventListener("push", (e) => {
       renotify: !!d.tag,
       requireInteraction: !!d.urgent,
       icon: "/icon-192.png",
-      badge: "/icon-192.png",
+      badge: "/badge.png",
       data: { path: d.path || "" },
     }),
   );
