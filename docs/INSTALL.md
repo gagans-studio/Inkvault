@@ -56,6 +56,7 @@ Android アプリは [Releases](../../../releases) から入れて、最初の�
 | `INKVAULT_ALLOWED_LOGINS` | 開けるログイン（カンマ区切り）。変えるときは VPS の設定を直す |
 | `INKVAULT_HERMES_KEY`・`INKVAULT_HERMES_KEY_<名前>` | Hermes の API サーバーの鍵（`API_SERVER_KEY`）。名前なしで呼ぶ相手（default プロファイル）は前者、ほかは**プロファイルごとの鍵**を後者（例 `INKVAULT_HERMES_KEY_REKI`）。入れた相手だけ、タスクの「話す」に出る。`deploy/set-hermes-keys.sh` で写せる |
 | `INKVAULT_HERMES_URL`・`INKVAULT_HERMES_DEFAULT_AGENT` | Hermes の API サーバーの住所（既定 `http://127.0.0.1:8642`）と、名前なしで呼ぶ（default プロファイルの）エージェント（既定 `mica`）。ほかは `/p/<名前>` |
+| `INKVAULT_BEEPER_CMD` | Beeper に返信するコマンド（例 `sudo -n -u beeperbroker /usr/local/bin/inkvault-beeper`）。空ならタスクの chat カードは使えない。`sudo bash deploy/beeper/install.sh` が、コマンドの設置・sudoers・この行を入れる |
 | `INKVAULT_CHAT_MAX_MIN`・`INKVAULT_CHAT_MAX_RUNS` | 1回の返事を待つ上限（既定15分）・同時に動かせる数（既定4） |
 | `INKVAULT_OWNER_NAME`・`INKVAULT_DEVELOPER`・`INKVAULT_REPO_URL` | 呼び名の既定、設定に出す開発者とリポジトリ |
 | `INKVAULT_TASK_PREFIX` | タスク番号の頭（既定 `TASK`） |

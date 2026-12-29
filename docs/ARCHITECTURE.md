@@ -186,6 +186,16 @@ MCP に対応したエージェント（Claude・Hermes など）には、同じ
 - `/oauth/authorize` の画面は `Referrer-Policy: same-origin`。アプリ全体の `no-referrer` のままだと、ブラウザがフォームの POST に `Origin: null` を付け、CSRF の守り（`sameOriginWrites`）が断ってしまう
 - 住所は `INKVAULT_PUBLIC_URL`（無ければ入口が付けた元のホスト名）。Hermes など VPS の中で動くエージェントが許可の画面を開くときは、手元のブラウザの戻り先（`http://127.0.0.1:<port>/callback`）に繋がらないので、移動先の URL をエージェントに貼る
 
+### 返信（タスクの chat カード）
+
+タスク画面の付箋は **agent**（エージェントとの会話）と、`source: beeper` のタスクだけに付く **chat**（新しい連絡への返信）、meta、log。
+
+- 返信先は、タスクの元の ID（`<チャット ID>:<メッセージ ID>`）のチャットだけ。`multi:` など決められない形は返信欄を出さない（推測で送らない）
+- **送る道は、画面用ルート（`POST /api/apptasks/:id/reply`）だけ**。入口の本人確認（§2）の内側なので、VPS の中（エージェントのブラウザなど）からは 403。MCP に送るツールは無い
+- エージェントができるのは **`reply_draft`（入力欄に案を入れる）まで**。案は `task_reply_drafts` に1タスク1件で残り、画面が開いていれば入力欄に入る。送る文は、押した端末が持っている文（保存済みの案ではない）
+- Beeper を動かすのは `deploy/beeper/inkvault-beeper`（`beeperbroker` ユーザー。アプリから `sudo -n -u beeperbroker` で呼ぶ。sudoers で許すのは `inkvault` だけ、`messages` と `send` のみ）。宛先は数字かチャット ID に限り、実在と一致を確かめ、読み取り専用のチャットには送らない。入れ方は `deploy/beeper/install.sh`
+- 守り: 1分に10通まで。送った文はタスクの記録に残る（消せない）。メールの返信は別の回
+
 ## 6. root 作業の承認
 
 エージェント（cc）が VPS の root 作業をしたいときは、必ずオーナーのパスワード承認を通る。

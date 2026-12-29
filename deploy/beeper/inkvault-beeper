@@ -1,0 +1,97 @@
+#!/usr/bin/python3 -I
+"""Inkvault 用の Beeper 窓口（読む・送る）。beeperbroker ユーザーで動く。
+
+アプリ（inkvault ユーザー）が `sudo -n -u beeperbroker /usr/local/bin/inkvault-beeper ...` で呼ぶ。
+エージェント用の beeper-broker（読み取り専用）とは別のコマンドで、sudoers で許すのも inkvault だけ（deploy/beeper/sudoers）。
+エージェント（hermes など）はこのコマンドを呼べない。送るのはアプリの画面から、オーナーが押したときだけ。
+
+  inkvault-beeper messages CHAT [LIMIT]   チャットの直近のやり取り（古い順）を JSON で
+  inkvault-beeper send CHAT               標準入力の文を、そのチャットへ送る。送った先を JSON で
+
+CHAT は Beeper の localChatID（数字）か、チャット ID（!xxxx:beeper.local）。名前や検索語は受けない
+（beeper CLI は名前でも宛先を引くので、取り違えて別のチャットに送らないよう、ここで厳しく絞る）。
+送る前に `chats show` で実在と一致を確かめ、読み取り専用のチャット（isReadOnly）には送らない。
+Beeper のトークンは beeperbroker のホームにある。
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+
+BEEPER = os.environ.get("INKVAULT_BEEPER_BIN") or "/usr/local/bin/beeper"  # sudo は環境を消すので、本番では上書きされない
+HOME = os.environ.get("INKVAULT_BEEPER_HOME") or "/var/lib/hermes-beeper"
+CHAT_RE = re.compile(r"[0-9]{1,9}|![A-Za-z0-9]{6,64}:[A-Za-z0-9.-]{1,64}")
+MAX_TEXT = 4000
+
+
+def die(msg, code=1):
+    print(f"inkvault-beeper: {msg}", file=sys.stderr)
+    sys.exit(code)
+
+
+def env():
+    return {"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": HOME, "LANG": "C.UTF-8",
+            "XDG_RUNTIME_DIR": f"/run/user/{os.getuid()}", "BEEPER_CLI_SKIP_UPDATE_CHECK": "1"}
+
+
+def beeper(args, read_only):
+    cmd = [BEEPER, *args, "--json", "-t", "server"] + (["--read-only"] if read_only else [])
+    r = subprocess.run(cmd, env=env(), cwd=HOME, capture_output=True, text=True, timeout=80)
+    if r.returncode != 0:
+        err = "\n".join(l for l in r.stderr.splitlines() if "LIBARCHIVE" not in l)
+        die(f"beeper 失敗: {err.strip()[-600:]}")
+    try:
+        return json.loads(r.stdout)["data"]
+    except (ValueError, KeyError, TypeError):
+        die("beeper の返事が読めない")
+
+
+def resolve(chat):
+    """入力を、実在するチャットの正式な ID に直す。一致しなければ止まる"""
+    if not CHAT_RE.fullmatch(chat):
+        die(f"CHAT の形が違う: {chat!r}", 2)
+    c = beeper(["chats", "show", "--chat", chat], True)
+    if not isinstance(c, dict) or chat not in (c.get("id"), str(c.get("localChatID"))):
+        die("そのチャットは見つからない（ID が一致しない）")
+    return c
+
+
+def main():
+    a = sys.argv[1:]
+    if len(a) >= 2 and a[0] == "messages" and len(a) <= 3:
+        limit = int(a[2]) if len(a) == 3 and a[2].isdigit() else 30
+        c = resolve(a[1])
+        rows = beeper(["messages", "list", "--chat", c["id"], "--limit", str(min(max(limit, 1), 100))], True)
+        msgs = [
+            {
+                "id": str(m.get("id", "")),
+                "sender": str(m.get("senderName") or ""),
+                "mine": bool(m.get("isSender")),
+                "text": str(m.get("text") or ""),
+                "at": str(m.get("timestamp") or ""),
+                "type": str(m.get("type") or ""),
+            }
+            for m in (rows if isinstance(rows, list) else [])
+            if not m.get("isDeleted")
+        ]
+        msgs.sort(key=lambda m: m["at"])
+        print(json.dumps({"chat": c["id"], "title": c.get("title") or "", "messages": msgs}, ensure_ascii=False))
+    elif len(a) == 2 and a[0] == "send":
+        text = sys.stdin.read().replace("\r\n", "\n").strip()
+        if not text:
+            die("送る文が空", 2)
+        if len(text) > MAX_TEXT:
+            die(f"送る文が長すぎる（{MAX_TEXT} 字まで）", 2)
+        c = resolve(a[1])
+        if c.get("isReadOnly"):
+            die("このチャットには送れない（読み取り専用）")
+        # --message=... の形で渡す（先頭が - の文をオプションと取り違えない）
+        beeper(["send", "text", "--to", c["id"], f"--message={text}", "--wait"], False)
+        print(json.dumps({"chat": c["id"], "title": c.get("title") or ""}, ensure_ascii=False))
+    else:
+        die(__doc__.strip().splitlines()[0] + "\n使い方: messages CHAT [LIMIT] / send CHAT（文は標準入力）", 2)
+
+
+if __name__ == "__main__":
+    main()
