@@ -162,6 +162,47 @@ describe("返信欄の API", () => {
   });
 });
 
+describe("リアクション（絵文字）の送信", () => {
+  test("付ける・外す: 返信先のチャットの、その発言に、押した絵文字だけをコマンドへ渡す", async () => {
+    const { post, beeperTask, fb } = setup();
+    const t = beeperTask();
+    expect((await post(`/api/apptasks/${t.id}/react`, { msgId: "$ev1:beeper.local", emoji: "👍", on: true })).status).toBe(200);
+    expect((await post(`/api/apptasks/${t.id}/react`, { msgId: "$ev1:beeper.local", emoji: "👍", on: false })).status).toBe(200);
+    expect(fb.calls.map((c) => c.args)).toEqual([
+      ["react", "120", "$ev1:beeper.local", "👍"],
+      ["unreact", "120", "$ev1:beeper.local", "👍"],
+    ]);
+  });
+  test("形の違う発言 ID・絵文字・欠けた入力・返信先の無いタスクは送らない。失敗は失敗として返す", async () => {
+    const { post, beeperTask, fb } = setup();
+    const t = beeperTask();
+    for (const b of [{ msgId: "-x", emoji: "👍", on: true }, { msgId: "a b", emoji: "👍", on: true }, { msgId: "1", emoji: "", on: true }, { msgId: "1", emoji: "a b", on: true }, { msgId: "1", emoji: "👍".repeat(17), on: true }, { msgId: "1", emoji: "👍" }, { emoji: "👍", on: true }])
+      expect((await post(`/api/apptasks/${t.id}/react`, b)).status).toBe(400);
+    expect((await post(`/api/apptasks/${beeperTask("multi:a:b").id}/react`, { msgId: "1", emoji: "👍", on: true })).status).toBe(404);
+    expect(fb.calls).toEqual([]);
+    fb.failWith("beeper 失敗: このチャットにはリアクションできない");
+    const r = await post(`/api/apptasks/${t.id}/react`, { msgId: "1", emoji: "👍", on: true });
+    expect(r.status).toBe(502);
+    expect(((await r.json()) as { error: string }).error).toContain("リアクションできない");
+  });
+  test("1分に30回を超えると止める。VPS 自身・別人・127.0.0.1・エージェントのトークンからは届かない", async () => {
+    const { post, beeperTask, fb, app } = setup();
+    const t = beeperTask();
+    for (let i = 0; i < 30; i++) expect((await post(`/api/apptasks/${t.id}/react`, { msgId: `m${i}`, emoji: "👍", on: true })).status).toBe(200);
+    expect((await post(`/api/apptasks/${t.id}/react`, { msgId: "m31", emoji: "👍", on: true })).status).toBe(429);
+    expect(fb.calls.length).toBe(30);
+    for (const h of [{ ...VPS, ...ME }, { ...PHONE, "Tailscale-User-Login": "x@example.com" }]) {
+      const r = await post(`/api/apptasks/${t.id}/react`, { msgId: "1", emoji: "👍", on: true }, h);
+      expect(r.status).toBe(403);
+    }
+    const viaLocal = await post(`/api/apptasks/${t.id}/react`, { msgId: "1", emoji: "👍", on: true }, { ...PHONE, ...ME }, {});
+    expect(viaLocal.status).toBe(403);
+    const tok = await app.request(`/api/apptasks/${t.id}/react`, { method: "POST", body: JSON.stringify({ msgId: "1", emoji: "👍", on: true }), headers: { "Content-Type": "application/json", Authorization: "Bearer tok-aki" } });
+    expect([401, 403]).toContain(tok.status);
+    expect(fb.calls.length).toBe(30);
+  });
+});
+
 describe("添付", () => {
   const get = (req: ReturnType<typeof setup>["req"], id: number, msg: string, idx = 0, headers: Record<string, string> = {}) => req(`/api/apptasks/${id}/media/${msg}/${idx}`, { headers });
 

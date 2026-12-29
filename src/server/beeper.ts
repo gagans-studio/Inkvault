@@ -26,6 +26,9 @@ export function beeperChatOf(t: Pick<AppTask, "source" | "sourceKey">): string |
 
 /** 返信の文の上限（文字） */
 export const MAX_REPLY = 4000;
+/** 発言の ID・リアクションのキーの形（コマンド側の検査と同じ。画面から来た値をそのまま渡さない） */
+export const MSG_ID_RE = /^[A-Za-z0-9_.:$!-]{1,120}$/;
+export const REACT_RE = /^[^\s\u0000-\u001f\u007f-][^\s\u0000-\u001f\u007f]{0,15}$/u;
 
 /** bytes は添付の中身用。無ければ out（文字）から作る */
 type RunResult = { code: number; out: string; err: string; bytes?: Uint8Array };
@@ -133,6 +136,13 @@ export class BeeperClient {
     } finally {
       this.mediaFlight.delete(key);
     }
+  }
+
+  /** 発言にリアクション（絵文字）を付ける／外す。形の検査はコマンド側（宛先の実在・読み取り専用も） */
+  async react(chat: string, msgId: string, emoji: string, on: boolean): Promise<void> {
+    if (!MSG_ID_RE.test(msgId) || msgId.startsWith("-")) throw new BeeperError("発言の ID の形が違う", 400);
+    if (!REACT_RE.test(emoji)) throw new BeeperError("リアクションの形が違う", 400);
+    await this.call([on ? "react" : "unreact", chat, msgId, emoji]);
   }
 
   /** テキストを送る。送った先のチャット名などは、コマンドが返す */

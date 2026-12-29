@@ -6,8 +6,8 @@ import type { AppTask, AppTaskEvent } from "../shared/types";
 import { Author } from "./author";
 import { json } from "./memo-light";
 import { mediaKind, plainText, typeLabel, type ReplyAttachment, type ReplyMessage } from "../shared/beeper-chat";
-import { buildRows, hm, pieces } from "./reply-view";
 import { loadReplyInput, saveReplyInput } from "./draft-store";
+import { QUICK_REACTIONS, applyReaction, buildRows, hm, pieces } from "./reply-view";
 
 interface Draft {
   text: string;
@@ -51,6 +51,10 @@ export function TaskReply({ taskId, onSent }: { taskId: number; onSent: (r: { ta
   const [loading, setLoading] = useState(false);
   const list = useRef<HTMLDivElement>(null);
   const last = useRef("");
+  /** 押したばかりのリアクション。読み直して Beeper 側に現れるまで、先に表示へ当てる */
+  const [reacts, setReacts] = useState<{ msgId: string; emoji: string; on: boolean }[]>([]);
+  /** リアクションを選ぶ帯を出している発言 */
+  const [picking, setPicking] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -108,6 +112,22 @@ export function TaskReply({ taskId, onSent }: { taskId: number; onSent: (r: { ta
   };
   useEffect(() => () => void (saveTimer.current && clearTimeout(saveTimer.current)), []);
 
+  const react = async (msgId: string, emoji: string, on: boolean) => {
+    setPicking(null);
+    setError(null);
+    setReacts((r) => [...r, { msgId, emoji, on }]);
+    try {
+      const r = await fetch(`/api/apptasks/${taskId}/react`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ msgId, emoji, on }) });
+      const j = (await r.json().catch(() => ({}))) as { error?: string };
+      if (!r.ok) throw new Error(j.error ?? `リアクションを送れませんでした（${r.status}）`);
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+    // 読み直したあとは Beeper の実際の状態に任せる（失敗したときも、先に当てた分は外す）
+    setReacts((r) => r.filter((x) => !(x.msgId === msgId && x.emoji === emoji && x.on === on)));
+  };
+
   const send = async () => {
     const t = text.trim();
     if (!t || busy) return;
@@ -137,7 +157,8 @@ export function TaskReply({ taskId, onSent }: { taskId: number; onSent: (r: { ta
 
   const draftBy = view.draft && view.draft.author !== "app" && text.trim() && text === view.draft.text ? view.draft.author : null;
   // 送ったものが Beeper 側のやり取りに現れたら、仮の表示は外す
-  const shown = [...view.messages, ...pending.filter((p) => !view.messages.some((m) => m.mine && m.text === plainText(p.text) && Date.parse(m.at) >= Date.parse(p.at) - 30_000))];
+  const withReacts = reacts.reduce((ms, x) => applyReaction(ms, x.msgId, x.emoji, x.on), view.messages);
+  const shown = [...withReacts, ...pending.filter((p) => !view.messages.some((m) => m.mine && m.text === plainText(p.text) && Date.parse(m.at) >= Date.parse(p.at) - 30_000))];
   const rows = buildRows(shown, view.kind === "group");
   const head = [view.network, view.title].filter(Boolean).join(" · ");
   return (
@@ -180,7 +201,7 @@ export function TaskReply({ taskId, onSent }: { taskId: number; onSent: (r: { ta
               {r.text}
             </div>
           ) : (
-            <Bubble key={r.key} row={r} taskId={taskId} />
+            <Bubble key={r.key} row={r} taskId={taskId} picking={picking === r.m.id} onPick={() => setPicking((p) => (p === r.m.id ? null : r.m.id))} onReact={react} />
           ),
         )}
       </div>
@@ -289,7 +310,7 @@ function Attachment({ a, src, mine }: { a: ReplyAttachment; src: string; mine: b
   return <audio src={src} controls preload="none" onError={() => setBad(true)} className="block h-10 max-w-[240px]" />;
 }
 
-function Bubble({ row, taskId }: { row: MsgRow; taskId: number }) {
+function Bubble({ row, taskId, picking, onPick, onReact }: { row: MsgRow; taskId: number; picking: boolean; onPick: () => void; onReact: (msgId: string, emoji: string, on: boolean) => void }) {
   const { m } = row;
   const shownMedia = m.attachments.length > 0;
   const label = shownMedia ? "" : typeLabel(m.type);
@@ -322,15 +343,45 @@ function Bubble({ row, taskId }: { row: MsgRow; taskId: number }) {
         {m.reactions.length > 0 && (
           <div className={`absolute -bottom-3 flex gap-1 ${m.mine ? "right-2" : "left-2"}`}>
             {m.reactions.map((r, i) => (
-              <span key={i} className={`flex h-5 items-center gap-0.5 rounded-full border bg-paper px-1.5 text-[12px] leading-none shadow-sm ${r.mine ? "border-ink" : "border-line-2"}`}>
+              // 絵文字のものは押して付ける／外す（画像のスタンプは、文字にできないので押せない）
+              <button
+                key={i}
+                type="button"
+                disabled={!r.key || m.id.startsWith("local-")}
+                onClick={() => onReact(m.id, r.key, !r.mine)}
+                aria-pressed={r.mine}
+                aria-label={r.key ? `${r.key} ${r.mine ? "を外す" : "を付ける"}` : "スタンプ"}
+                className={`flex h-5 items-center gap-0.5 rounded-full border bg-paper px-1.5 text-[12px] leading-none shadow-sm disabled:cursor-default ${r.mine ? "border-ink" : "border-line-2"}`}
+              >
                 {r.key || <span className="text-[10.5px] text-ink-2">スタンプ</span>}
                 {r.count > 1 && <span className="text-[10.5px] text-ink-2">{r.count}</span>}
-              </span>
+              </button>
             ))}
           </div>
         )}
       </div>
       {row.showTime && <span className="px-1 pt-0.5 text-[10.5px] text-mute">{hm(m.at)}</span>}
+      {/* リアクションを付ける（自分の発言・送ったばかりの仮の発言にはしない。付けた先の絵文字は、上のチップを押して外す） */}
+      {!m.mine && !m.id.startsWith("local-") && (
+        <div className={`${m.reactions.length ? "mt-3" : "mt-0.5"} flex items-center ${m.mine ? "justify-end" : ""}`}>
+          {picking ? (
+            <div role="group" aria-label="リアクションを選ぶ" className="flex items-center gap-0.5 rounded-full border border-line-2 bg-paper px-1 py-0.5 shadow-sm">
+              {QUICK_REACTIONS.map((e) => {
+                const mine = m.reactions.some((r) => r.key === e && r.mine);
+                return (
+                  <button key={e} type="button" onClick={() => onReact(m.id, e, !mine)} aria-label={`${e}${mine ? "を外す" : "を付ける"}`} aria-pressed={mine} className={`flex size-8 items-center justify-center rounded-full text-[18px] leading-none hover:bg-chip ${mine ? "bg-chip" : ""}`}>
+                    {e}
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <button type="button" onClick={onPick} aria-label="リアクションを付ける" title="リアクションを付ける" className="flex h-6 items-center rounded-full px-2 text-[11px] text-mute hover:bg-chip hover:text-ink">
+              ☺ +
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 }

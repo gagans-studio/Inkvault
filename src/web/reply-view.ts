@@ -79,3 +79,20 @@ export function buildRows(messages: ReplyMessage[], group: boolean, now = new Da
   });
   return rows;
 }
+
+/** よく使うリアクション（押すとすぐ付く）。それ以外は付けた先の絵文字を押して外す／重ねる */
+export const QUICK_REACTIONS = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
+
+/** 押したリアクションを、読み直す前の表示に先に当てる（付ける: 自分の分を足す／外す: 自分の分を引く。0 になれば消す）。元は変えない */
+export function applyReaction(messages: ReplyMessage[], msgId: string, emoji: string, on: boolean): ReplyMessage[] {
+  return messages.map((m) => {
+    if (m.id !== msgId) return m;
+    const has = m.reactions.find((r) => r.key === emoji);
+    if (on) {
+      if (has?.mine) return m;
+      return { ...m, reactions: has ? m.reactions.map((r) => (r === has ? { ...r, count: r.count + 1, mine: true } : r)) : [...m.reactions, { key: emoji, count: 1, mine: true }] };
+    }
+    if (!has?.mine) return m;
+    return { ...m, reactions: m.reactions.flatMap((r) => (r !== has ? [r] : r.count > 1 ? [{ ...r, count: r.count - 1, mine: false }] : [])) };
+  });
+}

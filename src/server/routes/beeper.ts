@@ -8,6 +8,8 @@ import type { RouteContext } from "./context";
 
 /** 1分に送れる数（押し間違い・暴走の歯止め） */
 const SEND_PER_MIN = 10;
+/** 1分に付けられるリアクションの数 */
+const REACT_PER_MIN = 30;
 /** Uint8Array をそのまま返す（型の都合の変換のみ。コピーしない） */
 const body = (u: Uint8Array) => u as unknown as BodyInit;
 
@@ -70,6 +72,25 @@ export function beeperRoutes({ app, hub, tasks, beeper, replies }: RouteContext)
       if (rg === "bad") return new Response(null, { status: 416, headers: { ...h, "Content-Range": `bytes */${total}` } });
       if (rg) return new Response(body(m.data.subarray(rg.start, rg.end + 1)), { status: 206, headers: { ...h, "Content-Range": `bytes ${rg.start}-${rg.end}/${total}`, "Content-Length": String(rg.end - rg.start + 1) } });
       return new Response(body(m.data), { headers: { ...h, "Content-Length": String(total) } });
+    } catch (e) {
+      return fail(e);
+    }
+  });
+
+  // 発言にリアクション（絵文字）を付ける／外す。押した画面から、押した絵文字だけを送る
+  const reacted: number[] = [];
+  app.post("/api/apptasks/:id/react", async (c) => {
+    try {
+      const { chat } = target(idOf(c.req.param("id")));
+      if (!chat || !beeper) throw new TaskError("このタスクからはリアクションできない", 404);
+      const b = await c.req.json<{ msgId?: unknown; emoji?: unknown; on?: unknown }>().catch(() => ({}) as { msgId?: unknown; emoji?: unknown; on?: unknown });
+      if (typeof b.msgId !== "string" || typeof b.emoji !== "string" || typeof b.on !== "boolean") throw new TaskError("msgId・emoji・on が要る", 400);
+      const now = Date.now();
+      while (reacted.length && now - reacted[0] > 60_000) reacted.shift();
+      if (reacted.length >= REACT_PER_MIN) throw new BeeperError("短い間に押しすぎ。少し待ってください", 429);
+      reacted.push(now);
+      await beeper.react(chat, b.msgId, b.emoji, b.on);
+      return c.json({ ok: true });
     } catch (e) {
       return fail(e);
     }
