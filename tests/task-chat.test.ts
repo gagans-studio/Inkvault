@@ -384,6 +384,54 @@ describe("タスクの会話（Hermes の API サーバーにつなぐ）", () =
     expect((await post("reki/send", { text: "進めて" })).status).toBe(200);
   });
 
+  test("実行中に送る: 順番待ちは、返事が終わってから順に送られる", async () => {
+    const { app, chat, t, post } = setup();
+    const got: { type: string; data: Record<string, unknown> }[] = [];
+    chat.subscribe(t.id, "reki", 0, (e) => got.push(e));
+    await post("reki/send", { text: "slow" });
+    await until(() => got.some((e) => e.type === "assistant.delta"));
+    expect((await post("reki/send", { text: "次にこれ", mode: "queue" })).status).toBe(200);
+    expect((await post("reki/send", { text: "その次", mode: "queue" })).status).toBe(200);
+    const h = (await (await app.request(`/api/task-chat/${t.id}/reki`)).json()) as { queue: string[] };
+    expect(h.queue).toEqual(["次にこれ", "その次"]);
+    expect(got.filter((e) => e.type === "queue.updated").length).toBe(2);
+    for (const r of waiters.values()) r("go"); // slow が最後まで届く
+    await until(() => got.filter((e) => e.type === "user.message").length === 3);
+    expect(got.filter((e) => e.type === "user.message").map((e) => e.data.text)).toEqual(["slow", "次にこれ", "その次"]);
+    await until(() => !chat["conv"](t.id, "reki").running && chat["conv"](t.id, "reki").queue.length === 0);
+  });
+
+  test("実行中に送る: 割り込みは、いまの返事を止めてすぐ送る。順番待ちは上限と取り消し", async () => {
+    const { chat, t, post } = setup();
+    const got: { type: string; data: Record<string, unknown> }[] = [];
+    chat.subscribe(t.id, "reki", 0, (e) => got.push(e));
+    await post("reki/send", { text: "slow" });
+    await until(() => got.some((e) => e.type === "assistant.delta"));
+    for (let i = 0; i < 5; i++) expect((await post("reki/send", { text: `q${i}`, mode: "queue" })).status).toBe(200);
+    expect((await post("reki/send", { text: "あふれ", mode: "queue" })).status).toBe(429);
+    expect((await post("reki/queue/clear", {})).status).toBe(200);
+    expect(chat["conv"](t.id, "reki").queue).toEqual([]);
+    expect((await post("reki/send", { text: "割り込み", mode: "interrupt" })).status).toBe(200);
+    expect(got.some((e) => e.type === "run.cancelled")).toBe(true);
+    expect(got.filter((e) => e.type === "user.message").map((e) => e.data.text)).toEqual(["slow", "割り込み"]);
+    expect((await post("reki/send", { text: "x", mode: "bogus" })).status).toBe(400);
+  });
+
+  test("実行中に送る: 止めたときは、順番待ちを勝手に続けず空にする", async () => {
+    const { chat, t, post } = setup();
+    const got: { type: string; data: Record<string, unknown> }[] = [];
+    chat.subscribe(t.id, "reki", 0, (e) => got.push(e));
+    await post("reki/send", { text: "slow" });
+    await until(() => got.some((e) => e.type === "assistant.delta"));
+    await post("reki/send", { text: "あとで", mode: "queue" });
+    await post("reki/stop", {});
+    await until(() => got.some((e) => e.type === "run.cancelled"));
+    await until(() => !chat["conv"](t.id, "reki").running);
+    await Bun.sleep(50);
+    expect(got.filter((e) => e.type === "user.message").length).toBe(1);
+    expect(chat["conv"](t.id, "reki").queue).toEqual([]);
+  });
+
   test("承認: 選べる答えだけ通り、Hermes に request_id つきで届く", async () => {
     const { chat, t, post } = setup();
     const got: { type: string; data: Record<string, unknown> }[] = [];

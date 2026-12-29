@@ -17,7 +17,7 @@ import { CopyRef } from "./touch";
 import { Skeleton } from "./loading";
 import { TaskChat } from "./TaskChat";
 import { TaskReply } from "./TaskReply";
-import { FolderDock } from "./FolderDock";
+import { FolderDock, dockMemoryKey } from "./FolderDock";
 
 type LinkKind = "parent" | "blocks" | "blocked_by" | "related";
 
@@ -414,8 +414,9 @@ export function TaskDetail({ id, snap, onChanged, onBack }: { id: number; snap: 
         <FolderDock
           key={`${id}:${offlineView}:${task.source === "beeper"}`}
           onOccupy={setDockPx}
+          memoryKey={dockMemoryKey(id)}
           tabs={[
-            ...(offlineView ? [] : [{ id: "agent", label: "agent", fill: true, node: <TaskChat taskId={id} /> }]),
+            ...(offlineView ? [] : [{ id: "agent", label: "agent", fill: true, node: <TaskChat taskId={id} creator={task.createdBy} /> }]),
             // 新しい連絡への返信（いまは Beeper）。連絡の元のタスクにだけ付く
             ...(offlineView || task.source !== "beeper"
               ? []

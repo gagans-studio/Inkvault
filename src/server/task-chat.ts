@@ -59,7 +59,17 @@ interface Conv {
   runId: string;
   abort: AbortController | null;
   listeners: Set<Listener>;
+  /** 実行中に「順番待ち」で預かった発言（返事が終わったら、順に送る）。サーバーを再起動すると消える */
+  queue: string[];
+  /** 順番待ちを送るときに使う、直近の送信時のタスク情報 */
+  task: ChatTaskInfo | null;
 }
+
+/** 順番待ちに預けられる数 */
+export const MAX_QUEUE = 5;
+
+/** 実行中に送るときの扱い。queue＝終わってから送る、interrupt＝いまの返事を止めてすぐ送る */
+export type SendMode = "queue" | "interrupt";
 
 /** SSE の1フレーム（event: と data:）を順に取り出す */
 export function createSseParser(onFrame: (event: string, data: string) => void) {
@@ -127,7 +137,7 @@ export class TaskChat {
     const key = `${taskId}:${agent}`;
     let c = this.convs.get(key);
     if (!c) {
-      c = { key, taskId, seq: 0, events: [], runBase: 0, baseRows: 0, running: false, runId: "", abort: null, listeners: new Set() };
+      c = { key, taskId, seq: 0, events: [], runBase: 0, baseRows: 0, running: false, runId: "", abort: null, listeners: new Set(), queue: [], task: null };
       this.convs.set(key, c);
     }
     return c;
@@ -166,12 +176,33 @@ export class TaskChat {
   }
 
   /** 履歴と、いま動いているか・画面が受け直す起点の番号 */
-  async history(taskId: number, agent: string): Promise<{ items: ChatItem[]; running: boolean; after: number }> {
+  async history(taskId: number, agent: string): Promise<{ items: ChatItem[]; running: boolean; after: number; queue: string[] }> {
     this.check(agent);
     const c = this.conv(taskId, agent);
     const rows = (await this.rows(taskId, agent)) ?? [];
-    if (c.running) return { items: itemsFromMessages(rows.slice(0, c.baseRows)), running: true, after: c.runBase };
-    return { items: itemsFromMessages(rows), running: false, after: c.seq };
+    if (c.running) return { items: itemsFromMessages(rows.slice(0, c.baseRows)), running: true, after: c.runBase, queue: [...c.queue] };
+    return { items: itemsFromMessages(rows), running: false, after: c.seq, queue: [...c.queue] };
+  }
+
+  private emitQueue(c: Conv) {
+    // 実行の出来事（events）には積まない（受け直しで古い順番待ちが再生されないように）。画面には通し番号つきで流す
+    const ev: ChatEvent = { seq: ++c.seq, type: "queue.updated", data: { items: [...c.queue] } };
+    for (const l of c.listeners) {
+      try {
+        l(ev);
+      } catch {
+        // 1つの画面の失敗で、ほかの画面を止めない
+      }
+    }
+  }
+
+  /** 順番待ちを空にする（預けた発言を取り消す） */
+  clearQueue(taskId: number, agent: string): void {
+    this.check(agent);
+    const c = this.conv(taskId, agent);
+    if (!c.queue.length) return;
+    c.queue = [];
+    this.emitQueue(c);
   }
 
   /** 出来事を受け取る。after より後のものを先に渡し、以降は届くたびに渡す */
@@ -195,13 +226,25 @@ export class TaskChat {
   }
 
   /** 発言を送る。返事の中身は subscribe の出来事で届く（ここでは始めるところまで） */
-  async send(task: ChatTaskInfo, agent: string, text: string): Promise<void> {
+  async send(task: ChatTaskInfo, agent: string, text: string, mode?: SendMode): Promise<void> {
     this.check(agent);
     const input = text.trim();
     if (!input) throw new ChatError("発言が空です", 400);
     if (input.length > 20_000) throw new ChatError("発言が長すぎます（2万字まで）", 400);
     const c = this.conv(task.id, agent);
-    if (c.running) throw new ChatError("まだ返事の途中です。終わるか止めてから送ってください", 409);
+    c.task = task;
+    if (c.running && mode === "queue") {
+      if (c.queue.length >= MAX_QUEUE) throw new ChatError(`順番待ちは ${MAX_QUEUE} 件までです`, 429);
+      c.queue.push(input);
+      this.emitQueue(c);
+      return;
+    }
+    if (c.running && mode === "interrupt") {
+      // いまの返事を止めて、止まりきるのを待ってから送る（止めると、預けていた順番待ちは空になる）
+      await this.stop(task.id, agent);
+      for (let i = 0; i < 100 && c.running; i++) await new Promise((r) => setTimeout(r, 50));
+    }
+    if (c.running) throw new ChatError("まだ返事の途中です。順番待ちに入れるか、止めてから送ってください", 409);
     if (this.activeRuns() >= this.cfg.maxRuns) throw new ChatError("同時に動かせる数に達しています。少し待ってください", 429);
     const sessionId = chatSessionId(task.id, agent);
     c.running = true; // 場所を先に取る（同時に2回送られても1つだけ通す）
@@ -289,6 +332,15 @@ export class TaskChat {
       if (!ended) this.emit(c, "run.failed", { error: "Hermes との接続が途中で切れました" });
       c.running = false;
       c.abort = null;
+      // 順番待ちは、返事が最後まで届いたときだけ次を送る（止めた・失敗したときは、勝手に続けず空にする）
+      const had = c.queue.length > 0;
+      const next = completed ? c.queue.shift() : undefined;
+      if (!completed) c.queue = [];
+      if (had) this.emitQueue(c); // 順番待ちが無いときは何も流さない（通し番号を進めない）
+      if (next !== undefined && c.task) {
+        const task = c.task;
+        this.send(task, agent, next).catch((e) => this.emit(c, "run.failed", { error: `順番待ちの発言を送れませんでした: ${clip(String(e instanceof Error ? e.message : e), 120)}` }));
+      }
       // 画面で見ている人がいなければ、新しい返事が来たことを未読で知らせる
       if (completed && c.listeners.size === 0) {
         try {

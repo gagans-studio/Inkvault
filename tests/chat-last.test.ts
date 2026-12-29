@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { lastAgent, rememberAgent } from "../src/web/chat-last";
+import { creatorAgent, lastAgent, rememberAgent } from "../src/web/chat-last";
 
 const mem = () => {
   const m = new Map<string, string>();
@@ -32,5 +32,26 @@ describe("chat の前回の相手", () => {
     rememberAgent(s, 2, "mica");
     expect(lastAgent(s, 1, ["mica"])).toBe("mica");
     expect(lastAgent(s, 1, ["ao"])).toBeNull();
+  });
+});
+
+describe("タスクを立ち上げたエージェントが、最初の相手", () => {
+  const ids = ["mica", "reki", "ao"];
+  test("名乗り（hermes/reki）や大文字小文字でも、話せる相手に当てる。人（app）は当てない", () => {
+    expect(creatorAgent("reki", ids)).toBe("reki");
+    expect(creatorAgent("hermes/Reki", ids)).toBe("reki");
+    expect(creatorAgent("app", ids)).toBeNull();
+    expect(creatorAgent("kanban", ids)).toBeNull();
+    expect(creatorAgent(undefined, ids)).toBeNull();
+  });
+  test("順番: そのタスクで最後に話した相手 → 立ち上げた相手 → 全体の最後の相手", () => {
+    const s = mem();
+    rememberAgent(s, 9, "mica"); // 全体の最後は mica
+    expect(lastAgent(s, 1, ids, "reki")).toBe("reki");
+    expect(lastAgent(s, 1, ids, "app")).toBe("mica");
+    rememberAgent(s, 1, "ao");
+    expect(lastAgent(s, 1, ids, "reki")).toBe("ao");
+    // 立ち上げた相手がいま話せなければ、全体の最後へ
+    expect(lastAgent(s, 2, ["mica", "ao"], "reki")).toBe("ao");
   });
 });

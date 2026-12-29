@@ -7,6 +7,7 @@ import { Author } from "./author";
 import { json } from "./memo-light";
 import { mediaKind, plainText, typeLabel, type ReplyAttachment, type ReplyMessage } from "../shared/beeper-chat";
 import { buildRows, hm, pieces } from "./reply-view";
+import { loadReplyInput, saveReplyInput } from "./draft-store";
 
 interface Draft {
   text: string;
@@ -30,13 +31,19 @@ const POLL_MS = 15_000;
 
 export function TaskReply({ taskId, onSent }: { taskId: number; onSent: (r: { task: AppTask; events: AppTaskEvent[] }) => void }) {
   const [view, setView] = useState<View | null>(null);
-  const [text, setText] = useState("");
+  // 書きかけは、画面を離れても残す（このタスクを開き直したら、続きから）
+  const kept = useRef(loadReplyInput(taskId));
+  const [text, setTextRaw] = useState(kept.current);
+  const setText = (v: string) => {
+    setTextRaw(v);
+    saveReplyInput(taskId, v);
+  };
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(() => (typeof localStorage === "undefined" ? true : localStorage.getItem(DONE_KEY) !== "0"));
   /** 入力欄に入れた最新の案の時刻（エージェントの案だけ数える）と、オーナーが手を入れたか */
   const applied = useRef(0);
-  const dirty = useRef(false);
+  const dirty = useRef(!!kept.current);
   const [fresh, setFresh] = useState<Draft | null>(null);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** 送ったばかりで、まだ Beeper 側のやり取りに現れていない自分の発言 */
