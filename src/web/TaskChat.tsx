@@ -3,6 +3,7 @@
 // 相手は、上のボタンを押して選ぶ。
 import { lastAgent, rememberAgent } from "./chat-last";
 import { loadChatInput, saveChatInput } from "./draft-store";
+import { useAutoGrow } from "./autogrow";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { applyChatEvent, isRunning, markApproval, toolSummary, type ChatApproval, type ChatEvent, type ChatItem, type ChatTool } from "../shared/task-chat";
 import { AgentFace, AgentRole, Author } from "./author";
@@ -114,6 +115,8 @@ function Conversation({ taskId, agent }: { taskId: number; agent: string }) {
     setTextRaw(v);
     saveChatInput(taskId, agent, v);
   };
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  useAutoGrow(inputRef, text, 1, 6);
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const boxRef = useRef<HTMLDivElement>(null);
@@ -291,18 +294,23 @@ function Conversation({ taskId, agent }: { taskId: number; agent: string }) {
       )}
       <div className="mt-2 flex flex-none items-end gap-2">
         <textarea
+          ref={inputRef}
           value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+            if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+            // 送る: Ctrl／Cmd + Enter。マウスの端末では Enter でも送る（Shift + Enter は改行）。
+            // 指の端末（スマホ・タブレット）は Enter が改行で、送るのは右の矢印のボタン
+            const touch = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
+            if (e.ctrlKey || e.metaKey || (!e.shiftKey && !touch)) {
               e.preventDefault();
               void send();
             }
           }}
-          rows={Math.min(5, Math.max(1, text.split("\n").length))}
+          rows={1}
           placeholder={busy ? "返事の途中です（送ると、順番待ちか割り込みを選べます）" : "メッセージ"}
           aria-label="話しかける"
-          className="min-h-10 min-w-0 flex-1 resize-none rounded-[20px] border border-line-2 bg-paper px-4 py-2 text-[14px] leading-snug text-ink outline-none placeholder:text-mute focus:border-ink"
+          className="min-h-10 min-w-0 flex-1 resize-none overflow-hidden rounded-[20px] border border-line-2 bg-paper px-4 py-2 text-[14px] leading-snug text-ink outline-none placeholder:text-mute focus:border-ink"
         />
         {busy && !text.trim() ? (
           <button onClick={stop} aria-label="止める" title="止める" className="flex size-10 flex-none items-center justify-center rounded-full border border-ink text-ink">

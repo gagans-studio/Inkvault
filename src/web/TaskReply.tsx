@@ -7,6 +7,7 @@ import { Author } from "./author";
 import { json } from "./memo-light";
 import { mediaKind, plainText, typeLabel, type ReplyAttachment, type ReplyMessage } from "../shared/beeper-chat";
 import { loadReplyInput, saveReplyInput } from "./draft-store";
+import { useAutoGrow } from "./autogrow";
 import { QUICK_REACTIONS, applyReaction, buildRows, hm, pieces } from "./reply-view";
 
 interface Draft {
@@ -38,6 +39,8 @@ export function TaskReply({ taskId, onSent }: { taskId: number; onSent: (r: { ta
     setTextRaw(v);
     saveReplyInput(taskId, v);
   };
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  useAutoGrow(inputRef, text, 2, 6);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(() => (typeof localStorage === "undefined" ? true : localStorage.getItem(DONE_KEY) !== "0"));
@@ -247,6 +250,7 @@ export function TaskReply({ taskId, onSent }: { taskId: number; onSent: (r: { ta
       )}
       <div className="flex flex-none items-end gap-2">
         <textarea
+          ref={inputRef}
           value={text}
           onChange={(e) => edit(e.target.value)}
           onKeyDown={(e) => {
@@ -256,10 +260,10 @@ export function TaskReply({ taskId, onSent }: { taskId: number; onSent: (r: { ta
               void send();
             }
           }}
-          rows={Math.min(6, Math.max(2, text.split("\n").length))}
+          rows={2}
           placeholder="返信を書く"
           aria-label="返信を書く"
-          className="min-h-10 min-w-0 flex-1 resize-none rounded-[20px] border border-line-2 bg-paper px-4 py-2 text-[14px] leading-snug text-ink outline-none placeholder:text-mute focus:border-ink"
+          className="min-h-10 min-w-0 flex-1 resize-none overflow-hidden rounded-[20px] border border-line-2 bg-paper px-4 py-2 text-[14px] leading-snug text-ink outline-none placeholder:text-mute focus:border-ink"
         />
         <button onClick={() => void send()} disabled={!text.trim() || busy} aria-label="Beeper に送る" title="Beeper に送る" className="flex size-10 flex-none items-center justify-center rounded-full bg-ink text-paper disabled:bg-line-2">
           {busy ? (
