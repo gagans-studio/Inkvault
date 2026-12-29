@@ -1,10 +1,11 @@
 // タスクの chat カードの中身。タスクごとに、Hermes のエージェントと会話する（普通のチャットの形）。
 // 考え中（thinking）・道具の呼び出し（引数と結果）・承認・本文を、流れるまま見せる。
 // 相手は、上のボタンを押して選ぶ。
-import { lastAgent, rememberAgent } from "./chat-last";
+import { lastAgent, lastSession, rememberAgent, rememberSession } from "./chat-last";
 import { loadChatInput, saveChatInput } from "./draft-store";
 import { useAutoGrow } from "./autogrow";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { joinChatAgent } from "../shared/task-chat";
 import { applyChatEvent, isRunning, markApproval, toolSummary, type ChatApproval, type ChatEvent, type ChatItem, type ChatTool } from "../shared/task-chat";
 import { AgentFace, AgentRole, Author } from "./author";
 import { ChoiceContext, RichText } from "./markdown";
@@ -24,6 +25,43 @@ export function TaskChat({ taskId, creator }: { taskId: number; creator?: string
   const [enabled, setEnabled] = useState(true);
   const [agent, setAgent] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
+  /** 会話（セッション）の数と、いま見ている番号。相手を替えるたびに読み直す */
+  const [count, setCount] = useState(1);
+  const [session, setSession] = useState(1);
+  const [newErr, setNewErr] = useState("");
+
+  useEffect(() => {
+    if (!agent) return;
+    let dead = false;
+    fetch(`/api/task-chat/${taskId}/${agent}/sessions`)
+      .then((r) => json<{ count: number }>(r))
+      .then((x) => {
+        if (dead) return;
+        setCount(x.count);
+        setSession(lastSession(localStorage, taskId, agent, x.count));
+      })
+      .catch(() => {
+        if (dead) return;
+        setCount(1);
+        setSession(1);
+      });
+    return () => {
+      dead = true;
+    };
+  }, [taskId, agent]);
+
+  const startNew = async () => {
+    if (!agent) return;
+    setNewErr("");
+    try {
+      const x = await json<{ count: number; n: number }>(await fetch(`/api/task-chat/${taskId}/${agent}/sessions`, { method: "POST" }));
+      setCount(x.count);
+      setSession(x.n);
+      rememberSession(localStorage, taskId, agent, x.n);
+    } catch (e) {
+      setNewErr(e instanceof Error ? e.message : "新規セッションを始められませんでした");
+    }
+  };
 
   useEffect(() => {
     fetch("/api/task-chat/agents")
@@ -94,17 +132,42 @@ export function TaskChat({ taskId, creator }: { taskId: number; creator?: string
           ))}
         </ul>
       ) : (
-        <Conversation key={`${taskId}:${current.id}`} taskId={taskId} agent={current.id} />
+        <>
+          <div className="flex flex-none flex-wrap items-center gap-1.5 pb-2" role="group" aria-label="会話（セッション）">
+            {Array.from({ length: count }, (_, i) => i + 1).map((n) => (
+              <button
+                key={n}
+                type="button"
+                aria-pressed={n === session}
+                aria-label={`会話 ${n}${n === count ? "（最新）" : ""}`}
+                onClick={() => {
+                  setSession(n);
+                  rememberSession(localStorage, taskId, current.id, n);
+                }}
+                className={`h-7 min-w-7 rounded-full border px-2 text-[12px] ${n === session ? "border-ink bg-ink font-semibold text-paper" : "border-line text-ink-2 hover:bg-chip"}`}
+              >
+                {n}
+              </button>
+            ))}
+            <button type="button" aria-label="新規セッション（新しい会話を始める）" onClick={() => void startNew()} className="h-7 rounded-full border border-dashed border-line-2 px-2.5 text-[12px] text-ink-2 hover:bg-chip">
+              ＋ 新規セッション
+            </button>
+            {newErr && <span role="alert" className="text-[12px] text-orange">{newErr}</span>}
+          </div>
+          <Conversation key={`${taskId}:${current.id}:${session}`} taskId={taskId} agent={current.id} session={session} />
+        </>
       )}
     </div>
   );
 }
 
-function Conversation({ taskId, agent }: { taskId: number; agent: string }) {
+function Conversation({ taskId, agent, session }: { taskId: number; agent: string; session: number }) {
+  /** 会話の呼び名（最初の会話は相手の名前だけ、2つめ以降は `名前~番号`） */
+  const room = joinChatAgent(agent, session);
   const [items, setItems] = useState<ChatItem[]>([]);
   const [running, setRunning] = useState(false);
   const [loaded, setLoaded] = useState(false);
-  const [text, setTextRaw] = useState(() => loadChatInput(taskId, agent));
+  const [text, setTextRaw] = useState(() => loadChatInput(taskId, room));
   /** 実行中に送ろうとしたとき、順番待ちか割り込みかを選んでもらう */
   const [choosing, setChoosing] = useState(false);
   /** 順番待ちに預けた発言（返事が終わったら順に送られる） */
@@ -113,7 +176,7 @@ function Conversation({ taskId, agent }: { taskId: number; agent: string }) {
   const gen = useRef(0);
   const setText = (v: string) => {
     setTextRaw(v);
-    saveChatInput(taskId, agent, v);
+    saveChatInput(taskId, room, v);
   };
   const inputRef = useRef<HTMLTextAreaElement>(null);
   useAutoGrow(inputRef, text, 1, 6);
@@ -121,7 +184,7 @@ function Conversation({ taskId, agent }: { taskId: number; agent: string }) {
   const [sending, setSending] = useState(false);
   const boxRef = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
-  const url = `/api/task-chat/${taskId}/${agent}`;
+  const url = `/api/task-chat/${taskId}/${room}`;
 
   const load = useCallback(async () => json<{ items: ChatItem[]; running: boolean; after: number; queue?: string[] }>(await fetch(url)), [url]);
 

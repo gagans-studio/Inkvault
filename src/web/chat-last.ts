@@ -23,6 +23,16 @@ export function lastAgent(store: Store, taskId: number, available: string[], cre
   return id && available.includes(id) ? id : null;
 }
 
+/** 開くときの会話の番号（相手ごと・タスクごとに最後に見ていたもの。無ければ最新）。1〜count の外なら最新 */
+export function lastSession(store: Pick<Storage, "getItem">, taskId: number, agent: string, count: number): number {
+  const n = Number(store.getItem(`inkvault-chat-session:${taskId}:${agent}`));
+  return Number.isInteger(n) && n >= 1 && n <= count ? n : count;
+}
+
+export function rememberSession(store: Pick<Storage, "setItem">, taskId: number, agent: string, n: number): void {
+  store.setItem(`inkvault-chat-session:${taskId}:${agent}`, String(n));
+}
+
 export function rememberAgent(store: Store, taskId: number, id: string): void {
   store.setItem(perTask(taskId), id);
   store.setItem(GLOBAL, id);
