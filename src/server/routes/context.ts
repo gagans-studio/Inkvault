@@ -14,6 +14,8 @@ import type { ShareStore } from "../share";
 import type { Store } from "../store";
 import type { TaskStore } from "../tasks";
 import type { TaskChat } from "../task-chat";
+import type { BeeperClient } from "../beeper";
+import type { ReplyDrafts } from "../replies";
 
 /** アプリにつなぐ部品。無いものは、その機能だけ使えない */
 export interface AppServices {
@@ -24,6 +26,10 @@ export interface AppServices {
   tasks?: TaskStore;
   /** タスクごとのエージェントとの会話（Hermes の API サーバーにつなぐ） */
   chat?: TaskChat;
+  /** Beeper への返信（読む・送る）。コマンドが設定されていなければ無し */
+  beeper?: BeeperClient;
+  /** 返信の下書き（エージェントの案・書きかけ） */
+  replies?: ReplyDrafts;
   projects?: ProjectStore;
   habits?: HabitStore;
   webPush?: WebPush;

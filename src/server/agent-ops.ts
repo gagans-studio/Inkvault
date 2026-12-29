@@ -6,6 +6,8 @@ import type { AgentProfiles } from "./agent-profiles";
 import type { HabitStore } from "./habits";
 import { MemoError, type MemoStore } from "./memos";
 import type { ProjectStore } from "./projects";
+import { beeperChatOf } from "./beeper";
+import type { ReplyDrafts } from "./replies";
 import { normalizeStatus, TaskError, type TaskStatus, type TaskStore } from "./tasks";
 
 export class AgentOps {
@@ -17,6 +19,8 @@ export class AgentOps {
     private habits: HabitStore | null = null,
     private profiles: AgentProfiles | null = null,
     private projects: ProjectStore | null = null,
+    /** 返信の下書き（入力欄に案を入れるだけ。送るのは画面から、オーナーだけ） */
+    private replies: ReplyDrafts | null = null,
   ) {}
 
   run(op: string, a: Record<string, unknown>, author: string): unknown {
@@ -112,7 +116,6 @@ export class AgentOps {
             body: str("body"),
             kind: str("kind"),
             url: str("url") ?? null,
-            agent: str("agent") ?? null,
             propose: Array.isArray(a.propose) ? (a.propose as string[]).filter((x) => typeof x === "string") : [],
             choices: a.choices,
             project: str("project") ?? null,
@@ -160,6 +163,23 @@ export class AgentOps {
       case "list": {
         const status = Array.isArray(a.status) ? (a.status as string[]).map((s) => (s === "dismissed" ? s : normalizeStatus(s))).filter((s): s is TaskStatus | "dismissed" => !!s) : undefined;
         return tasks.list({ status: status?.length ? status : undefined, source: str("source"), q: str("q"), limit: Number(a.limit) || 50 });
+      }
+      case "reply_draft": {
+        // 返信の案を、タスクの chat カードの入力欄に入れる。送らない（送る道はアプリの画面にしかない）
+        if (!this.replies) throw new TaskError("返信の下書きは使えない", 404);
+        const t = tasks.get(ref("id"));
+        if (!t) throw new TaskError("このタスクは無い", 404);
+        if (!beeperChatOf(t)) throw new TaskError("返信先の Beeper チャットが決まらないタスク（source が beeper で、key が <チャット ID>:<メッセージ ID> の形のものだけ）", 400);
+        let draft;
+        try {
+          draft = this.replies.set(t.id, str("text") ?? "", author);
+        } catch (e) {
+          throw new TaskError(e instanceof Error ? e.message : String(e), 400);
+        }
+        // 開いていなければ未読にして、新しい案があると分かるようにする
+        tasks.comment(t.id, draft ? "返信の案を入力欄に入れた" : "返信の案を取り下げた", author);
+        this.onTasks();
+        return { id: t.id, draft };
       }
       case "comment":
         return tasks.comment(id(), str("text") ?? "", author);

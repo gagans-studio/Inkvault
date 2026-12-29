@@ -1,12 +1,12 @@
 // タスクカレンダー: 月・週の表示。期日つきのタスクを日ごとに見る。
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { AppTask, Snapshot } from "../shared/types";
+import type { AppTask } from "../shared/types";
 import { shiftDay } from "../shared/time";
 import { localDay } from "../shared/time";
 import { IconButton } from "./sheet";
 import { fetchTaskList } from "./task-db";
 import { STATUS_LABEL, taskDot } from "./TaskRow";
-import { Avatar, Page, profileOf } from "./ui";
+import { Page } from "./ui";
 
 const WD = ["日", "月", "火", "水", "木", "金", "土"];
 
@@ -21,14 +21,8 @@ interface Item {
   task: AppTask;
 }
 
-type Who = (id: string | null | undefined) => ReturnType<typeof profileOf> | null;
-
-function Face({ p, size }: { p: ReturnType<typeof profileOf> | null; size: number }) {
-  return p ? <Avatar p={p} size={size} /> : null;
-}
-
 /** 日の中身（右の列・スマホの下）。タスクを並べる */
-function DayItems({ items, who }: { items: Item[]; who: Who }) {
+function DayItems({ items }: { items: Item[] }) {
   if (!items.length) return <div className="rounded-2xl border border-dashed border-line-2 px-3 py-4 text-center text-[12.5px] text-mute">この日の予定はありません</div>;
   return (
     <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
@@ -40,7 +34,6 @@ function DayItems({ items, who }: { items: Item[]; who: Who }) {
               <span className={`block truncate text-[13.5px] ${it.task.status === "done" ? "text-mute line-through" : ""}`}>{it.task.title}</span>
               <span className="block truncate text-[11px] text-mute">{[it.task.ref, STATUS_LABEL[it.task.status], it.task.project].filter(Boolean).join(" ・ ")}</span>
             </span>
-            <Face p={who(it.task.agent)} size={22} />
           </a>
         </li>
       ))}
@@ -49,16 +42,15 @@ function DayItems({ items, who }: { items: Item[]; who: Who }) {
 }
 
 /** カレンダーの升目の中の1行（題を省略して出す） */
-function Chip({ it, who, tall, wrap }: { it: Item; who: Who; tall?: boolean; wrap?: boolean }) {
+function Chip({ it, tall, wrap }: { it: Item; tall?: boolean; wrap?: boolean }) {
   const title = it.task.title;
   const done = it.task.status === "done";
-  const face = who(it.task.agent);
   return (
     <span
       title={title}
       className={`flex min-w-0 items-center gap-1 rounded-md px-1.5 text-[11px] leading-[1.5] ${tall ? "py-0.5" : ""} ${it.task ? "bg-chip text-ink" : "border border-dashed border-line-2 text-mute"} ${done ? "opacity-50" : ""}`}
     >
-      {face ? <Face p={face} size={13} /> : <span className="size-1.5 flex-none rounded-full" style={it.task ? { background: taskDot(it.task) } : { border: "1px solid var(--color-mute)" }} aria-hidden="true" />}
+      <span className="size-1.5 flex-none rounded-full" style={it.task ? { background: taskDot(it.task) } : { border: "1px solid var(--color-mute)" }} aria-hidden="true" />
       <span className={`min-w-0 flex-1 ${wrap ? "line-clamp-2 break-words" : "truncate"} ${done ? "line-through" : ""}`}>{title}</span>
     </span>
   );
@@ -73,7 +65,6 @@ interface ScrollerProps {
   today: string;
   sel: string;
   byDay: Map<string, Item[]>;
-  who: Who;
   onSel: (d: string) => void;
   onRange: (first: string, last: string) => void;
   onTitle: (day: string) => void;
@@ -81,7 +72,7 @@ interface ScrollerProps {
 }
 
 /** 月: 縦に無限スクロール（週が1行）。上下の端に近づくと、その先の週を足す */
-export function MonthScroller({ anchor, today, sel, byDay, who, onSel, onRange, onTitle, api }: ScrollerProps) {
+export function MonthScroller({ anchor, today, sel, byDay, onSel, onRange, onTitle, api }: ScrollerProps) {
   const box = useRef<HTMLDivElement>(null);
   const [from, setFrom] = useState(() => shiftDay(weekStart(anchor), -7 * 10));
   const [weeks, setWeeks] = useState(28);
@@ -153,7 +144,7 @@ export function MonthScroller({ anchor, today, sel, byDay, who, onSel, onRange, 
                     {items.slice(0, 5).map((it, i) => <span key={i} className="size-[7px] rounded-full" style={it.task ? { background: taskDot(it.task), opacity: it.task.status === "done" ? 0.35 : 1 } : { border: "1px solid var(--color-mute)" }} />)}
                   </span>
                   <span className="hidden min-w-0 flex-col gap-[3px] sm:flex">
-                    {items.slice(0, 3).map((it, i) => <Chip key={i} it={it} who={who} />)}
+                    {items.slice(0, 3).map((it, i) => <Chip key={i} it={it} />)}
                     {items.length > 3 && <span className="px-1.5 text-[10.5px] text-mute">ほか {items.length - 3} 件</span>}
                   </span>
                 </button>
@@ -167,7 +158,7 @@ export function MonthScroller({ anchor, today, sel, byDay, who, onSel, onRange, 
 }
 
 /** 週: 横に無限スクロール（日が1列）。左右の端に近づくと、その先の日を足す */
-export function WeekScroller({ anchor, today, sel, byDay, who, onSel, onRange, onTitle, api }: ScrollerProps) {
+export function WeekScroller({ anchor, today, sel, byDay, onSel, onRange, onTitle, api }: ScrollerProps) {
   const box = useRef<HTMLDivElement>(null);
   const [from, setFrom] = useState(() => shiftDay(weekStart(anchor), -14));
   const [count, setCount] = useState(56);
@@ -220,7 +211,7 @@ export function WeekScroller({ anchor, today, sel, byDay, who, onSel, onRange, o
               <span className={`text-[11px] ${dow === 0 ? "text-red-ink" : "text-mute"}`}>{first ? `${Number(d.slice(5, 7))}月` : ""} {WD[dow]}</span>
               <span className={`flex h-7 min-w-7 items-center justify-center rounded-full text-[15px] font-semibold tabular-nums ${d === today ? "bg-ink px-2 text-paper" : "text-ink"}`}>{Number(d.slice(8, 10))}</span>
             </button>
-            <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto p-1">{items.map((it, i) => <Chip key={i} it={it} who={who} tall wrap />)}</div>
+            <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto p-1">{items.map((it, i) => <Chip key={i} it={it} tall wrap />)}</div>
           </section>
         );
       })}
@@ -229,7 +220,7 @@ export function WeekScroller({ anchor, today, sel, byDay, who, onSel, onRange, o
 }
 
 const SPAN = 56; // 1回に読む日数（一覧の上限に当たらないように区切る）
-export function Calendar({ snap }: { snap?: Snapshot | null }) {
+export function Calendar() {
   const today = localDay();
   const [tasks, setTasks] = useState<Map<number, AppTask>>(new Map());
   const [error, setError] = useState<string | null>(null);
@@ -238,12 +229,8 @@ export function Calendar({ snap }: { snap?: Snapshot | null }) {
   const [anchor, setAnchor] = useState(today);
   const [titleDay, setTitleDay] = useState(today);
   const [range, setRange] = useState({ first: today, last: today });
-  /** 隠しているエージェント（顔のボタンで切り替える） */
-  const [off, setOff] = useState<Set<string>>(new Set());
   const api = useRef<Api | null>(null);
   const covered = useRef<{ a: string; b: string } | null>(null);
-
-  const who: Who = useCallback((id) => (id ? profileOf(snap?.agents ?? [], id) : null), [snap?.agents]);
 
   const span = async (a: string, b: string): Promise<AppTask[]> => {
     const out: AppTask[] = [];
@@ -285,22 +272,9 @@ export function Calendar({ snap }: { snap?: Snapshot | null }) {
   const byDay = useMemo(() => {
     const m = new Map<string, Item[]>();
     const add = (it: Item) => m.set(it.day, [...(m.get(it.day) ?? []), it]);
-    const shown = (id: string | null) => !off.has(id ?? "me");
-    for (const t of tasks.values()) if (t.due && t.due >= range.first && t.due <= range.last && shown(t.agent)) add({ kind: "task", day: t.due, task: t });
+    for (const t of tasks.values()) if (t.due && t.due >= range.first && t.due <= range.last ) add({ kind: "task", day: t.due, task: t });
     return m;
-  }, [tasks, range, off]);
-
-  /** 顔のボタン: いま範囲にあるタスクの担当 */
-  const members = useMemo(() => {
-    const ids = new Set<string>();
-    for (const t of tasks.values()) if (t.agent) ids.add(t.agent);
-    return [...ids];
-  }, [tasks]);
-  const toggle = (id: string) => setOff((s) => {
-    const n = new Set(s);
-    if (!n.delete(id)) n.add(id);
-    return n;
-  });
+  }, [tasks, range]);
 
   const onRange = useCallback((first: string, last: string) => setRange((r) => (r.first === first && r.last === last ? r : { first, last })), []);
   const switchMode = (m: "month" | "week") => {
@@ -313,7 +287,7 @@ export function Calendar({ snap }: { snap?: Snapshot | null }) {
   const seg = (on: boolean) => `min-h-8 rounded-pill px-3.5 text-[12.5px] transition-colors ${on ? "bg-panel font-semibold text-ink shadow-sm" : "text-ink-2"}`;
   const navBtn = "flex size-9 flex-none items-center justify-center rounded-full bg-chip text-[18px] leading-none text-ink-2 transition-colors hover:bg-line/60";
   const selItems = byDay.get(sel) ?? [];
-  const props = { anchor, today, sel, byDay, who, onSel: setSel, onRange, onTitle: setTitleDay, api };
+  const props = { anchor, today, sel, byDay, onSel: setSel, onRange, onTitle: setTitleDay, api };
 
   return (
     <Page title="タスクカレンダー" current="#/todos" right={<IconButton name="list" label="タスク一覧" href="#/todos" />}>
@@ -331,27 +305,13 @@ export function Calendar({ snap }: { snap?: Snapshot | null }) {
             <button onClick={() => api.current?.shift(-1)} aria-label="前へ" className={navBtn}>‹</button>
             <button onClick={() => api.current?.shift(1)} aria-label="次へ" className={navBtn}>›</button>
           </div>
-          {members.length > 0 && (
-            <div className="flex flex-none flex-wrap items-center gap-1.5" role="group" aria-label="エージェントで絞る">
-              {members.map((id) => {
-                const p = profileOf(snap?.agents ?? [], id);
-                const on = !off.has(id);
-                return (
-                  <button key={id} aria-pressed={on} onClick={() => toggle(id)} title={`${p.name}${on ? "を隠す" : "を出す"}`} className={`flex min-h-8 items-center gap-1.5 rounded-pill py-0.5 pl-1 pr-2.5 text-[12px] transition-opacity ${on ? "bg-chip text-ink" : "bg-chip/40 text-mute opacity-60"}`}>
-                    <Avatar p={p} size={22} />
-                    {p.name}
-                  </button>
-                );
-              })}
-            </div>
-          )}
           {mode === "month" ? <MonthScroller key="m" {...props} /> : <WeekScroller key="w" {...props} />}
         </div>
 
         <aside className="flex min-w-0 flex-col gap-5 lg:sticky lg:top-2">
           <section aria-label={md(sel)}>
             <h2 className="m-0 mb-2 px-1 text-[13px] font-semibold">{md(sel)}{sel === today ? " · 今日" : ""}<span className="ml-2 font-normal text-mute">{selItems.length}件</span></h2>
-            <DayItems items={selItems} who={who} />
+            <DayItems items={selItems} />
           </section>
 
         </aside>

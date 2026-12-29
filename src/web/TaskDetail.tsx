@@ -16,6 +16,7 @@ import { createTask, fetchTask, patchTask } from "./task-db";
 import { CopyRef } from "./touch";
 import { Skeleton } from "./loading";
 import { TaskChat } from "./TaskChat";
+import { TaskReply } from "./TaskReply";
 import { FolderDock } from "./FolderDock";
 
 type LinkKind = "parent" | "blocks" | "blocked_by" | "related";
@@ -111,7 +112,7 @@ function LinksSection({ id, task, links, mentions, snap, onChanged }: { id: numb
     }
   };
   const refresh = async () => {
-    const r = await fetchTask(id);
+    const r = await fetchTask(id, { markRead: false });
     onChanged(r.links, r.events);
   };
   const addSub = async () => {
@@ -241,13 +242,12 @@ export function TaskDetail({ id, snap, onChanged, onBack }: { id: number; snap: 
       .catch(() => {});
   }, []);
   const [events, setEvents] = useState<AppTaskEvent[]>([]);
-  const [card, setCard] = useState<string | null>(null);
   const [links, setLinks] = useState<AppTaskLinks | null>(null);
   const [mentions, setMentions] = useState<MemoSummary[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState<"idle" | "dirty" | "saving" | "saved" | "error">("idle");
   const [comment, setComment] = useState("");
-  // 下の付箋（chat・meta・log）が画面の下から占める高さ。本文が隠れないように余白にする
+  // 下の付箋（agent・chat・meta・log）が画面の下から占める高さ。本文が隠れないように余白にする
   const [dockPx, setDockPx] = useState(48);
   const viewRef = useRef<EditorView | null>(null);
   // 本文を書いている間（とメニューを開いている間）だけ、右下に Markdown の差し込みボタンを出す
@@ -267,7 +267,6 @@ export function TaskDetail({ id, snap, onChanged, onBack }: { id: number; snap: 
       setEvents(r.events);
       setLinks(r.links);
       setMentions(r.memos ?? []);
-      setCard(r.card);
       base.current = r.task.updatedAt;
     } catch (e) {
       setError(String(e instanceof Error ? e.message : e));
@@ -290,7 +289,6 @@ export function TaskDetail({ id, snap, onChanged, onBack }: { id: number; snap: 
         const r = await fetchTask(id);
         if (!r.local) {
           setEvents(r.events);
-          setCard(r.card);
         }
       } catch (e) {
         setSaving("error");
@@ -366,11 +364,6 @@ export function TaskDetail({ id, snap, onChanged, onBack }: { id: number; snap: 
           {!task && !error && <Skeleton />}
           {task && (
             <>
-              {card && (
-                <a href={`#/card/${encodeURIComponent(card)}`} className="mb-3 flex items-center gap-2 rounded-xl border border-orange/40 bg-orange-soft px-3 py-2.5 text-[13px] font-semibold text-orange-ink no-underline">
-                  未読のカードがあります。カードで選ぶ <span className="ml-auto">›</span>
-                </a>
-              )}
               <div className="mt-2 flex items-start gap-2.5">
                 <span className="pt-px">
                   <CheckDot t={task} onToggle={() => void toggleDone()} pop={popped && closed} />
@@ -416,12 +409,35 @@ export function TaskDetail({ id, snap, onChanged, onBack }: { id: number; snap: 
           )}
         </div>
       </div>
-      {/* 画面の下に貼り付いた付箋（chat / meta / log）。タップか指で引いて、好きな高さまで開く */}
+      {/* 画面の下に貼り付いた付箋（agent / chat / meta / log）。agent＝エージェントとの会話、chat＝新しい連絡への返信（返信できるタスクだけ）。タップか指で引いて、好きな高さまで開く */}
       {task && (
         <FolderDock
+          key={`${id}:${offlineView}:${task.source === "beeper"}`}
           onOccupy={setDockPx}
           tabs={[
-            ...(offlineView ? [] : [{ id: "chat", label: "chat", fill: true, node: <TaskChat taskId={id} preferred={task.agent} /> }]),
+            ...(offlineView ? [] : [{ id: "agent", label: "agent", fill: true, node: <TaskChat taskId={id} /> }]),
+            // 新しい連絡への返信（いまは Beeper）。連絡の元のタスクにだけ付く
+            ...(offlineView || task.source !== "beeper"
+              ? []
+              : [
+                  {
+                    id: "chat",
+                    label: "chat",
+                    fill: true,
+                    open: 0.8,
+                    node: (
+                      <TaskReply
+                        taskId={id}
+                        onSent={(r) => {
+                          setTask(r.task);
+                          setEvents(r.events);
+                          base.current = r.task.updatedAt;
+                          onChanged();
+                        }}
+                      />
+                    ),
+                  },
+                ]),
             {
               id: "meta",
               label: "meta",

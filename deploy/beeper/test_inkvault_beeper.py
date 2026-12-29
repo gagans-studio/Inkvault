@@ -1,0 +1,154 @@
+"""inkvault-beeper の試験。本物の beeper の代わりに、呼ばれた引数を記録する偽物を使う（実際には何も送らない）。
+実行: python3 -m unittest deploy/beeper/test_inkvault_beeper.py
+"""
+import json
+import os
+import stat
+import subprocess
+import tempfile
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SCRIPT = os.path.join(HERE, "inkvault-beeper")
+
+FAKE = r"""#!/usr/bin/python3
+import json, os, sys
+a = sys.argv[1:]
+open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "log"), "a").write(json.dumps(a, ensure_ascii=False) + "\n")
+CHATS = {
+    "1129": {"id": "!abcdef1234:beeper.local", "localChatID": "1129", "title": "R.Sasaki", "network": "LINE", "type": "single", "isReadOnly": False},
+    "!abcdef1234:beeper.local": {"id": "!abcdef1234:beeper.local", "localChatID": "1129", "title": "R.Sasaki", "isReadOnly": False},
+    "500": {"id": "!ro00000000:beeper.local", "localChatID": "500", "title": "お知らせ", "isReadOnly": True},
+    # 取り違え: 数字で引いたのに、別のチャットが返ってくる（名前の検索に当たった場合など）
+    "777": {"id": "!other00000:beeper.local", "localChatID": "888", "title": "別の人", "isReadOnly": False},
+}
+if a[:2] == ["chats", "show"]:
+    c = CHATS.get(a[3])
+    if not c:
+        sys.stderr.write("not found"); sys.exit(1)
+    print(json.dumps({"success": True, "data": c}))
+elif a[:2] == ["messages", "list"]:
+    print(json.dumps({"success": True, "data": [
+        {"id": "2", "senderName": "R.Sasaki", "isSender": False, "text": "あとで", "timestamp": "2026-12-29T02:00:00Z", "type": "TEXT"},
+        {"id": "9", "senderName": "R.Sasaki", "isSender": False, "text": "", "timestamp": "2026-12-29T02:03:00Z", "type": "IMAGE",
+         "attachments": [
+             {"id": "mxc://local.beeper.com/ok1", "type": "img", "mimeType": "image/jpeg", "fileName": "a.jpg", "fileSize": 12, "size": {"width": 30, "height": 20}, "isSticker": True,
+              "srcURL": "file:///etc/passwd"},
+             {"id": "file:///etc/passwd", "type": "file", "mimeType": "text/plain", "fileName": "passwd"},
+             {"id": "mxc://local.beeper.com/empty", "type": "file", "mimeType": "image/png", "fileName": "e.png"}]},
+        {"id": "1", "senderName": "me", "isSender": True, "senderID": "@me:b", "text": "はい", "timestamp": "2026-12-29T01:00:00Z", "type": "TEXT"},
+        {"id": "3", "senderName": "x", "isSender": False, "text": "消した", "timestamp": "2026-12-29T03:00:00Z", "type": "TEXT", "isDeleted": True},
+        {"id": "4", "senderName": "me", "senderID": "@me:b", "isSender": True, "type": "REACTION", "isHidden": True, "linkedMessageID": "2", "timestamp": "2026-12-29T02:01:00Z"},
+        {"id": "5", "senderName": "R.Sasaki", "senderID": "@r:b", "isSender": False, "text": "<b>返信</b><br>です", "timestamp": "2026-12-29T02:02:00Z", "type": "TEXT", "linkedMessageID": "1",
+         "reactions": [
+             {"participantID": "@me:b", "emoji": True, "reactionKey": "👍"},
+             {"participantID": "@r:b", "emoji": True, "reactionKey": "👍"},
+             {"participantID": "@r:b", "emoji": False, "reactionKey": "mxc://x/y"}]},
+    ]}))
+elif a[:2] == ["media", "download"]:
+    sys.stdout.buffer.write(b"\xff\xd8\xff\xe0JPEGDATA" if a[2] == "mxc://local.beeper.com/ok1" else b"")
+elif a[:2] == ["send", "text"]:
+    print(json.dumps({"success": True, "data": {"id": "9"}}))
+else:
+    sys.stderr.write("unexpected " + " ".join(a)); sys.exit(2)
+"""
+
+
+class T(unittest.TestCase):
+    def setUp(self):
+        self.d = tempfile.mkdtemp()
+        self.log = os.path.join(self.d, "log")
+        fake = os.path.join(self.d, "beeper")
+        with open(fake, "w") as f:
+            f.write(FAKE)
+        os.chmod(fake, os.stat(fake).st_mode | stat.S_IXUSR)
+        self.env = {**os.environ, "INKVAULT_BEEPER_BIN": fake, "INKVAULT_BEEPER_HOME": self.d}
+
+    def run_cli(self, *args, stdin=""):
+        return subprocess.run(["python3", "-I", SCRIPT, *args], input=stdin, capture_output=True, text=True, env=self.env)
+
+    def calls(self):
+        if not os.path.exists(self.log):
+            return []
+        with open(self.log) as f:
+            return [json.loads(l) for l in f]
+
+    def test_messages_古い順_消されたものは出さない(self):
+        r = self.run_cli("messages", "1129", "10")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        v = json.loads(r.stdout)
+        # 消されたもの・リアクションの行は出ない
+        self.assertEqual([m["id"] for m in v["messages"]], ["1", "2", "5", "9"])
+        self.assertTrue(v["messages"][0]["mine"])
+        self.assertEqual((v["title"], v["network"], v["kind"]), ("R.Sasaki", "LINE", "single"))
+        # HTML のまま渡す（整形はアプリ側）。返信先と反応が付く（絵文字は数え、自分の分が分かる。画像のスタンプは key 空）
+        m5 = next(m for m in v["messages"] if m["id"] == "5")
+        self.assertEqual(m5["text"], "<b>返信</b><br>です")
+        self.assertEqual(m5["replyTo"], "1")
+        self.assertEqual(m5["reactions"], [{"key": "👍", "count": 2, "mine": True}, {"key": "", "count": 1, "mine": False}])
+        self.assertIsNone(v["messages"][0]["replyTo"])
+        # 読むだけ: --read-only が付き、send は呼ばれない
+        self.assertTrue(all("--read-only" in c for c in self.calls()))
+        self.assertFalse(any(c[:1] == ["send"] for c in self.calls()))
+
+    def test_messages_添付は取り出せるものだけ_番号は元の並びのまま(self):
+        v = json.loads(self.run_cli("messages", "1129").stdout)
+        m9 = next(m for m in v["messages"] if m["id"] == "9")
+        self.assertEqual([a["idx"] for a in m9["attachments"]], [0, 2])  # file:// の ID は出さない
+        self.assertEqual(m9["attachments"][0], {"idx": 0, "mime": "image/jpeg", "name": "a.jpg", "bytes": 12, "width": 30, "height": 20, "sticker": True, "gif": False})
+        self.assertNotIn("srcURL", self.run_cli("messages", "1129").stdout)  # 場所は渡さない
+
+    def test_media_1行目に情報_続けて中身(self):
+        r = subprocess.run(["python3", "-I", SCRIPT, "media", "1129", "9", "0"], capture_output=True, env=self.env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        head, body = r.stdout.split(b"\n", 1)
+        self.assertEqual(json.loads(head), {"mime": "image/jpeg", "name": "a.jpg", "size": len(body)})
+        self.assertEqual(body, b"\xff\xd8\xff\xe0JPEGDATA")
+        dl = [c for c in self.calls() if c[:2] == ["media", "download"]]
+        self.assertEqual(len(dl), 1)
+        self.assertEqual(dl[0][2], "mxc://local.beeper.com/ok1")  # 取るのは、チャットの発言から引いた mxc
+        self.assertIn("--read-only", dl[0])
+
+    def test_media_見つからない_mxcでない_空_形が違うものは取らない(self):
+        for args, code in ((("1129", "9", "1"), 1), (("1129", "9", "5"), 1), (("1129", "404", "0"), 1), (("1129", "9", "2"), 1), (("999", "9", "0"), 1), (("1129", "9;x", "0"), 2), (("1129", "9", "-1"), 2), (("R.Sasaki", "9", "0"), 2)):
+            r = subprocess.run(["python3", "-I", SCRIPT, "media", *args], capture_output=True, env=self.env)
+            self.assertEqual(r.returncode, code, (args, r.stderr))
+            self.assertEqual(r.stdout, b"", args)
+        # file:// の添付・空の添付は、ダウンロードの段階にも進まない／進んでも空で失敗
+        self.assertFalse(any(c[:2] == ["media", "download"] and c[2].startswith("file:") for c in self.calls()))
+
+    def test_send_正式なIDへ_文はそのまま渡す(self):
+        r = self.run_cli("send", "1129", stdin="  -rf こんにちは\n2行目 \n")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(json.loads(r.stdout), {"chat": "!abcdef1234:beeper.local", "title": "R.Sasaki"})
+        send = [c for c in self.calls() if c[:2] == ["send", "text"]]
+        self.assertEqual(len(send), 1)
+        self.assertEqual(send[0][2:4], ["--to", "!abcdef1234:beeper.local"])
+        # 先頭が - の文でも、オプションに取られない形（--message=...）で渡る
+        self.assertIn("--message=-rf こんにちは\n2行目", send[0])
+        self.assertNotIn("--read-only", send[0])
+
+    def test_send_読み取り専用と見つからないと取り違えには送らない(self):
+        for chat in ("500", "999", "777"):
+            r = self.run_cli("send", chat, stdin="こんにちは")
+            self.assertNotEqual(r.returncode, 0, chat)
+        self.assertFalse(any(c[:2] == ["send", "text"] for c in self.calls()))
+
+    def test_宛先は数字かチャットIDだけ(self):
+        for bad in ("R.Sasaki", "--help", "1129 -x", "!a:b;rm", "", "12345678901"):
+            r = self.run_cli("send", bad, stdin="x")
+            self.assertEqual(r.returncode, 2, bad)
+        self.assertEqual(self.calls(), [])
+
+    def test_空と長すぎる文は送らない(self):
+        self.assertEqual(self.run_cli("send", "1129", stdin=" \n").returncode, 2)
+        self.assertEqual(self.run_cli("send", "1129", stdin="あ" * 4001).returncode, 2)
+        self.assertEqual(self.calls(), [])
+
+    def test_知らない使い方は断る(self):
+        self.assertEqual(self.run_cli().returncode, 2)
+        self.assertEqual(self.run_cli("delete", "1129").returncode, 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

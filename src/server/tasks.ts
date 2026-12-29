@@ -55,7 +55,6 @@ export class TaskStore {
         source TEXT NOT NULL,
         source_key TEXT,
         url TEXT,
-        agent TEXT,
         propose TEXT NOT NULL DEFAULT '[]',
         project_id INTEGER REFERENCES memo_projects(id),
         due TEXT,
@@ -254,7 +253,6 @@ export class TaskStore {
     if (!key) throw new TaskError("key（元の ID: メールのスレッド ID など）が要る", 400);
     const title = clean(i.title ?? "").slice(0, 200);
     if (!title) throw new TaskError("title が要る", 400);
-    const agent = i.agent ? clean(i.agent).toLowerCase() : null;
     const due = i.due ? clean(i.due) : null;
     if (due && !/^\d{4}-\d{2}-\d{2}$/.test(due)) throw new TaskError("due は YYYY-MM-DD", 400);
     const url = i.url && /^https?:\/\/\S+$/.test(i.url.trim()) ? i.url.trim().slice(0, 1000) : null;
@@ -265,7 +263,6 @@ export class TaskStore {
       body: (i.body ?? "").trim().slice(0, 20_000),
       kind: KINDS[clean(i.kind ?? "todo").toLowerCase()] ?? "todo",
       url,
-      agent: agent && NAME_RE.test(agent) ? agent : null,
       propose: [...new Set((i.propose ?? []).map((p) => p.toLowerCase().trim()).filter((p): p is "kanban" | "task" => p === "kanban" || p === "task"))],
       choices: normalizeChoices(i.choices),
       project: i.project,
@@ -298,10 +295,10 @@ export class TaskStore {
       if (!cur) {
         const r = this.db
           .query(
-            `INSERT INTO tasks (ref, title, body, kind, status, source, source_key, url, agent, propose, choices, project_id, due, created_by, event_at, arrived_at, created_at, updated_at, unread, review_at)
-             VALUES (?, ?, ?, ?, 'todo', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            `INSERT INTO tasks (ref, title, body, kind, status, source, source_key, url, propose, choices, project_id, due, created_by, event_at, arrived_at, created_at, updated_at, unread, review_at)
+             VALUES (?, ?, ?, ?, 'todo', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           )
-          .run(this.refFor(v.source, v.key), v.title, v.body, v.kind, v.source, v.key, v.url, v.agent, JSON.stringify(v.propose), JSON.stringify(v.choices), this.projectId(v.project, now), v.due, author, v.eventAt, now, now, now, v.unread ? 1 : 0, v.due ? null : this.reviewDay(now));
+          .run(this.refFor(v.source, v.key), v.title, v.body, v.kind, v.source, v.key, v.url, JSON.stringify(v.propose), JSON.stringify(v.choices), this.projectId(v.project, now), v.due, author, v.eventAt, now, now, now, v.unread ? 1 : 0, v.due ? null : this.reviewDay(now));
         const id = Number(r.lastInsertRowid);
         this.event(id, "create", author, `${v.source}: ${v.key}${v.unread ? "" : "（既読の Todo で登録）"}`, now);
         return { action: "created", task: this.fresh(id) };
@@ -318,11 +315,11 @@ export class TaskStore {
       const at = Math.max(now, cur.updatedAt + 1);
       this.db
         .query(
-          `UPDATE tasks SET title = ?, body = ?, url = ?, due = COALESCE(?, due), kind = ?, agent = COALESCE(?, agent), propose = ?, choices = CASE WHEN ? = '[]' THEN choices ELSE ? END,
+          `UPDATE tasks SET title = ?, body = ?, url = ?, due = COALESCE(?, due), kind = ?, propose = ?, choices = CASE WHEN ? = '[]' THEN choices ELSE ? END,
              event_at = MAX(COALESCE(event_at, 0), COALESCE(?, 0)), status = ?, arrived_at = ?, unread = CASE WHEN ? THEN 1 ELSE unread END,
              review_at = CASE WHEN ? THEN NULL WHEN ? THEN ? ELSE review_at END, slept = CASE WHEN ? THEN 0 ELSE slept END, updated_at = ? WHERE id = ?`,
         )
-        .run(v.title, v.body, v.url, v.due, v.kind, v.agent, JSON.stringify(v.propose), newChoices, newChoices, v.eventAt, reopen ? "todo" : cur.status, reopen ? at : cur.arrivedAt, reopen ? 1 : 0, v.due ? 1 : 0, reopen ? 1 : 0, this.reviewDay(at), reopen ? 1 : 0, at, cur.id);
+        .run(v.title, v.body, v.url, v.due, v.kind, JSON.stringify(v.propose), newChoices, newChoices, v.eventAt, reopen ? "todo" : cur.status, reopen ? at : cur.arrivedAt, reopen ? 1 : 0, v.due ? 1 : 0, reopen ? 1 : 0, this.reviewDay(at), reopen ? 1 : 0, at, cur.id);
       this.event(cur.id, reopen ? "reopen" : "update", author, reopen ? "元に新しい動きがあったので、未読の Todo に戻した" : "見回りが中身を更新した", at);
       return { action: reopen ? "reopened" : "updated", task: this.fresh(cur.id) };
     })();
@@ -363,15 +360,15 @@ export class TaskStore {
    * 繰り返しのルールが作る回。元（source + key）がぴったり同じものは1度しか作らない（消した回も作り直さない）。
    * upsert と違い、題名が近い別のタスクとは混ぜない（毎週同じ題名で来るため）。作ったら Todo（オーナーがやる）
    */
-  spawn(input: { source: string; key: string; title: string; body: string; project: string | null; due: string; agent?: string | null }, author: string, now = Date.now()): Task | null {
+  spawn(input: { source: string; key: string; title: string; body: string; project: string | null; due: string }, author: string, now = Date.now()): Task | null {
     return this.db.transaction(() => {
       if (this.bySource(input.source, input.key) || this.wasDeleted(input.source, input.key)) return null;
       const r = this.db
         .query(
-          `INSERT INTO tasks (ref, title, body, kind, status, source, source_key, project_id, due, agent, created_by, arrived_at, created_at, updated_at)
-           VALUES (?, ?, ?, 'todo', 'todo', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO tasks (ref, title, body, kind, status, source, source_key, project_id, due, created_by, arrived_at, created_at, updated_at)
+           VALUES (?, ?, ?, 'todo', 'todo', ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
-        .run(this.nextRef(), clean(input.title).slice(0, 200), input.body.slice(0, 20_000), input.source, input.key, this.projectId(input.project, now), input.due, input.agent ?? null, author, now, now, now);
+        .run(this.nextRef(), clean(input.title).slice(0, 200), input.body.slice(0, 20_000), input.source, input.key, this.projectId(input.project, now), input.due, author, now, now, now);
       const id = Number(r.lastInsertRowid);
       this.event(id, "create", author, `繰り返しのルールから（期日 ${input.due}）`, now);
       return this.fresh(id);

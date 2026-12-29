@@ -1,0 +1,172 @@
+#!/usr/bin/python3 -I
+"""Inkvault 用の Beeper 窓口（読む・送る）。beeperbroker ユーザーで動く。
+
+アプリ（inkvault ユーザー）が `sudo -n -u beeperbroker /usr/local/bin/inkvault-beeper ...` で呼ぶ。
+エージェント用の beeper-broker（読み取り専用）とは別のコマンドで、sudoers で許すのも inkvault だけ（deploy/beeper/sudoers）。
+エージェント（hermes など）はこのコマンドを呼べない。送るのはアプリの画面から、オーナーが押したときだけ。
+
+  inkvault-beeper messages CHAT [LIMIT]   チャットの直近のやり取り（古い順）を JSON で
+  inkvault-beeper send CHAT               標準入力の文を、そのチャットへ送る。送った先を JSON で
+  inkvault-beeper media CHAT MSGID IDX    その発言の IDX 番目の添付を取り出す。1行目に JSON（mime・name・size）、改行のあと中身
+
+CHAT は Beeper の localChatID（数字）か、チャット ID（!xxxx:beeper.local）。名前や検索語は受けない
+（beeper CLI は名前でも宛先を引くので、取り違えて別のチャットに送らないよう、ここで厳しく絞る）。
+送る前に `chats show` で実在と一致を確かめ、読み取り専用のチャット（isReadOnly）には送らない。
+Beeper のトークンは beeperbroker のホームにある。
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+
+BEEPER = os.environ.get("INKVAULT_BEEPER_BIN") or "/usr/local/bin/beeper"  # sudo は環境を消すので、本番では上書きされない
+HOME = os.environ.get("INKVAULT_BEEPER_HOME") or "/var/lib/hermes-beeper"
+CHAT_RE = re.compile(r"[0-9]{1,9}|![A-Za-z0-9]{6,64}:[A-Za-z0-9.-]{1,64}")
+MAX_TEXT = 4000
+MXC_RE = re.compile(r"(local)?mxc://[A-Za-z0-9.-]+/[A-Za-z0-9._~-]+(\?[A-Za-z0-9._~=&%-]*)?")
+MSGID_RE = re.compile(r"[A-Za-z0-9_.:$!-]{1,120}")
+MAX_MEDIA = 25 * 1024 * 1024  # これより大きい添付はアプリに渡さない
+
+
+def die(msg, code=1):
+    print(f"inkvault-beeper: {msg}", file=sys.stderr)
+    sys.exit(code)
+
+
+def env():
+    return {"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": HOME, "LANG": "C.UTF-8",
+            "XDG_RUNTIME_DIR": f"/run/user/{os.getuid()}", "BEEPER_CLI_SKIP_UPDATE_CHECK": "1"}
+
+
+def attachments_of(m):
+    """発言の添付のうち、取り出せるもの（mxc の ID があるもの）。番号は元の並びのまま（欠けても取り違えない）"""
+    out = []
+    for i, a in enumerate(m.get("attachments") or []):
+        if not isinstance(a, dict) or not MXC_RE.fullmatch(str(a.get("id") or "")):
+            continue
+        size = a.get("size") if isinstance(a.get("size"), dict) else {}
+        out.append(
+            {
+                "idx": i,
+                "mime": str(a.get("mimeType") or ""),
+                "name": str(a.get("fileName") or ""),
+                "bytes": a.get("fileSize") if isinstance(a.get("fileSize"), int) else 0,
+                "width": size.get("width") if isinstance(size.get("width"), int) else 0,
+                "height": size.get("height") if isinstance(size.get("height"), int) else 0,
+                "sticker": bool(a.get("isSticker")),
+                "gif": bool(a.get("isGif")),
+            }
+        )
+    return out
+
+
+def beeper(args, read_only):
+    cmd = [BEEPER, *args, "--json", "-t", "server"] + (["--read-only"] if read_only else [])
+    r = subprocess.run(cmd, env=env(), cwd=HOME, capture_output=True, text=True, timeout=80)
+    if r.returncode != 0:
+        err = "\n".join(l for l in r.stderr.splitlines() if "LIBARCHIVE" not in l)
+        die(f"beeper 失敗: {err.strip()[-600:]}")
+    try:
+        return json.loads(r.stdout)["data"]
+    except (ValueError, KeyError, TypeError):
+        die("beeper の返事が読めない")
+
+
+def resolve(chat):
+    """入力を、実在するチャットの正式な ID に直す。一致しなければ止まる"""
+    if not CHAT_RE.fullmatch(chat):
+        die(f"CHAT の形が違う: {chat!r}", 2)
+    c = beeper(["chats", "show", "--chat", chat], True)
+    if not isinstance(c, dict) or chat not in (c.get("id"), str(c.get("localChatID"))):
+        die("そのチャットは見つからない（ID が一致しない）")
+    return c
+
+
+def main():
+    a = sys.argv[1:]
+    if len(a) >= 2 and a[0] == "messages" and len(a) <= 3:
+        limit = int(a[2]) if len(a) == 3 and a[2].isdigit() else 30
+        c = resolve(a[1])
+        rows = beeper(["messages", "list", "--chat", c["id"], "--limit", str(min(max(limit, 1), 100))], True)
+        rows = rows if isinstance(rows, list) else []
+        # 自分の発言者 ID（リアクションの「自分」の判定に使う）
+        mine_ids = {m.get("senderID") for m in rows if m.get("isSender") and m.get("senderID")}
+        msgs = []
+        for m in rows:
+            # 消されたもの・リアクション自体の行（反応は付いた先の reactions に入っている）は出さない
+            if m.get("isDeleted") or m.get("type") == "REACTION":
+                continue
+            reacts = {}
+            for r in m.get("reactions") or []:
+                if not isinstance(r, dict):
+                    continue
+                key = str(r.get("reactionKey") or "")
+                if not key:
+                    continue
+                # emoji=false は画像のスタンプ（mxc:// の画像）。文字では出せないので、種類だけ区別する
+                label = key if r.get("emoji", True) else ""
+                e = reacts.setdefault(key, {"key": label, "count": 0, "mine": False})
+                e["count"] += 1
+                e["mine"] = e["mine"] or r.get("participantID") in mine_ids
+            msgs.append(
+                {
+                    "id": str(m.get("id", "")),
+                    "sender": str(m.get("senderName") or ""),
+                    "mine": bool(m.get("isSender")),
+                    # HTML のまま渡す（<br> や <img> の整形はアプリ側）
+                    "text": str(m.get("text") or ""),
+                    "at": str(m.get("timestamp") or ""),
+                    "type": str(m.get("type") or ""),
+                    "replyTo": str(m["linkedMessageID"]) if m.get("linkedMessageID") else None,
+                    "reactions": list(reacts.values()),
+                    "attachments": attachments_of(m),
+                }
+            )
+        msgs.sort(key=lambda m: m["at"])
+        print(
+            json.dumps(
+                {"chat": c["id"], "title": c.get("title") or "", "network": c.get("network") or "", "kind": c.get("type") or "", "messages": msgs},
+                ensure_ascii=False,
+            )
+        )
+    elif len(a) == 4 and a[0] == "media":
+        if not MSGID_RE.fullmatch(a[2]) or not a[3].isdigit() or len(a[3]) > 3:
+            die("MSGID / IDX の形が違う", 2)
+        c = resolve(a[1])
+        rows = beeper(["messages", "list", "--chat", c["id"], "--limit", "100"], True)
+        # 添付の場所（mxc）は、クライアントから受け取らず、このチャットの発言から引く（任意の場所を取らせない）
+        found = next((m for m in (rows if isinstance(rows, list) else []) if str(m.get("id")) == a[2] and not m.get("isDeleted")), None)
+        att = None
+        if found:
+            atts = found.get("attachments") or []
+            i = int(a[3])
+            att = atts[i] if i < len(atts) and isinstance(atts[i], dict) else None
+        if not att or not MXC_RE.fullmatch(str(att.get("id") or "")):
+            die("その添付は見つからない")
+        r = subprocess.run([BEEPER, "media", "download", att["id"], "-o", "-", "-q", "-t", "server", "--read-only"], env=env(), cwd=HOME, capture_output=True, timeout=120)
+        if r.returncode != 0 or not r.stdout:
+            err = "\n".join(l for l in r.stderr.decode(errors="replace").splitlines() if "LIBARCHIVE" not in l)
+            die(f"添付を取り出せない: {err.strip()[-300:]}")
+        if len(r.stdout) > MAX_MEDIA:
+            die("添付が大きすぎる（25MB 超）")
+        head = {"mime": str(att.get("mimeType") or ""), "name": str(att.get("fileName") or ""), "size": len(r.stdout)}
+        sys.stdout.buffer.write(json.dumps(head, ensure_ascii=False).encode() + b"\n" + r.stdout)
+    elif len(a) == 2 and a[0] == "send":
+        text = sys.stdin.read().replace("\r\n", "\n").strip()
+        if not text:
+            die("送る文が空", 2)
+        if len(text) > MAX_TEXT:
+            die(f"送る文が長すぎる（{MAX_TEXT} 字まで）", 2)
+        c = resolve(a[1])
+        if c.get("isReadOnly"):
+            die("このチャットには送れない（読み取り専用）")
+        # --message=... の形で渡す（先頭が - の文をオプションと取り違えない）
+        beeper(["send", "text", "--to", c["id"], f"--message={text}", "--wait"], False)
+        print(json.dumps({"chat": c["id"], "title": c.get("title") or ""}, ensure_ascii=False))
+    else:
+        die(__doc__.strip().splitlines()[0] + "\n使い方: messages CHAT [LIMIT] / send CHAT（文は標準入力） / media CHAT MSGID IDX", 2)
+
+
+if __name__ == "__main__":
+    main()

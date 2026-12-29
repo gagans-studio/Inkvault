@@ -161,7 +161,6 @@ export class TaskSync {
       source: "app",
       sourceKey: null,
       url: null,
-      agent: null,
       propose: [],
       project: input.project ?? null,
       due: input.due ?? null,

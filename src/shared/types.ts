@@ -352,7 +352,7 @@ export interface MemoList {
  */
 export type AppTaskStatus = "todo" | "done";
 
-/** AI がカードに付ける選択肢（押すと instruction を担当に渡して任せる） */
+/** AI がカードに付ける選択肢（押すと選んだ内容がタスクの決定として記録される） */
 export interface TaskChoice {
   label: string;
   instruction: string;
@@ -378,8 +378,6 @@ export interface AppTask {
   source: string;
   sourceKey: string | null;
   url: string | null;
-  /** 「任せる」ときの渡し先（プロファイル） */
-  agent: string | null;
   propose: ("kanban" | "task")[];
   /** AI が付けた選択肢（最大3つ）。無ければ空・未設定 */
   choices?: TaskChoice[];

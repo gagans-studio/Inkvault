@@ -13,6 +13,8 @@ import { ProjectStore } from "./projects";
 import { WebPush } from "./webpush";
 import { HabitStore } from "./habits";
 import { AgentOps } from "./agent-ops";
+import { BeeperClient } from "./beeper";
+import { ReplyDrafts } from "./replies";
 import { AgentProfiles } from "./agent-profiles";
 import { chmodSync, readFileSync, rmSync } from "node:fs";
 import { Store } from "./store";
@@ -57,7 +59,9 @@ hub.setTasks(tasks);
 const agentProfiles = new AgentProfiles(store.db, join(config.dataDir, "avatars"), () => hub.changed());
 hub.setProfiles(agentProfiles);
 config.nameOf = (id) => hub.agents().find((p) => p.id.toLowerCase() === id.toLowerCase())?.name ?? id;
-const ops = new AgentOps(memos, tasks, () => hub.changed(), habits, agentProfiles, projects);
+const replies = new ReplyDrafts(store.db);
+const beeper = config.beeperCmd.trim() ? new BeeperClient(config.beeperCmd.trim().split(/\s+/)) : undefined;
+const ops = new AgentOps(memos, tasks, () => hub.changed(), habits, agentProfiles, projects, replies);
 // 番号の無いタスク（番号を付ける仕組みの前に作られたもの）に番号を付ける
 const assignRefs = () => {
   if (tasks.assignRefs() > 0) hub.changed();
@@ -65,7 +69,7 @@ const assignRefs = () => {
 setTimeout(assignRefs, 15_000);
 setInterval(assignRefs, 10 * 60_000);
 const chat = new TaskChat({ url: config.hermesUrl, key: config.hermesKey, keys: config.hermesKeys, defaultAgent: config.hermesDefaultAgent, maxRunMs: config.chatMaxMin * 60_000, maxRuns: config.chatMaxRuns, onReply: (taskId) => { tasks.markUnread(taskId); hub.changed(); } });
-const app = createApp(config, hub, store, webRoot, { chat, shares, agentRun: (op, args, author) => ops.run(op, args, author), memos, vault, tasks, habits, webPush, projects, feed });
+const app = createApp(config, hub, store, webRoot, { chat, beeper, replies, shares, agentRun: (op, args, author) => ops.run(op, args, author), memos, vault, tasks, habits, webPush, projects, feed });
 
 export default {
   hostname: config.host,

@@ -58,12 +58,12 @@ export class SearchIndex {
 export function filterHits(
   hits: SearchHit[],
   f: { since: number; agent: string; project: string },
-  look: { taskOf: (id: number) => { agent?: string | null; project?: string | null } | null; memoOf: (id: number) => { project?: string | null } | null },
+  look: { taskOf: (id: number) => { project?: string | null } | null; memoOf: (id: number) => { project?: string | null } | null },
 ): SearchHit[] {
   return hits.filter((h) => {
     if (f.since && h.at < f.since) return false;
     if (f.agent) {
-      const who = h.kind === "session" ? h.ref.split("/")[0] : h.kind === "apptask" ? look.taskOf(Number(h.ref))?.agent : null;
+      const who = h.kind === "session" ? h.ref.split("/")[0] : null;
       if (who !== f.agent) return false;
     }
     if (f.project) {
