@@ -7,6 +7,7 @@
 
   inkvault-beeper messages CHAT [LIMIT]   チャットの直近のやり取り（古い順）を JSON で
   inkvault-beeper send CHAT               標準入力の文を、そのチャットへ送る。送った先を JSON で
+  inkvault-beeper media CHAT MSGID IDX    その発言の IDX 番目の添付を取り出す。1行目に JSON（mime・name・size）、改行のあと中身
 
 CHAT は Beeper の localChatID（数字）か、チャット ID（!xxxx:beeper.local）。名前や検索語は受けない
 （beeper CLI は名前でも宛先を引くので、取り違えて別のチャットに送らないよう、ここで厳しく絞る）。
@@ -23,6 +24,9 @@ BEEPER = os.environ.get("INKVAULT_BEEPER_BIN") or "/usr/local/bin/beeper"  # sud
 HOME = os.environ.get("INKVAULT_BEEPER_HOME") or "/var/lib/hermes-beeper"
 CHAT_RE = re.compile(r"[0-9]{1,9}|![A-Za-z0-9]{6,64}:[A-Za-z0-9.-]{1,64}")
 MAX_TEXT = 4000
+MXC_RE = re.compile(r"(local)?mxc://[A-Za-z0-9.-]+/[A-Za-z0-9._~-]+(\?[A-Za-z0-9._~=&%-]*)?")
+MSGID_RE = re.compile(r"[A-Za-z0-9_.:$!-]{1,120}")
+MAX_MEDIA = 25 * 1024 * 1024  # これより大きい添付はアプリに渡さない
 
 
 def die(msg, code=1):
@@ -33,6 +37,28 @@ def die(msg, code=1):
 def env():
     return {"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": HOME, "LANG": "C.UTF-8",
             "XDG_RUNTIME_DIR": f"/run/user/{os.getuid()}", "BEEPER_CLI_SKIP_UPDATE_CHECK": "1"}
+
+
+def attachments_of(m):
+    """発言の添付のうち、取り出せるもの（mxc の ID があるもの）。番号は元の並びのまま（欠けても取り違えない）"""
+    out = []
+    for i, a in enumerate(m.get("attachments") or []):
+        if not isinstance(a, dict) or not MXC_RE.fullmatch(str(a.get("id") or "")):
+            continue
+        size = a.get("size") if isinstance(a.get("size"), dict) else {}
+        out.append(
+            {
+                "idx": i,
+                "mime": str(a.get("mimeType") or ""),
+                "name": str(a.get("fileName") or ""),
+                "bytes": a.get("fileSize") if isinstance(a.get("fileSize"), int) else 0,
+                "width": size.get("width") if isinstance(size.get("width"), int) else 0,
+                "height": size.get("height") if isinstance(size.get("height"), int) else 0,
+                "sticker": bool(a.get("isSticker")),
+                "gif": bool(a.get("isGif")),
+            }
+        )
+    return out
 
 
 def beeper(args, read_only):
@@ -94,6 +120,7 @@ def main():
                     "type": str(m.get("type") or ""),
                     "replyTo": str(m["linkedMessageID"]) if m.get("linkedMessageID") else None,
                     "reactions": list(reacts.values()),
+                    "attachments": attachments_of(m),
                 }
             )
         msgs.sort(key=lambda m: m["at"])
@@ -103,6 +130,28 @@ def main():
                 ensure_ascii=False,
             )
         )
+    elif len(a) == 4 and a[0] == "media":
+        if not MSGID_RE.fullmatch(a[2]) or not a[3].isdigit() or len(a[3]) > 3:
+            die("MSGID / IDX の形が違う", 2)
+        c = resolve(a[1])
+        rows = beeper(["messages", "list", "--chat", c["id"], "--limit", "100"], True)
+        # 添付の場所（mxc）は、クライアントから受け取らず、このチャットの発言から引く（任意の場所を取らせない）
+        found = next((m for m in (rows if isinstance(rows, list) else []) if str(m.get("id")) == a[2] and not m.get("isDeleted")), None)
+        att = None
+        if found:
+            atts = found.get("attachments") or []
+            i = int(a[3])
+            att = atts[i] if i < len(atts) and isinstance(atts[i], dict) else None
+        if not att or not MXC_RE.fullmatch(str(att.get("id") or "")):
+            die("その添付は見つからない")
+        r = subprocess.run([BEEPER, "media", "download", att["id"], "-o", "-", "-q", "-t", "server", "--read-only"], env=env(), cwd=HOME, capture_output=True, timeout=120)
+        if r.returncode != 0 or not r.stdout:
+            err = "\n".join(l for l in r.stderr.decode(errors="replace").splitlines() if "LIBARCHIVE" not in l)
+            die(f"添付を取り出せない: {err.strip()[-300:]}")
+        if len(r.stdout) > MAX_MEDIA:
+            die("添付が大きすぎる（25MB 超）")
+        head = {"mime": str(att.get("mimeType") or ""), "name": str(att.get("fileName") or ""), "size": len(r.stdout)}
+        sys.stdout.buffer.write(json.dumps(head, ensure_ascii=False).encode() + b"\n" + r.stdout)
     elif len(a) == 2 and a[0] == "send":
         text = sys.stdin.read().replace("\r\n", "\n").strip()
         if not text:
@@ -116,7 +165,7 @@ def main():
         beeper(["send", "text", "--to", c["id"], f"--message={text}", "--wait"], False)
         print(json.dumps({"chat": c["id"], "title": c.get("title") or ""}, ensure_ascii=False))
     else:
-        die(__doc__.strip().splitlines()[0] + "\n使い方: messages CHAT [LIMIT] / send CHAT（文は標準入力）", 2)
+        die(__doc__.strip().splitlines()[0] + "\n使い方: messages CHAT [LIMIT] / send CHAT（文は標準入力） / media CHAT MSGID IDX", 2)
 
 
 if __name__ == "__main__":

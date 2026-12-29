@@ -30,6 +30,12 @@ if a[:2] == ["chats", "show"]:
 elif a[:2] == ["messages", "list"]:
     print(json.dumps({"success": True, "data": [
         {"id": "2", "senderName": "R.Sasaki", "isSender": False, "text": "あとで", "timestamp": "2026-12-29T02:00:00Z", "type": "TEXT"},
+        {"id": "9", "senderName": "R.Sasaki", "isSender": False, "text": "", "timestamp": "2026-12-29T02:03:00Z", "type": "IMAGE",
+         "attachments": [
+             {"id": "mxc://local.beeper.com/ok1", "type": "img", "mimeType": "image/jpeg", "fileName": "a.jpg", "fileSize": 12, "size": {"width": 30, "height": 20}, "isSticker": True,
+              "srcURL": "file:///etc/passwd"},
+             {"id": "file:///etc/passwd", "type": "file", "mimeType": "text/plain", "fileName": "passwd"},
+             {"id": "mxc://local.beeper.com/empty", "type": "file", "mimeType": "image/png", "fileName": "e.png"}]},
         {"id": "1", "senderName": "me", "isSender": True, "senderID": "@me:b", "text": "はい", "timestamp": "2026-12-29T01:00:00Z", "type": "TEXT"},
         {"id": "3", "senderName": "x", "isSender": False, "text": "消した", "timestamp": "2026-12-29T03:00:00Z", "type": "TEXT", "isDeleted": True},
         {"id": "4", "senderName": "me", "senderID": "@me:b", "isSender": True, "type": "REACTION", "isHidden": True, "linkedMessageID": "2", "timestamp": "2026-12-29T02:01:00Z"},
@@ -39,6 +45,8 @@ elif a[:2] == ["messages", "list"]:
              {"participantID": "@r:b", "emoji": True, "reactionKey": "👍"},
              {"participantID": "@r:b", "emoji": False, "reactionKey": "mxc://x/y"}]},
     ]}))
+elif a[:2] == ["media", "download"]:
+    sys.stdout.buffer.write(b"\xff\xd8\xff\xe0JPEGDATA" if a[2] == "mxc://local.beeper.com/ok1" else b"")
 elif a[:2] == ["send", "text"]:
     print(json.dumps({"success": True, "data": {"id": "9"}}))
 else:
@@ -70,11 +78,11 @@ class T(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         v = json.loads(r.stdout)
         # 消されたもの・リアクションの行は出ない
-        self.assertEqual([m["id"] for m in v["messages"]], ["1", "2", "5"])
+        self.assertEqual([m["id"] for m in v["messages"]], ["1", "2", "5", "9"])
         self.assertTrue(v["messages"][0]["mine"])
         self.assertEqual((v["title"], v["network"], v["kind"]), ("R.Sasaki", "LINE", "single"))
         # HTML のまま渡す（整形はアプリ側）。返信先と反応が付く（絵文字は数え、自分の分が分かる。画像のスタンプは key 空）
-        m5 = v["messages"][2]
+        m5 = next(m for m in v["messages"] if m["id"] == "5")
         self.assertEqual(m5["text"], "<b>返信</b><br>です")
         self.assertEqual(m5["replyTo"], "1")
         self.assertEqual(m5["reactions"], [{"key": "👍", "count": 2, "mine": True}, {"key": "", "count": 1, "mine": False}])
@@ -82,6 +90,32 @@ class T(unittest.TestCase):
         # 読むだけ: --read-only が付き、send は呼ばれない
         self.assertTrue(all("--read-only" in c for c in self.calls()))
         self.assertFalse(any(c[:1] == ["send"] for c in self.calls()))
+
+    def test_messages_添付は取り出せるものだけ_番号は元の並びのまま(self):
+        v = json.loads(self.run_cli("messages", "1129").stdout)
+        m9 = next(m for m in v["messages"] if m["id"] == "9")
+        self.assertEqual([a["idx"] for a in m9["attachments"]], [0, 2])  # file:// の ID は出さない
+        self.assertEqual(m9["attachments"][0], {"idx": 0, "mime": "image/jpeg", "name": "a.jpg", "bytes": 12, "width": 30, "height": 20, "sticker": True, "gif": False})
+        self.assertNotIn("srcURL", self.run_cli("messages", "1129").stdout)  # 場所は渡さない
+
+    def test_media_1行目に情報_続けて中身(self):
+        r = subprocess.run(["python3", "-I", SCRIPT, "media", "1129", "9", "0"], capture_output=True, env=self.env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        head, body = r.stdout.split(b"\n", 1)
+        self.assertEqual(json.loads(head), {"mime": "image/jpeg", "name": "a.jpg", "size": len(body)})
+        self.assertEqual(body, b"\xff\xd8\xff\xe0JPEGDATA")
+        dl = [c for c in self.calls() if c[:2] == ["media", "download"]]
+        self.assertEqual(len(dl), 1)
+        self.assertEqual(dl[0][2], "mxc://local.beeper.com/ok1")  # 取るのは、チャットの発言から引いた mxc
+        self.assertIn("--read-only", dl[0])
+
+    def test_media_見つからない_mxcでない_空_形が違うものは取らない(self):
+        for args, code in ((("1129", "9", "1"), 1), (("1129", "9", "5"), 1), (("1129", "404", "0"), 1), (("1129", "9", "2"), 1), (("999", "9", "0"), 1), (("1129", "9;x", "0"), 2), (("1129", "9", "-1"), 2), (("R.Sasaki", "9", "0"), 2)):
+            r = subprocess.run(["python3", "-I", SCRIPT, "media", *args], capture_output=True, env=self.env)
+            self.assertEqual(r.returncode, code, (args, r.stderr))
+            self.assertEqual(r.stdout, b"", args)
+        # file:// の添付・空の添付は、ダウンロードの段階にも進まない／進んでも空で失敗
+        self.assertFalse(any(c[:2] == ["media", "download"] and c[2].startswith("file:") for c in self.calls()))
 
     def test_send_正式なIDへ_文はそのまま渡す(self):
         r = self.run_cli("send", "1129", stdin="  -rf こんにちは\n2行目 \n")

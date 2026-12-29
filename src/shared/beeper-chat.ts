@@ -8,6 +8,19 @@ export interface ReplyReaction {
   mine: boolean;
 }
 
+/** 添付（画像・動画・音声・ファイル）。中身は /api/apptasks/:id/media/:msgId/:idx で取る */
+export interface ReplyAttachment {
+  /** 発言の中での番号（取り出すときに使う） */
+  idx: number;
+  mime: string;
+  name: string;
+  bytes: number;
+  width: number;
+  height: number;
+  sticker: boolean;
+  gif: boolean;
+}
+
 export interface ReplyMessage {
   id: string;
   sender: string;
@@ -22,6 +35,7 @@ export interface ReplyMessage {
   /** 返信先（このやり取りの中にあるものだけ中身が入る） */
   replyTo: { id: string; sender: string; text: string } | null;
   reactions: ReplyReaction[];
+  attachments: ReplyAttachment[];
 }
 
 export interface ReplyThread {
@@ -43,6 +57,7 @@ export interface RawMessage {
   type?: unknown;
   replyTo?: unknown;
   reactions?: unknown;
+  attachments?: unknown;
 }
 
 const NAMED: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
@@ -93,6 +108,23 @@ export function typeLabel(type: string): string {
 }
 
 const str = (v: unknown) => (typeof v === "string" ? v : "");
+const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.floor(v) : 0);
+
+function attachmentsOf(v: unknown): ReplyAttachment[] {
+  if (!Array.isArray(v)) return [];
+  return v
+    .filter((a): a is Record<string, unknown> => !!a && typeof a === "object" && Number.isInteger((a as { idx?: unknown }).idx) && (a as { idx: number }).idx >= 0 && (a as { idx: number }).idx < 1000)
+    .map((a) => ({ idx: a.idx as number, mime: str(a.mime), name: str(a.name), bytes: num(a.bytes), width: num(a.width), height: num(a.height), sticker: a.sticker === true, gif: a.gif === true }));
+}
+
+/** 画面で出し方を決める種類 */
+export function mediaKind(a: Pick<ReplyAttachment, "mime">): "image" | "video" | "audio" | "file" {
+  const m = a.mime.toLowerCase();
+  if (/^image\/(jpeg|png|gif|webp|avif)$/.test(m)) return "image";
+  if (/^video\/(mp4|webm|quicktime)$/.test(m)) return "video";
+  if (/^audio\/(mpeg|mp3|mp4|m4a|x-m4a|aac|ogg|opus|webm|wav|x-wav)$/.test(m)) return "audio";
+  return "file";
+}
 
 /** コマンドの出力から、画面に出す形を作る */
 export function toThread(raw: { title?: unknown; network?: unknown; kind?: unknown; messages?: unknown }): ReplyThread {
@@ -119,6 +151,7 @@ export function toThread(raw: { title?: unknown; network?: unknown; kind?: unkno
       type: m.type,
       replyTo: to ? { id: to, sender: target?.sender ?? "", text: target ? (target.text || (typeLabel(target.type) ? `［${typeLabel(target.type)}］` : "")).slice(0, 80) : "" } : null,
       reactions,
+      attachments: attachmentsOf(m.raw.attachments),
     };
   });
   return { title: str(raw.title), network: str(raw.network), kind: str(raw.kind), messages };

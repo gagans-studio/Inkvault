@@ -22,6 +22,13 @@ function fakeBeeper() {
   const client = new BeeperClient(["fake"], async (args, stdin) => {
     calls.push({ args, stdin });
     if (fail) return { code: 1, out: "", err: fail };
+    if (args[0] === "media") {
+      const id = args[2];
+      if (id === "gone") return { code: 1, out: "", err: "その添付は見つからない" };
+      const data = id === "html" ? new TextEncoder().encode("<html><script>alert(1)</script></html>") : Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, ...Array.from({ length: 40 }, (_, i) => i)]);
+      const head = new TextEncoder().encode(JSON.stringify({ mime: id === "html" ? "image/jpeg" : "image/jpeg", name: "a.jpg", size: data.length }) + "\n");
+      return { code: 0, out: "", err: "", bytes: Uint8Array.from([...head, ...data]) };
+    }
     if (args[0] === "messages") return { code: 0, out: JSON.stringify({ chat: "!x:beeper.local", title: "R.Sasaki", messages: [{ id: "1", sender: "R.Sasaki", mine: false, text: "こんにちは", at: "2026-12-29T01:00:00Z", type: "TEXT" }] }), err: "" };
     return { code: 0, out: JSON.stringify({ chat: "!x:beeper.local", title: "R.Sasaki" }), err: "" };
   });
@@ -152,6 +159,73 @@ describe("返信欄の API", () => {
     expect(replies.get(t.id)).toMatchObject({ text: "書きかけ", author: "app" });
     await put("");
     expect(replies.get(t.id)).toBeNull();
+  });
+});
+
+describe("添付", () => {
+  const get = (req: ReturnType<typeof setup>["req"], id: number, msg: string, idx = 0, headers: Record<string, string> = {}) => req(`/api/apptasks/${id}/media/${msg}/${idx}`, { headers });
+
+  test("画像を返す。種類は中身で決め、nosniff・CSP sandbox・キャッシュ付き。コマンドには添付の番号だけを渡す", async () => {
+    const { req, beeperTask, fb } = setup();
+    const t = beeperTask();
+    const r = await get(req, t.id, "100", 2);
+    expect(r.status).toBe(200);
+    expect(r.headers.get("content-type")).toBe("image/jpeg");
+    expect(r.headers.get("content-disposition")).toStartWith("inline;");
+    expect(r.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(r.headers.get("content-security-policy")).toContain("sandbox");
+    expect(r.headers.get("cache-control")).toContain("immutable");
+    expect((await r.arrayBuffer()).byteLength).toBe(44);
+    expect(fb.calls[0].args).toEqual(["media", "120", "100", "2"]);
+  });
+
+  test("同じ添付はコマンドを2回呼ばない（キャッシュ）", async () => {
+    const { req, beeperTask, fb } = setup();
+    const t = beeperTask();
+    await get(req, t.id, "100");
+    await get(req, t.id, "100");
+    await Promise.all([get(req, t.id, "101"), get(req, t.id, "101")]);
+    expect(fb.calls.filter((c) => c.args[0] === "media").length).toBe(2);
+  });
+
+  test("Beeper が画像と言っても、中身が HTML なら画面に出さない（attachment）", async () => {
+    const { req, beeperTask } = setup();
+    const r = await get(req, beeperTask().id, "html");
+    expect(r.headers.get("content-type")).toBe("application/octet-stream");
+    expect(r.headers.get("content-disposition")).toStartWith("attachment;");
+  });
+
+  test("Range: 部分を 206 で返す。範囲外は 416", async () => {
+    const { req, beeperTask } = setup();
+    const t = beeperTask();
+    const r = await get(req, t.id, "100", 0, { Range: "bytes=4-9" });
+    expect(r.status).toBe(206);
+    expect(r.headers.get("content-range")).toBe("bytes 4-9/44");
+    expect(Array.from(new Uint8Array(await r.arrayBuffer()))).toEqual([0, 1, 2, 3, 4, 5]);
+    expect((await get(req, t.id, "100", 0, { Range: "bytes=999-" })).status).toBe(416);
+  });
+
+  test("見つからない・形が不正・返信先が決まらない・beeper でないタスクは取らない", async () => {
+    const { req, beeperTask, fb } = setup();
+    const t = beeperTask();
+    expect((await get(req, t.id, "gone")).status).toBe(502);
+    fb.calls.length = 0;
+    expect((await get(req, t.id, "a;b")).status).toBe(400);
+    expect((await get(req, t.id, "100", 1000)).status).toBe(400);
+    expect((await get(req, t.id, "100", -1)).status).toBe(400);
+    expect((await get(req, beeperTask("multi:a:b").id, "100")).status).toBe(404);
+    expect((await get(req, beeperTask("120:1", "mail").id, "100")).status).toBe(404);
+    expect(fb.calls).toEqual([]);
+  });
+
+  test("VPS 自身・別人・127.0.0.1 からは取れない", async () => {
+    const { req, beeperTask, fb } = setup();
+    const t = beeperTask();
+    const u = `/api/apptasks/${t.id}/media/100/0`;
+    expect((await req(u, {}, { ...ME, ...VPS })).status).toBe(403);
+    expect((await req(u, {}, { ...PHONE, "Tailscale-User-Login": "x@example.com" })).status).toBe(403);
+    expect((await req(u, {}, { ...ME, ...PHONE }, {})).status).toBe(403);
+    expect(fb.calls).toEqual([]);
   });
 });
 

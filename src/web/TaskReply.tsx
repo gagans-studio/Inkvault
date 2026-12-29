@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { AppTask, AppTaskEvent } from "../shared/types";
 import { Author } from "./author";
 import { json } from "./memo-light";
-import { plainText, typeLabel, type ReplyMessage } from "../shared/beeper-chat";
+import { mediaKind, plainText, typeLabel, type ReplyAttachment, type ReplyMessage } from "../shared/beeper-chat";
 import { buildRows, hm, pieces } from "./reply-view";
 
 interface Draft {
@@ -111,7 +111,7 @@ export function TaskReply({ taskId, onSent }: { taskId: number; onSent: (r: { ta
       const r = await json<{ task: AppTask; events: AppTaskEvent[] }>(
         await fetch(`/api/apptasks/${taskId}/reply`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: t, done }) }),
       );
-      setPending((p) => [...p, { id: `local-${Date.now()}`, sender: "", mine: true, text: t, at: new Date().toISOString(), type: "TEXT", replyTo: null, reactions: [] }]);
+      setPending((p) => [...p, { id: `local-${Date.now()}`, sender: "", mine: true, text: t, at: new Date().toISOString(), type: "TEXT", replyTo: null, reactions: [], attachments: [] }]);
       setText("");
       dirty.current = false;
       applied.current = Date.now();
@@ -173,7 +173,7 @@ export function TaskReply({ taskId, onSent }: { taskId: number; onSent: (r: { ta
               {r.text}
             </div>
           ) : (
-            <Bubble key={r.key} row={r} />
+            <Bubble key={r.key} row={r} taskId={taskId} />
           ),
         )}
       </div>
@@ -252,17 +252,57 @@ function Body({ text, mine }: { text: string; mine: boolean }) {
   );
 }
 
-function Bubble({ row }: { row: MsgRow }) {
+const mediaUrl = (taskId: number, msgId: string, idx: number) => `/api/apptasks/${taskId}/media/${encodeURIComponent(msgId)}/${idx}`;
+const sizeLabel = (n: number) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)}MB` : n >= 1024 ? `${Math.round(n / 1024)}KB` : n ? `${n}B` : "");
+
+/** 添付1つ。画像・動画・音声はその場で、それ以外はファイルとして。読めなければ種類名に戻す */
+function Attachment({ a, src, mine }: { a: ReplyAttachment; src: string; mine: boolean }) {
+  const [bad, setBad] = useState(false);
+  const kind = mediaKind(a);
+  const name = a.name || "ファイル";
+  const file = (
+    <a href={src} download={a.name || undefined} target="_blank" rel="noopener noreferrer" className={`flex max-w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-[12.5px] ${mine ? "bg-paper/15" : "bg-chip"}`}>
+      <svg width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="flex-none">
+        <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5" />
+      </svg>
+      <span className="min-w-0 truncate">{name}</span>
+      {a.bytes > 0 && <span className="flex-none opacity-70">{sizeLabel(a.bytes)}</span>}
+    </a>
+  );
+  if (bad || kind === "file") return bad && kind !== "file" ? <div className="text-[12.5px] opacity-70">［{kind === "image" ? "画像" : kind === "video" ? "動画" : "音声"}を読み込めません］ {file}</div> : file;
+  // 縦横が分かるものは、読み込む前に場所を取る（読み込みで画面がずれない）
+  const box = a.width > 0 && a.height > 0 ? { aspectRatio: `${a.width} / ${a.height}` } : undefined;
+  if (kind === "image")
+    return (
+      <a href={src} target="_blank" rel="noopener noreferrer" className="block">
+        <img src={src} alt={a.name || "画像"} loading="lazy" decoding="async" onError={() => setBad(true)} style={box} className={`block rounded-lg object-contain ${a.sticker ? "max-h-[150px] max-w-[150px]" : "max-h-[320px] max-w-[240px]"}`} />
+      </a>
+    );
+  if (kind === "video") return <video src={src} controls preload="metadata" playsInline onError={() => setBad(true)} style={box} className="block max-h-[320px] max-w-[240px] rounded-lg bg-ink" />;
+  return <audio src={src} controls preload="none" onError={() => setBad(true)} className="block h-10 max-w-[240px]" />;
+}
+
+function Bubble({ row, taskId }: { row: MsgRow; taskId: number }) {
   const { m } = row;
-  const label = typeLabel(m.type);
+  const shownMedia = m.attachments.length > 0;
+  const label = shownMedia ? "" : typeLabel(m.type);
+  // スタンプだけの発言は、吹き出しの色をつけない
+  const bare = shownMedia && !m.text && !m.replyTo && m.attachments.every((a) => a.sticker);
   return (
     <div className={`flex flex-col ${m.mine ? "items-end" : "items-start"} ${row.tightTop ? "mt-0.5" : "mt-2"}`}>
       {row.showName && m.sender && <span className="px-1 pb-0.5 text-[11px] text-mute">{m.sender}</span>}
-      <div className={`max-w-[85%] break-words rounded-2xl px-3.5 py-2 text-[14px] leading-snug ${m.mine ? "rounded-br-md bg-ink text-paper" : "rounded-bl-md bg-paper text-ink shadow-sm"} ${m.reactions.length ? "mb-2.5" : ""} relative`}>
+      <div className={`max-w-[85%] break-words rounded-2xl px-3.5 py-2 text-[14px] leading-snug ${bare ? "bg-transparent text-ink" : m.mine ? "rounded-br-md bg-ink text-paper" : "rounded-bl-md bg-paper text-ink shadow-sm"} ${m.reactions.length ? "mb-2.5" : ""} relative`}>
         {m.replyTo && (
           <div className={`mb-1.5 border-l-2 pl-2 text-[12px] leading-snug ${m.mine ? "border-paper/50 text-paper/75" : "border-line-2 text-mute"}`}>
             {m.replyTo.sender && <div className="font-semibold">{m.replyTo.sender}</div>}
             <div className="line-clamp-2 whitespace-pre-wrap">{m.replyTo.text || "返信"}</div>
+          </div>
+        )}
+        {shownMedia && (
+          <div className={`flex flex-col gap-1.5 ${m.text ? "mb-1.5" : ""} ${m.mine ? "items-end" : "items-start"}`}>
+            {m.attachments.map((a) => (
+              <Attachment key={a.idx} a={a} src={mediaUrl(taskId, m.id, a.idx)} mine={m.mine} />
+            ))}
           </div>
         )}
         {label && <div className={`text-[12.5px] ${m.text ? "mb-1" : ""} ${m.mine ? "text-paper/75" : "text-mute"}`}>［{label}］</div>}
@@ -271,7 +311,7 @@ function Bubble({ row }: { row: MsgRow }) {
             <Body text={m.text} mine={m.mine} />
           </div>
         )}
-        {!m.text && !label && <span className="opacity-60">（本文なし）</span>}
+        {!m.text && !label && !shownMedia && <span className="opacity-60">（本文なし）</span>}
         {m.reactions.length > 0 && (
           <div className={`absolute -bottom-3 flex gap-1 ${m.mine ? "right-2" : "left-2"}`}>
             {m.reactions.map((r, i) => (

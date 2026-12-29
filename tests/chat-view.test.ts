@@ -66,7 +66,7 @@ describe("やり取りの組み立て", () => {
 describe("表示の行", () => {
   const now = new Date(2026, 11, 29, 12, 0);
   const at = (d: number, h: number, mi: number) => new Date(2026, 11, d, h, mi).toISOString();
-  const m = (id: string, o: object) => ({ id, sender: "A", mine: false, text: id, at: at(29, 9, 0), type: "TEXT", replyTo: null, reactions: [], ...o });
+  const m = (id: string, o: object) => ({ id, sender: "A", mine: false, text: id, at: at(29, 9, 0), type: "TEXT", replyTo: null, reactions: [], attachments: [], ...o });
   test("日付の見出し。今日・昨日・それ以前・去年", () => {
     expect(dayLabel(at(29, 1, 0), now)).toBe("今日");
     expect(dayLabel(at(28, 23, 0), now)).toBe("昨日");
@@ -102,5 +102,23 @@ describe("リンクの切り出し", () => {
     expect(pieces("javascript:alert(1) ftp://x.com")).toEqual([{ kind: "text", value: "javascript:alert(1) ftp://x.com" }]);
     expect(pieces("https://")).toEqual([{ kind: "text", value: "https://" }]);
     expect(pieces("")).toEqual([]);
+  });
+});
+
+import { mediaKind } from "../src/shared/beeper-chat";
+
+describe("添付", () => {
+  test("コマンドの出力から、画面に出す添付を取り出す（形が違うものは捨てる）", () => {
+    const a = { idx: 0, mime: "image/jpeg", name: "a.jpg", bytes: 10, width: 30, height: 20, sticker: true, gif: false };
+    const t = toThread({ messages: [{ id: "1", type: "IMAGE", at: "2026-12-29T01:00:00Z", attachments: [a, { idx: -1 }, { idx: "x" }, null, { idx: 2, mime: 5 }] }, { id: "2", attachments: "bad" }] });
+    expect(t.messages[0].attachments).toEqual([a, { idx: 2, mime: "", name: "", bytes: 0, width: 0, height: 0, sticker: false, gif: false }]);
+    expect(t.messages[1].attachments).toEqual([]);
+  });
+  test("出し方の種類。SVG・HTML・PDF などは画面に直接出さずファイル", () => {
+    expect(mediaKind({ mime: "image/jpeg" })).toBe("image");
+    expect(mediaKind({ mime: "IMAGE/PNG" })).toBe("image");
+    expect(mediaKind({ mime: "video/mp4" })).toBe("video");
+    expect(mediaKind({ mime: "audio/mpeg" })).toBe("audio");
+    for (const m of ["image/svg+xml", "text/html", "application/pdf", "", "image/heic"]) expect(mediaKind({ mime: m })).toBe("file");
   });
 });
