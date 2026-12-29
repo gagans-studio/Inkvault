@@ -308,7 +308,7 @@ function Conversation({ taskId, agent }: { taskId: number; agent: string }) {
             }
           }}
           rows={1}
-          placeholder={busy ? "返事の途中です（送ると、順番待ちか割り込みを選べます）" : "メッセージ"}
+          placeholder="メッセージ"
           aria-label="話しかける"
           className="min-h-10 min-w-0 flex-1 resize-none overflow-hidden rounded-[20px] border border-line-2 bg-paper px-4 py-2 text-[14px] leading-snug text-ink outline-none placeholder:text-mute focus:border-ink"
         />
