@@ -41,6 +41,12 @@ public class MainActivity extends BridgeActivity {
                 Bubbles.viewing = hash == null ? "" : hash;
             }
 
+            /** 通知のつなぎが切れてからの秒数（つながっている・通知を使っていないときは 0）。画面の上のバーに「通知: 切断中」を出すのに使う */
+            @JavascriptInterface
+            public int linkDownSeconds() {
+                return NotifyService.downSeconds();
+            }
+
             /** この端末で、Inkvault の返事がバブル（ほかのアプリの上に浮かぶ丸）になるか。なるなら、アプリ内の上の知らせは出さない */
             @JavascriptInterface
             public boolean bubblesOn() {
