@@ -37,7 +37,20 @@ public class NotifyService extends Service {
     static final String CH_APPROVAL = "approvals";
     static final String CH_RUN = "running";
     static final String CH_SYSTEM = "system";
+    static final String CH_LINK = "link";
     static final int ONGOING_ID = 1;
+    static final int LINK_ALERT_ID = 2;
+    /** 切れたままこの時間（ミリ秒）たったら、「通知が止まっています」を出す */
+    static final long LINK_ALERT_AFTER_MS = 60_000;
+    /** つながらなくなった時刻（ms）。つながっている間は 0。画面（InkvaultNative.linkDownSeconds）も読む */
+    static volatile long downSince = 0;
+    private boolean linkAlerted = false;
+
+    /** 切れてからの秒数。つながっている間は 0 */
+    static int downSeconds() {
+        long s = downSince;
+        return s == 0 ? 0 : (int) Math.max(1, (System.currentTimeMillis() - s) / 1000);
+    }
 
     private volatile boolean running;
     private volatile HttpURLConnection conn;
@@ -69,6 +82,7 @@ public class NotifyService extends Service {
         NotificationChannel run = new NotificationChannel(CH_RUN, "作業中（常駐）", NotificationManager.IMPORTANCE_LOW);
         run.setDescription("エージェントが作業している間だけ出る表示（音・バイブなし）");
         nm.createNotificationChannel(run);
+        nm.createNotificationChannel(new NotificationChannel(CH_LINK, "通知が止まっているとき", NotificationManager.IMPORTANCE_HIGH));
         nm.createNotificationChannel(new NotificationChannel(CH_SYSTEM, "デプロイ・root など", NotificationManager.IMPORTANCE_DEFAULT));
     }
 
@@ -106,6 +120,36 @@ public class NotifyService extends Service {
         createChannels(this);
     }
 
+    /** 切れたまま1分たったら、音つきの通知で知らせる（常駐表示だけでは気づけないため）。つながるまで1回だけ */
+    private void maybeAlertLink() {
+        long s = downSince;
+        if (linkAlerted || s == 0 || System.currentTimeMillis() - s < LINK_ALERT_AFTER_MS) return;
+        NotificationCompat.Builder b = new NotificationCompat.Builder(this, CH_LINK)
+            .setSmallIcon(R.drawable.ic_stat_hermes)
+            .setContentTitle("通知が止まっています")
+            .setContentText("サーバーにつながっていません。Tailscale がオンか確かめてください")
+            .setStyle(new NotificationCompat.BigTextStyle().bigText("サーバーにつながっていません。Tailscale がオンか確かめてください。つながると、止まっていた間の通知がまとめて届きます"))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setContentIntent(openIntent(this, null, LINK_ALERT_ID));
+        Intent ts = getPackageManager().getLaunchIntentForPackage("com.tailscale.ipn");
+        if (ts != null) {
+            ts.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            b.addAction(0, "Tailscale を開く", PendingIntent.getActivity(this, LINK_ALERT_ID, ts, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
+        }
+        try {
+            NotificationManagerCompat.from(this).notify(LINK_ALERT_ID, b.build());
+            linkAlerted = true;
+        } catch (SecurityException e) {
+            // 通知の許可が無い
+        }
+    }
+
+    private void clearLinkAlert() {
+        linkAlerted = false;
+        NotificationManagerCompat.from(this).cancel(LINK_ALERT_ID);
+    }
+
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         ServiceCompat.startForeground(this, ONGOING_ID, ongoing("つないでいます…"),
@@ -121,6 +165,7 @@ public class NotifyService extends Service {
     @Override
     public void onDestroy() {
         running = false;
+        downSince = 0;
         HttpURLConnection c = conn;
         if (c != null) c.disconnect();
         if (worker != null) worker.interrupt();
@@ -146,7 +191,9 @@ public class NotifyService extends Service {
                 wait = 5_000;
             } catch (Exception e) {
                 Log.w(TAG, "切れた: " + e);
+                if (downSince == 0) downSince = System.currentTimeMillis();
                 setOngoing("つながっていません（Tailscale を確かめてください）");
+                maybeAlertLink();
             }
             if (!running) return;
             try {
@@ -171,6 +218,8 @@ public class NotifyService extends Service {
         try {
             int code = c.getResponseCode();
             if (code != 200) throw new IllegalStateException("HTTP " + code);
+            downSince = 0;
+            clearLinkAlert();
             setOngoing("接続中");
             BufferedReader r = new BufferedReader(new InputStreamReader(c.getInputStream(), StandardCharsets.UTF_8));
             String event = null;
