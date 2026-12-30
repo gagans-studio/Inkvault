@@ -81,6 +81,17 @@ def beeper(args, read_only):
         die("beeper の返事が読めない")
 
 
+def network_name(c):
+    """ネットワークの表示名。自前のブリッジ（bbctl）の Meta は network が一律 "meta" なので、アカウント名（sh-messenger_… など）から Messenger / Facebook / Instagram を分ける"""
+    net = str(c.get("network") or "")
+    if net.lower() == "meta":
+        acc = str(c.get("accountID") or "").lower()
+        for key, name in (("messenger", "Messenger"), ("facebook", "Facebook"), ("instagram", "Instagram")):
+            if key in acc:
+                return name
+    return net
+
+
 def when(iso):
     """ISO 8601（Z 付き）を時刻に。読めなければ None"""
     try:
@@ -159,7 +170,7 @@ def main():
         msgs.sort(key=lambda m: m["at"])
         print(
             json.dumps(
-                {"chat": c["id"], "title": c.get("title") or "", "network": c.get("network") or "", "kind": c.get("type") or "", "messages": msgs},
+                {"chat": c["id"], "title": c.get("title") or "", "network": network_name(c), "kind": c.get("type") or "", "messages": msgs},
                 ensure_ascii=False,
             )
         )
@@ -186,7 +197,7 @@ def main():
                     "chat": str(c["localChatID"]),
                     "id": str(c["id"]),
                     "title": str(c.get("title") or ""),
-                    "network": str(c.get("network") or ""),
+                    "network": network_name(c),
                     "kind": str(c.get("type") or ""),
                     "unread": c.get("unreadCount") if isinstance(c.get("unreadCount"), int) else 0,
                     "muted": bool(c.get("isMuted")),
