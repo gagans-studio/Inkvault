@@ -53,6 +53,8 @@ elif a[:2] == ["chats", "list"]:
     ]}))
 elif a[:2] == ["media", "download"]:
     sys.stdout.buffer.write(b"\xff\xd8\xff\xe0JPEGDATA" if a[2] == "mxc://local.beeper.com/ok1" else b"")
+elif a[:2] == ["send", "file"]:
+    print(json.dumps({"success": True, "data": {"id": "11", "bytes": os.path.getsize([x for x in a if x.startswith("--file=")][0][7:])}}))
 elif a[:2] == ["send", "text"]:
     print(json.dumps({"success": True, "data": {"id": "9"}}))
 elif a[:2] in (["send", "react"], ["send", "unreact"]):
@@ -175,6 +177,36 @@ class T(unittest.TestCase):
         # 先頭が - の文でも、オプションに取られない形（--message=...）で渡る
         self.assertIn("--message=-rf こんにちは\n2行目", send[0])
         self.assertNotIn("--read-only", send[0])
+
+    def send_file(self, chat, head, data, *extra):
+        return subprocess.run(["python3", "-I", SCRIPT, "sendfile", chat, *extra], input=json.dumps(head).encode() + b"\n" + data, capture_output=True, env=self.env)
+
+    def test_sendfile_写真を送る_種類は中身で決め_名前は整える(self):
+        jpeg = b"\xff\xd8\xff\xe0" + b"x" * 50
+        r = self.send_file("1129", {"name": "../-evil.html", "caption": "-見て"}, jpeg, "--reply-to", "$ev1:beeper.local")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(json.loads(r.stdout), {"chat": "!abcdef1234:beeper.local", "title": "R.Sasaki"})
+        sent = [c for c in self.calls() if c[:2] == ["send", "file"]]
+        self.assertEqual(len(sent), 1)
+        self.assertEqual(sent[0][2:4], ["--to", "!abcdef1234:beeper.local"])
+        self.assertTrue(any(x.startswith("--filename=") and x.endswith(".jpg") and "/" not in x and "evil" in x for x in sent[0]), sent[0])
+        self.assertIn("--caption=-見て", sent[0])
+        self.assertIn("--reply-to=$ev1:beeper.local", sent[0])
+        self.assertNotIn("--read-only", sent[0])
+        # 一時ファイルは残らない
+        self.assertEqual([d for d in os.listdir(self.d) if d.startswith("send-")], [])
+
+    def test_sendfile_写真でないもの_空_大きすぎ_読み取り専用_形の違う入力は送らない(self):
+        jpeg = b"\xff\xd8\xff\xe0" + b"x" * 50
+        self.assertEqual(self.send_file("1129", {"name": "a.jpg"}, b"<html>hi</html>").returncode, 2)
+        self.assertEqual(self.send_file("1129", {"name": "a.jpg"}, b"").returncode, 2)
+        self.assertEqual(self.send_file("1129", {"name": "a.jpg"}, jpeg + b"y" * (10 * 1024 * 1024)).returncode, 2)
+        self.assertNotEqual(self.send_file("500", {"name": "a.jpg"}, jpeg).returncode, 0)
+        self.assertNotEqual(self.send_file("777", {"name": "a.jpg"}, jpeg).returncode, 0)
+        self.assertEqual(self.send_file("R.Sasaki", {"name": "a.jpg"}, jpeg).returncode, 2)
+        r = subprocess.run(["python3", "-I", SCRIPT, "sendfile", "1129"], input=b"no header line", capture_output=True, env=self.env)
+        self.assertEqual(r.returncode, 2)
+        self.assertFalse(any(c[:2] == ["send", "file"] for c in self.calls()))
 
     def test_send_読み取り専用と見つからないと取り違えには送らない(self):
         for chat in ("500", "999", "777"):

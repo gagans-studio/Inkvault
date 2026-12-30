@@ -20,7 +20,7 @@ function fakeBeeper() {
   const calls: { args: string[]; stdin: string }[] = [];
   let fail: string | null = null;
   const client = new BeeperClient(["fake"], async (args, stdin) => {
-    calls.push({ args, stdin });
+    calls.push({ args, stdin: typeof stdin === "string" ? stdin : new TextDecoder().decode(stdin) });
     if (fail) return { code: 1, out: "", err: fail };
     if (args[0] === "media") {
       const id = args[2];
@@ -113,6 +113,28 @@ describe("返信欄の API", () => {
     expect(replies.get(t.id)).toBeNull();
     expect(tasks.get(t.id)!.status).toBe("done");
     expect(tasks.events(t.id).some((e) => e.kind === "comment" && e.text.includes("承知しました！"))).toBe(true);
+  });
+
+  test("写真を送る: 先頭に JSON、続けて中身をコマンドへ。種類は中身で決め、記録に残す。メールは断る", async () => {
+    const { req, beeperTask, fb, tasks } = setup();
+    const t = beeperTask();
+    const jpeg = Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, ...Array.from({ length: 40 }, (_, i) => i)]);
+    const r = await req(`/api/apptasks/${t.id}/reply-photo?name=a.jpg&caption=${encodeURIComponent("これです")}&replyTo=${encodeURIComponent("$ev1:b")}`, { method: "POST", body: jpeg });
+    expect(r.status).toBe(200);
+    const c = fb.calls.at(-1)!;
+    expect(c.args).toEqual(["sendfile", "120", "--reply-to", "$ev1:b"]);
+    expect(c.stdin.split("\n")[0]).toBe(JSON.stringify({ name: "a.jpg", caption: "これです" }));
+    expect(tasks.events(t.id).some((e) => e.kind === "comment" && e.text.includes("写真を送った") && e.text.includes("これです"))).toBe(true);
+    const n = fb.calls.length;
+    const html = await req(`/api/apptasks/${t.id}/reply-photo?name=a.jpg`, { method: "POST", body: new TextEncoder().encode("<html><script>1</script></html>") });
+    expect(html.status).toBe(415);
+    const bad = await req(`/api/apptasks/${t.id}/reply-photo?replyTo=--x`, { method: "POST", body: jpeg });
+    expect(bad.status).toBe(400);
+    expect(fb.calls.length).toBe(n);
+    fb.failWith("beeper 失敗");
+    const ng = await req(`/api/apptasks/${t.id}/reply-photo`, { method: "POST", body: jpeg });
+    expect(ng.status).toBe(502);
+    expect(tasks.get(t.id)!.status).toBe("todo");
   });
 
   test("done を付けなければ完了にしない", async () => {

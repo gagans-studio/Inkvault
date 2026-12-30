@@ -83,10 +83,10 @@ export const REACT_RE = /^[^\s\u0000-\u001f\u007f-][^\s\u0000-\u001f\u007f]{0,15
 
 /** bytes は添付の中身用。無ければ out（文字）から作る */
 type RunResult = { code: number; out: string; err: string; bytes?: Uint8Array };
-type Run = (args: string[], stdin: string) => Promise<RunResult>;
+type Run = (args: string[], stdin: string | Uint8Array) => Promise<RunResult>;
 
-async function spawnRun(cmd: string[], args: string[], stdin: string): Promise<RunResult> {
-  const p = Bun.spawn([...cmd, ...args], { stdin: new TextEncoder().encode(stdin), stdout: "pipe", stderr: "pipe" });
+async function spawnRun(cmd: string[], args: string[], stdin: string | Uint8Array): Promise<RunResult> {
+  const p = Bun.spawn([...cmd, ...args], { stdin: typeof stdin === "string" ? new TextEncoder().encode(stdin) : stdin, stdout: "pipe", stderr: "pipe" });
   const timer = setTimeout(() => p.kill(), 120_000);
   try {
     const [bytes, err] = await Promise.all([new Response(p.stdout).bytes(), new Response(p.stderr).text()]);
@@ -107,6 +107,8 @@ export interface Media {
 const CACHE_MAX_ITEMS = 40;
 const CACHE_MAX_BYTES = 64 * 1024 * 1024;
 const MAX_MEDIA = 25 * 1024 * 1024;
+/** 送る写真の上限（コマンド側と同じ） */
+export const MAX_SEND_PHOTO = 10 * 1024 * 1024;
 
 export class BeeperClient {
   /** run はテストで差し替える */
@@ -115,7 +117,7 @@ export class BeeperClient {
     private run: Run = (args, stdin) => spawnRun(this.cmd, args, stdin),
   ) {}
 
-  private async call(args: string[], stdin = ""): Promise<unknown> {
+  private async call(args: string[], stdin: string | Uint8Array = ""): Promise<unknown> {
     let r;
     try {
       r = await this.run(args, stdin);
@@ -202,6 +204,21 @@ export class BeeperClient {
     if (!MSG_ID_RE.test(msgId) || msgId.startsWith("-")) throw new BeeperError("発言の ID の形が違う", 400);
     if (!REACT_RE.test(emoji)) throw new BeeperError("リアクションの形が違う", 400);
     await this.call([on ? "react" : "unreact", chat, msgId, emoji]);
+  }
+
+  /** 写真を送る（文は添える）。標準入力は「1行目に JSON、改行のあと写真の中身」。種類・大きさ・宛先の検査はコマンド側でもする */
+  async sendPhoto(chat: string, name: string, data: Uint8Array, caption: string, replyTo?: string | null): Promise<{ chat: string; title: string }> {
+    if (!data.length) throw new BeeperError("写真の中身が空", 400);
+    if (data.length > MAX_SEND_PHOTO) throw new BeeperError("写真が大きすぎる（10MB まで）", 400);
+    const cap = caption.replace(/\r\n/g, "\n").trim();
+    if (cap.length > MAX_REPLY) throw new BeeperError(`添える文は ${MAX_REPLY} 字まで`, 400);
+    if (replyTo && (!MSG_ID_RE.test(replyTo) || replyTo.startsWith("-"))) throw new BeeperError("返信先の発言の ID の形が違う", 400);
+    const head = new TextEncoder().encode(`${JSON.stringify({ name: name.slice(0, 100), caption: cap })}\n`);
+    const input = new Uint8Array(head.length + data.length);
+    input.set(head);
+    input.set(data, head.length);
+    const v = (await this.call(replyTo ? ["sendfile", chat, "--reply-to", replyTo] : ["sendfile", chat], input)) as { chat?: string; title?: string };
+    return { chat: v.chat ?? chat, title: v.title ?? "" };
   }
 
   /** テキストを送る。送った先のチャット名などは、コマンドが返す */
