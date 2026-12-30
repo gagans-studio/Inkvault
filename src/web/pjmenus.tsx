@@ -2,7 +2,7 @@
 // App に1つずつ置き、どの一覧からでも開く。
 import { type ReactNode, useEffect, useState, useSyncExternalStore } from "react";
 import type { Memo, MemoSummary } from "../shared/types";
-import { memoRef } from "../shared/memo-ref";
+import { memoRef, vaultRef } from "../shared/memo-ref";
 import { memoSync } from "./memo-db";
 import { json } from "./memo-light";
 import { ConfirmDelete, DangerButton, Sheet, SheetCard, TileButton, TileLink, Tiles } from "./sheet";
@@ -198,6 +198,88 @@ export function MemoLink({ m, onChanged, className = "", current, children }: { 
           style={{ backgroundImage: `url("${m.headerImage.replace(/["\\\n]/g, "")}")`, WebkitMaskImage: "linear-gradient(to top right, #000 0%, transparent 70%)", maskImage: "linear-gradient(to top right, #000 0%, transparent 70%)" }}
         />
       )}
+      {children}
+    </a>
+  );
+}
+
+// ---- vault ----
+// vault の項目の長押しメニュー。操作はサーバーの /api/vault/:id/... を直接呼ぶ（vault はまだオフラインの同期に載っていないので、つながっているときだけ）
+type VaultOpen = { m: Pick<MemoSummary, "id" | "title" | "archived" | "pinned"> & { secret?: boolean }; onChanged?: () => void };
+const vaultMenu = menuStore<VaultOpen>();
+export const openVaultMenu = vaultMenu.open;
+
+export function VaultMenu() {
+  const o = vaultMenu.use();
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  const [confirm, setConfirm] = useState(false);
+  useCloseKeys(!!o, vaultMenu.close);
+  useEffect(() => {
+    setErr(null);
+    setCopied(false);
+    setConfirm(false);
+  }, [o]);
+  if (!o) return null;
+  const { m } = o;
+  const ref = vaultRef(m.id);
+  const call = async (path: string, method: string, done: string, after?: () => void) => {
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/vault/${m.id}${path}`, { method });
+      if (!res.ok && !(method === "DELETE" && res.status === 404)) throw new Error(`HTTP ${res.status}`);
+      toast(done);
+      o.onChanged?.();
+      vaultMenu.close();
+      after?.();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Sheet label={`「${m.title}」のメニュー`} onClose={vaultMenu.close}>
+      <SheetCard>
+        <div className="px-4 pb-1 pt-3.5">
+          {ref && <div className="font-mono text-[11px] text-mute"><CopyRef text={ref} /></div>}
+          <div className="line-clamp-2 text-[15.5px] font-semibold leading-snug">{m.title || "無題"}</div>
+        </div>
+        {confirm ? (
+          <ConfirmDelete text="この項目を削除します。履歴も消え、元に戻せません。" busy={busy} onCancel={() => setConfirm(false)} onConfirm={() => void call("", "DELETE", "項目を削除した", () => location.hash.startsWith(`#/vault/${m.id}`) && (location.hash = "#/vault"))} />
+        ) : (
+          <Tiles cols={3}>
+            <TileLink icon="open" label="開く" href={`#/vault/${m.id}`} />
+            {!m.archived && <TileButton icon="pin" label={m.pinned ? "ピン留めを外す" : "ピン留め"} on={!!m.pinned} disabled={busy} onClick={() => void call(`/${m.pinned ? "unpin" : "pin"}`, "POST", m.pinned ? "ピン留めを外した" : "ピン留めした")} />}
+            {ref && (
+              <TileButton
+                icon={copied ? "check" : "copy"}
+                label={copied ? "コピーした" : "番号をコピー"}
+                on={copied}
+                onClick={() => {
+                  void writeClipboard(ref).then((ok) => {
+                    haptic(ok ? "success" : "error");
+                    setCopied(ok);
+                  });
+                }}
+              />
+            )}
+            <TileButton icon={m.archived ? "undo" : "archive"} label={m.archived ? "戻す" : "アーカイブ"} disabled={busy} onClick={() => void call(`/${m.archived ? "restore" : "archive"}`, "POST", m.archived ? "アーカイブから戻した" : "アーカイブした")} />
+          </Tiles>
+        )}
+        {err && <div className="mx-3.5 mb-3 rounded-xl bg-orange-soft px-3 py-2 text-xs text-orange-ink" role="alert">{err}</div>}
+      </SheetCard>
+      {!confirm && <DangerButton label="削除" disabled={busy} onClick={() => setConfirm(true)} />}
+    </Sheet>
+  );
+}
+
+/** vault の項目へのリンク。長押し（PC は右クリック）でメニューが出る */
+export function VaultLink({ m, onChanged, className = "", current, children }: { m: VaultOpen["m"]; onChanged?: () => void; className?: string; current?: boolean; children: ReactNode }) {
+  const press = useLongPress(() => openVaultMenu({ m, onChanged }));
+  return (
+    <a href={`#/vault/${m.id}`} {...press} aria-current={current ? "page" : undefined} className={`select-none [-webkit-touch-callout:none] ${className}`}>
       {children}
     </a>
   );

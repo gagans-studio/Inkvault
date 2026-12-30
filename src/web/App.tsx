@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { useSnapshot } from "./api";
 import { TaskMenu } from "./taskmenu";
-import { MemoMenu } from "./pjmenus";
+import { MemoMenu, VaultMenu } from "./pjmenus";
 import { TopBar } from "./topbar";
 import { useStale } from "./version";
 import { Toaster } from "./touch";
@@ -89,6 +89,7 @@ export function App() {
       </Suspense>
       <TaskMenu />
       <MemoMenu />
+      <VaultMenu />
     </>
   );
 }
