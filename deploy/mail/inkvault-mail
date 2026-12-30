@@ -8,6 +8,7 @@
   inkvault-mail show ACCOUNT ID    そのメール1通を JSON で（subject・from・to・date・text）。既読にはしない
   inkvault-mail unread ACCOUNT [LIMIT] [SINCE]
                                     受信箱の未読を新しい順に（読み取りだけ。既読にしない）。SINCE は ISO 8601 の Z 付き。それより前のものは出さない
+  inkvault-mail sendfiles ACCOUNT ID  返信に写真を付けて送る。標準入力は「1行目に JSON（body・files[{name,size}]）、改行のあと、写真の中身を順に並べたもの」。写真は3枚・1枚5MB・合計12MBまで、JPEG・PNG・GIF・WebP だけ
   inkvault-mail send ACCOUNT ID    標準入力の文を、そのメールへの返信として送る。返信は、受け取ったアカウント（ACCOUNT）から出る。
                                     宛先は元のメールの差出人だけ（全員に返信しない）。送った先を JSON で
 
@@ -29,6 +30,22 @@ ACC_RE = re.compile(r"[a-z][a-z0-9_-]{0,31}")
 ID_RE = re.compile(r"[0-9]{1,12}")
 MAX_TEXT = 20000
 MAX_READ = 60000
+MAX_FILES = 3
+MAX_FILE = 5 * 1024 * 1024
+MAX_FILES_TOTAL = 12 * 1024 * 1024
+
+
+def image_ext(b):
+    """写真の種類を中身の先頭で決める（言ってきた名前や種類は信じない）"""
+    if b[:3] == b"\xff\xd8\xff":
+        return "jpg"
+    if b[:8] == b"\x89PNG\r\n\x1a\n":
+        return "png"
+    if b[:4] == b"GIF8":
+        return "gif"
+    if b[:4] == b"RIFF" and b[8:12] == b"WEBP":
+        return "webp"
+    return None
 
 
 def die(msg, code=1):
@@ -121,6 +138,58 @@ def unread(acc, limit, since):
     print(json.dumps({"account": acc, "mails": out}, ensure_ascii=False))
 
 
+def sendfiles(acc, mid):
+    raw = sys.stdin.buffer.read(MAX_FILES_TOTAL + 20000 * 4 + 8192 + 1)
+    head, sep, data = raw.partition(b"\n")
+    if not sep:
+        die("標準入力の形が違う（1行目に JSON が必要）", 2)
+    try:
+        meta = json.loads(head.decode("utf-8"))
+        body = str(meta["body"]).replace("\r\n", "\n").strip()
+        files = meta["files"]
+        sizes = [int(f["size"]) for f in files]
+        names = [str(f.get("name") or "photo") for f in files]
+    except (ValueError, KeyError, TypeError, AttributeError, UnicodeDecodeError):
+        die("1行目の JSON が読めない", 2)
+    if not body:
+        die("返信の文が空", 2)
+    if len(body) > MAX_TEXT:
+        die(f"返信は {MAX_TEXT} 字まで", 2)
+    if not files or len(files) > MAX_FILES:
+        die(f"写真は1〜{MAX_FILES}枚", 2)
+    if any(s <= 0 or s > MAX_FILE for s in sizes) or sum(sizes) > MAX_FILES_TOTAL:
+        die("写真が大きすぎる（1枚 5MB・合計 12MB まで）", 2)
+    if sum(sizes) != len(data):
+        die("写真の中身の長さが、申告と合わない", 2)
+    d = tempfile.mkdtemp(dir=STATE, prefix="mail-")
+    try:
+        body_path = os.path.join(d, "body.txt")
+        with open(body_path, "w", encoding="utf-8") as f:
+            f.write(body)
+        paths = []
+        at = 0
+        for i, (size, name) in enumerate(zip(sizes, names)):
+            chunk = data[at : at + size]
+            at += size
+            ext = image_ext(chunk)
+            if not ext:
+                die("写真（JPEG・PNG・GIF・WebP）だけ付けられる", 2)
+            # 名前は表示用。区切り・制御文字・先頭の - や . を落とし、拡張子は中身で決める
+            base = re.sub(r"[\\/\x00-\x1f\x7f:*?\"<>|\s]", "_", name.rsplit(".", 1)[0]).strip().lstrip("-.")[:50] or "photo"
+            path = os.path.join(d, f"{i + 1}-{base}.{ext}")
+            with open(path, "wb") as f:
+                f.write(chunk)
+            paths.append(path)
+        args = ["message", "reply", "--body-file", body_path]
+        for p in paths:
+            args += ["--attach", p]
+        himalaya(acc, [*args, "--send", mid])
+    finally:
+        import shutil
+        shutil.rmtree(d, ignore_errors=True)
+    print(json.dumps({"account": acc, "id": mid, "from": accounts()[acc], "files": len(paths)}, ensure_ascii=False))
+
+
 def main():
     a = sys.argv[1:]
     if a[:1] == ["unread"] and 2 <= len(a) <= 4:
@@ -132,13 +201,16 @@ def main():
             since = when(a[3])
         unread(a[1], min(max(limit, 1), MAX_UNREAD), since)
         return
-    if len(a) != 3 or a[0] not in ("show", "send"):
-        die("使い方: inkvault-mail show|send ACCOUNT ID / unread ACCOUNT [LIMIT] [SINCE]", 2)
+    if len(a) != 3 or a[0] not in ("show", "send", "sendfiles"):
+        die("使い方: inkvault-mail show|send|sendfiles ACCOUNT ID / unread ACCOUNT [LIMIT] [SINCE]", 2)
     cmd, acc, mid = a
     check(acc, mid)
     if cmd == "show":
         h, text = parse(himalaya(acc, ["message", "read", mid]))
         print(json.dumps({"account": acc, "id": mid, "subject": h.get("subject", ""), "from": h.get("from", ""), "to": h.get("to", ""), "date": h.get("date", ""), "text": text}, ensure_ascii=False))
+        return
+    if cmd == "sendfiles":
+        sendfiles(acc, mid)
         return
     body = sys.stdin.read().replace("\r\n", "\n").strip()
     if not body:
