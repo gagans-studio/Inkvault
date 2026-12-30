@@ -10,7 +10,7 @@ import { Hub } from "../src/server/hub";
 import { MemoStore } from "../src/server/memos";
 import { Store } from "../src/server/store";
 import { TaskStore } from "../src/server/tasks";
-import { remaining, toViewPoint } from "../src/web/browser-view";
+import { containedRect, remaining, toViewPoint } from "../src/web/browser-view";
 
 const PUBLIC = async () => ["93.184.216.34"];
 
@@ -387,5 +387,36 @@ describe("複数タブ", () => {
     const b = new BrowserSessions(f.launch, { resolve: PUBLIC });
     await b.open(1, "https://a.example/");
     await expect(b.newTab(1)).rejects.toThrow("複数のタブ");
+  });
+});
+
+describe("カードの大きさに合わせる", () => {
+  test("画面の大きさを全タブに伝え、見ているタブの流れを張り直す。範囲に収め、ほぼ同じなら何もしない", async () => {
+    const f = fakeLauncher();
+    const b = new BrowserSessions(f.launch, { resolve: PUBLIC });
+    await b.open(1, "https://a.example/");
+    const n0 = f.sent.length;
+    expect((await b.resize(1, 600, 500)).width).toBe(600);
+    const metrics = f.sent.slice(n0).find((x) => x.method === "Emulation.setDeviceMetricsOverride")!;
+    expect(metrics.params).toMatchObject({ width: 600, height: 500, mobile: true });
+    expect(f.sent.slice(n0).some((x) => x.method === "Page.startScreencast" && x.params.maxWidth === 600 && x.params.maxHeight === 500)).toBe(true);
+    const n1 = f.sent.length;
+    await b.resize(1, 604, 508);
+    expect(f.sent.length).toBe(n1);
+    const big = await b.resize(1, 99999, 10);
+    expect(big).toMatchObject({ width: 1280, height: 240 });
+    expect(f.sent.at(-1)!.method).toBe("Page.startScreencast");
+    expect(f.sent.some((x) => x.method === "Emulation.setDeviceMetricsOverride" && x.params.width === 1280 && x.params.mobile === false)).toBe(true);
+    // タップの範囲は新しい大きさで切る
+    await b.input(1, { kind: "click", x: 5000, y: 5000 });
+    const press = f.sent.filter((x) => x.method === "Input.dispatchMouseEvent").at(-2)!;
+    expect(press.params).toMatchObject({ x: 1280, y: 240 });
+    await expect(b.resize(9, 600, 500)).rejects.toBeInstanceOf(BrowserError);
+  });
+
+  test("タップの位置を、画面の大きさで直す", () => {
+    const frame = { left: 0, top: 0, width: 400, height: 200 };
+    expect(toViewPoint(200, 100, frame, { width: 800, height: 400 })).toEqual({ x: 400, y: 200 });
+    expect(containedRect({ left: 0, top: 0, width: 400, height: 400 }, { width: 800, height: 400 })).toEqual({ left: 0, top: 100, width: 400, height: 200 });
   });
 });

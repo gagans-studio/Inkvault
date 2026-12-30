@@ -90,6 +90,18 @@ export function browserRoutes({ app, tasks, browser }: RouteContext) {
     }
   });
 
+  // 画面の大きさをカードに合わせる（画面の測りを送る）
+  app.post("/api/apptasks/:id/browser/resize", async (c) => {
+    try {
+      const id = idOf(c.req.param("id"));
+      if (!browser) throw new TaskError("ブラウザカードは使えない", 404);
+      const b = await c.req.json<{ width?: unknown; height?: unknown }>();
+      return c.json({ ok: true, session: await browser.resize(id, Number(b.width), Number(b.height)) });
+    } catch (e) {
+      return fail(e);
+    }
+  });
+
   app.post("/api/apptasks/:id/browser/navigate", async (c) => {
     try {
       const id = idOf(c.req.param("id"));
