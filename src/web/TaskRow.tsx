@@ -1,6 +1,6 @@
 // タスクの行（一覧・ツリーで共通）
 import { ing, Dots } from "./dots";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { AppTask, AppTaskStatus, Snapshot } from "../shared/types";
 import { FolderIcon, json } from "./memo-light";
 import { fetchTask } from "./task-db";
@@ -63,10 +63,31 @@ export function dueLabel(due: string | null, now = Date.now()): { text: string; 
 
 export const DUE_CLS = { late: "text-red-ink font-semibold", today: "text-orange-ink font-semibold", soon: "text-ink-2", later: "text-mute" } as const;
 
+/** 承認（コマンドの許可）を待っているタスクの id。AppTasks が数秒おきに更新し、丸（CheckDot）が読む */
+let waitingIds = new Set<number>();
+const waitingSubs = new Set<() => void>();
+export function setWaitingApproval(ids: number[]): void {
+  if (ids.length === waitingIds.size && ids.every((n) => waitingIds.has(n))) return;
+  waitingIds = new Set(ids);
+  for (const f of waitingSubs) f();
+}
+function useWaiting(id: number): boolean {
+  return useSyncExternalStore(
+    (f) => {
+      waitingSubs.add(f);
+      return () => void waitingSubs.delete(f);
+    },
+    () => waitingIds.has(id),
+    () => false,
+  );
+}
+
 /** 状態の丸。押すだけで完了（完了なら「やる」に戻す）。開いているサブタスクがあれば、その数を中に出す。周りも押せる */
 export function CheckDot({ t, onToggle, pop = false }: { t: AppTask; onToggle: () => void; pop?: boolean }) {
   const done = t.status === "done";
   const n = done ? 0 : (t.openChildren ?? 0);
+  // 承認待ち: 丸が橙に脈打ち、外へ波が広がる（styles.css の gh-await）。完了済みには出さない
+  const waiting = useWaiting(t.id) && !done;
   return (
     <button
       onClick={(e) => {
@@ -74,15 +95,16 @@ export function CheckDot({ t, onToggle, pop = false }: { t: AppTask; onToggle: (
         e.stopPropagation();
         onToggle();
       }}
-      aria-label={done ? `「${t.title}」をやるに戻す` : `「${t.title}」を完了にする${n ? `（サブタスク ${n} 件）` : ""}`}
-      className="-m-1 flex flex-none items-center justify-center p-1"
+      aria-label={done ? `「${t.title}」をやるに戻す` : `「${t.title}」を完了にする${n ? `（サブタスク ${n} 件）` : ""}${waiting ? "（承認待ち）" : ""}`}
+      title={waiting ? "承認待ち: エージェントがあなたの許可を待っています" : undefined}
+      className={`-m-1 flex flex-none items-center justify-center p-1 ${waiting ? "gh-await" : ""}`}
     >
       {/* 見た目の丸（36px。元は約 48px）。押せる範囲は、周りを足して 44px */}
       <span
-        className={`flex size-9 items-center justify-center rounded-full border-2 font-bold tabular-nums leading-none ${n > 9 ? "text-[10px]" : "text-[12px]"} ${done && pop ? "gh-pop" : ""}`}
-        style={{ borderColor: taskDot(t), background: done ? taskDot(t) : "transparent", color: done ? "var(--color-paper)" : "var(--color-ink-2)" }}
+        className={`${waiting ? "gh-await-dot" : ""} flex size-9 items-center justify-center rounded-full border-2 font-bold tabular-nums leading-none ${n > 9 ? "text-[10px]" : "text-[12px]"} ${done && pop ? "gh-pop" : ""}`}
+        style={{ borderColor: waiting ? "var(--color-orange)" : taskDot(t), background: done ? taskDot(t) : "transparent", color: done ? "var(--color-paper)" : "var(--color-ink-2)" }}
       >
-        {done ? "✓" : n ? (n > 99 ? "99" : n) : ""}
+        {done ? "✓" : waiting ? "!" : n ? (n > 99 ? "99" : n) : ""}
       </span>
     </button>
   );

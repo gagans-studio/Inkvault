@@ -692,3 +692,14 @@ html[data-kbd] .pl-switch {
   .gh-dock-in { animation: gh-dock-fade 0.2s ease-out backwards; }
 }
 @keyframes gh-dock-fade { from { opacity: 0; } to { opacity: 1; } }
+
+/* 承認待ちのタスクの丸（TaskRow の CheckDot）: 丸が橙に脈打ち、外へ波が広がる。transform / opacity / box-shadow のみ */
+.gh-await { position: relative; }
+.gh-await-dot { color: var(--color-orange) !important; background: var(--color-orange-soft) !important; animation: gh-await-beat 1.2s ease-in-out infinite; }
+.gh-await::after { content: ""; position: absolute; inset: 4px; border-radius: 9999px; border: 2px solid var(--color-orange); pointer-events: none; animation: gh-await-ripple 1.8s ease-out infinite; }
+@keyframes gh-await-beat { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.12); } }
+@keyframes gh-await-ripple { 0% { transform: scale(1); opacity: 0.7; } 100% { transform: scale(1.7); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .gh-await-dot { animation: none; }
+  .gh-await::after { animation: none; opacity: 0.5; transform: scale(1.25); }
+}

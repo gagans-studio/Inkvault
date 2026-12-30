@@ -268,6 +268,17 @@ export class TaskChat {
     return [...new Set([...this.convs.values()].filter((c) => c.running).map((c) => c.taskId))].sort((a, b) => a - b);
   }
 
+  /** 実行中で、承認（コマンドの許可）の返事を待っているタスク。丸のアイコンで知らせる */
+  waitingTaskIds(): number[] {
+    const out = new Set<number>();
+    for (const c of this.convs.values()) {
+      if (!c.running) continue;
+      const answered = new Set(c.events.filter((e) => e.type === "approval.answered").map((e) => e.data.request_id));
+      if (c.events.some((e) => e.type === "approval.request" && !answered.has(e.data.request_id))) out.add(c.taskId);
+    }
+    return [...out].sort((a, b) => a - b);
+  }
+
   private activeRuns(): number {
     let n = 0;
     for (const c of this.convs.values()) if (c.running) n++;

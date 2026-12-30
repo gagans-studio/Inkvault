@@ -508,6 +508,20 @@ describe("タスクの会話（Hermes の API サーバーにつなぐ）", () =
     await until(() => got.some((e) => e.type === "run.completed"));
   });
 
+  test("承認待ちのタスク: 依頼が出ている間だけ waitingTaskIds に出る（丸のアニメーション用）", async () => {
+    const { chat, t, post } = setup();
+    const got: { type: string }[] = [];
+    chat.subscribe(t.id, "reki", 0, (e) => got.push(e));
+    expect(chat.waitingTaskIds()).toEqual([]);
+    await post("reki/send", { text: "approve" });
+    await until(() => got.some((e) => e.type === "approval.request"));
+    expect(chat.waitingTaskIds()).toEqual([t.id]);
+    expect(chat.workingTaskIds()).toEqual([t.id]);
+    await post("reki/approval", { requestId: "q1", choice: "once" });
+    expect(chat.waitingTaskIds()).toEqual([]);
+    await until(() => got.some((e) => e.type === "run.completed"));
+  });
+
   test("承認: 選べる答えだけ通り、Hermes に request_id つきで届く", async () => {
     const { chat, t, post } = setup();
     const got: { type: string; data: Record<string, unknown> }[] = [];

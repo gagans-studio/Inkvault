@@ -11,7 +11,7 @@ import { Glyph, IconButton } from "./sheet";
 import { DueSheet, ProjectSheet } from "./QuickPickers";
 import { ProjectChips } from "./ProjectChips";
 import { dueShort } from "../shared/due-presets";
-import { needsReview, topLevel, TaskNode } from "./TaskRow";
+import { needsReview, setWaitingApproval, topLevel, TaskNode } from "./TaskRow";
 import { TaskDetail } from "./TaskDetail";
 import { Skeleton } from "./loading";
 import { localDay, tzOffsetMs } from "../shared/time";
@@ -202,12 +202,13 @@ export function TasksScreen({ snap, id }: { snap: Snapshot | null; id: number | 
     let last = "";
     const poll = () =>
       fetch("/api/task-chat/working")
-        .then((r) => r.json() as Promise<{ ids?: number[] }>)
+        .then((r) => r.json() as Promise<{ ids?: number[]; waiting?: number[] }>)
         .then((x) => {
           if (stop) return;
           const ids = (x.ids ?? []).filter((n) => Number.isSafeInteger(n));
           const key = ids.join(",");
           setWorking(new Set(ids));
+          setWaitingApproval((x.waiting ?? []).filter((n) => Number.isSafeInteger(n)));
           // 動いていたものが終わったら、未読の印を取り直す
           if (last && key !== last && ids.length < last.split(",").filter(Boolean).length) reload();
           last = key;

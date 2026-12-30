@@ -51,7 +51,7 @@ export function taskChatRoutes({ app, cfg, hub, tasks, chat }: RouteContext) {
   });
 
   // いまエージェントが返事をしているタスク（ホームの「AI working」）
-  app.get("/api/task-chat/working", (c) => c.json({ ids: chat?.enabled ? chat.workingTaskIds() : [] }));
+  app.get("/api/task-chat/working", (c) => c.json({ ids: chat?.enabled ? chat.workingTaskIds() : [], waiting: chat?.enabled ? chat.waitingTaskIds() : [] }));
 
   app.get("/api/task-chat/:id/:agent", async (c) => {
     try {
