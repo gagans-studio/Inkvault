@@ -1,7 +1,7 @@
 // ブラウザカード: エージェントが開いたブラウザを、ライブで見る。タップ・スクロール・入力もできる（ログインや CAPTCHA を任せる用）。
 // 画面は SSE で流れてくる JPEG。操作を送れるのは、ここ（オーナーの画面）だけ。
 import { useCallback, useEffect, useRef, useState } from "react";
-import { remaining, toViewPoint, VIEW } from "./browser-view";
+import { containedRect, remaining, toViewPoint, VIEW } from "./browser-view";
 
 interface TabInfo {
   id: number;
@@ -60,6 +60,32 @@ export function BrowserCard({ taskId }: { taskId: number }) {
   const [now, setNow] = useState(Date.now());
   const img = useRef<HTMLImageElement>(null);
   const frame = useRef<string>("");
+  const box = useRef<HTMLDivElement>(null);
+  const view = { width: info?.width ?? VIEW.width, height: info?.height ?? VIEW.height };
+  const viewRef = useRef(view);
+  viewRef.current = view;
+
+  // カードの大きさに、ブラウザの画面を合わせる（測りが落ち着いてから送る）
+  useEffect(() => {
+    const el = box.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    let t: ReturnType<typeof setTimeout> | undefined;
+    const send = () => {
+      const r = el.getBoundingClientRect();
+      if (r.width < 100 || r.height < 100) return;
+      void post(taskId, "resize", { width: Math.round(r.width), height: Math.round(r.height) });
+    };
+    const ro = new ResizeObserver(() => {
+      clearTimeout(t);
+      t = setTimeout(send, 400);
+    });
+    ro.observe(el);
+    t = setTimeout(send, 400);
+    return () => {
+      clearTimeout(t);
+      ro.disconnect();
+    };
+  }, [taskId, closed]);
 
   useEffect(() => {
     const es = new EventSource(`/api/apptasks/${taskId}/browser/stream`);
@@ -83,14 +109,46 @@ export function BrowserCard({ taskId }: { taskId: number }) {
     return () => clearInterval(t);
   }, []);
 
-  const tap = useCallback(
-    (e: React.PointerEvent<HTMLImageElement>) => {
-      const p = toViewPoint(e.clientX, e.clientY, e.currentTarget.getBoundingClientRect());
-      if (p) void post(taskId, "input", { kind: "click", ...p });
+  // 指・マウスの操作: ちょんと押す＝タップ、ドラッグ＝スクロール（指に付いてくる向き）、ホイール＝スクロール
+  const drag = useRef<{ x: number; y: number; lastY: number; moved: boolean; at: number } | null>(null);
+  const scrollBy = useCallback(
+    (clientDy: number, rect: DOMRect) => {
+      const v = viewRef.current;
+      const scale = v.width / Math.max(1, containedRect(rect, v).width);
+      void post(taskId, "input", { kind: "scroll", x: Math.round(v.width / 2), y: Math.round(v.height / 2), dy: Math.round(clientDy * scale) });
     },
     [taskId],
   );
-  const scroll = (dy: number) => void post(taskId, "input", { kind: "scroll", x: VIEW.width / 2, y: VIEW.height / 2, dy });
+  const down = (e: React.PointerEvent<HTMLImageElement>) => {
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    drag.current = { x: e.clientX, y: e.clientY, lastY: e.clientY, moved: false, at: 0 };
+  };
+  const move = (e: React.PointerEvent<HTMLImageElement>) => {
+    const d = drag.current;
+    if (!d) return;
+    if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) > 8) d.moved = true;
+    const now = Date.now();
+    if (d.moved && now - d.at > 50 && Math.abs(e.clientY - d.lastY) >= 2) {
+      scrollBy(d.lastY - e.clientY, e.currentTarget.getBoundingClientRect());
+      d.lastY = e.clientY;
+      d.at = now;
+    }
+  };
+  const up = (e: React.PointerEvent<HTMLImageElement>) => {
+    const d = drag.current;
+    drag.current = null;
+    if (!d || d.moved) return;
+    const p = toViewPoint(e.clientX, e.clientY, e.currentTarget.getBoundingClientRect(), viewRef.current);
+    if (p) void post(taskId, "input", { kind: "click", ...p });
+  };
+  const wheelAt = useRef(0);
+  const wheel = (e: React.WheelEvent<HTMLImageElement>) => {
+    const now = Date.now();
+    if (now - wheelAt.current < 50) return;
+    wheelAt.current = now;
+    scrollBy(Math.max(-600, Math.min(600, e.deltaY)), e.currentTarget.getBoundingClientRect());
+  };
+  const scroll = (dy: number) => void post(taskId, "input", { kind: "scroll", x: Math.round(view.width / 2), y: Math.round(view.height / 2), dy });
   const key = (k: string) => void post(taskId, "input", { kind: "key", key: k });
   const send = () => {
     if (!text) return;
@@ -128,13 +186,13 @@ export function BrowserCard({ taskId }: { taskId: number }) {
         <button type="submit" className={btn}>開く</button>
         <button type="button" aria-label="ブラウザを閉じる" className={btn} onClick={() => void fetch(`/api/apptasks/${taskId}/browser`, { method: "DELETE" })}>閉じる</button>
       </form>
-      <div className="relative min-h-[160px] flex-1 overflow-hidden rounded-lg bg-black/5">
-        <img ref={img} alt={info?.title || "ブラウザの画面"} draggable={false} onPointerUp={tap} className="absolute inset-0 size-full cursor-pointer select-none object-contain [touch-action:manipulation]" />
+      <div ref={box} className="relative min-h-[160px] flex-1 overflow-hidden rounded-lg bg-black/5">
+        <img ref={img} alt={info?.title || "ブラウザの画面"} draggable={false} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => (drag.current = null)} onWheel={wheel} className="absolute inset-0 size-full cursor-pointer select-none object-contain [touch-action:none]" />
       </div>
-      <div className="flex items-center gap-1.5">
+      <div className="flex flex-wrap items-center gap-1.5">
         <button type="button" aria-label="上へスクロール" className={btn} onClick={() => scroll(-500)}>▲</button>
         <button type="button" aria-label="下へスクロール" className={btn} onClick={() => scroll(500)}>▼</button>
-        <input value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && send()} placeholder="選んだ欄に入力" aria-label="入力する文字" className="h-8 min-w-0 flex-1 rounded-lg border border-line bg-panel px-2 text-[13px] text-ink" />
+        <input value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && send()} placeholder="選んだ欄に入力" aria-label="入力する文字" className="h-8 min-w-[6rem] flex-1 rounded-lg border border-line bg-panel px-2 text-[13px] text-ink" />
         <button type="button" className={btn} onClick={send}>入力</button>
         <button type="button" aria-label="Enter" className={btn} onClick={() => key("Enter")}>⏎</button>
         <button type="button" aria-label="Backspace" className={btn} onClick={() => key("Backspace")}>⌫</button>

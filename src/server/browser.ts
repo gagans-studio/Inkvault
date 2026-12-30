@@ -16,6 +16,9 @@ export class BrowserError extends Error {
 
 /** 見せる画面の大きさ（スマホの縦長） */
 export const VIEW = { width: 540, height: 900 };
+/** 画面の大きさの範囲（カードの大きさに合わせて変える） */
+export const VIEW_MIN = { width: 320, height: 240 };
+export const VIEW_MAX = { width: 1280, height: 1600 };
 export const DEFAULT_TTL_MS = 30 * 60_000;
 
 function ipv4Blocked(ip: string): boolean {
@@ -291,6 +294,7 @@ interface Session {
   startedAt: number;
   expiresAt: number;
   tabs: Map<number, Tab>;
+  view: { width: number; height: number };
   active: number;
   nextTab: number;
   launched: Launched;
@@ -307,7 +311,7 @@ const infoOf = (s: Session): BrowserInfo => {
     title: a?.title ?? "",
     startedAt: s.startedAt,
     expiresAt: s.expiresAt,
-    ...VIEW,
+    ...s.view,
     tabs: [...s.tabs.values()].map((t) => ({ id: t.id, url: t.url, title: t.title })),
     active: s.active,
   };
@@ -345,6 +349,7 @@ export class BrowserSessions {
       startedAt: now,
       expiresAt: now + ttl,
       tabs: new Map(),
+      view: { ...VIEW },
       active: 1,
       nextTab: 1,
       launched,
@@ -384,18 +389,36 @@ export class BrowserSessions {
     const c = lt.cdp;
     await c.send("Page.enable");
     await c.send("Page.setDownloadBehavior", { behavior: "deny" }).catch(() => null);
-    await c.send("Emulation.setDeviceMetricsOverride", { ...VIEW, deviceScaleFactor: 1, mobile: true });
+    await c.send("Emulation.setDeviceMetricsOverride", { ...s.view, deviceScaleFactor: 1, mobile: s.view.width < 700 });
     const first = s.tabs.size === 1;
     if (first) {
       s.active = tab.id;
-      await this.startCast(tab);
+      await this.startCast(s, tab);
     }
     await c.send("Page.navigate", { url });
     return tab;
   }
 
-  private async startCast(tab: Tab) {
-    await tab.cdp.send("Page.startScreencast", { format: "jpeg", quality: 55, maxWidth: VIEW.width, maxHeight: VIEW.height, everyNthFrame: 1 });
+  private async startCast(s: Session, tab: Tab) {
+    await tab.cdp.send("Page.startScreencast", { format: "jpeg", quality: 55, maxWidth: s.view.width, maxHeight: s.view.height, everyNthFrame: 1 });
+  }
+
+  /** 画面の大きさを、カードの大きさに合わせる（全タブ）。範囲に収め、ほとんど変わらないときは何もしない */
+  async resize(taskId: number, w: number, h: number): Promise<BrowserInfo> {
+    const s = this.need(taskId);
+    const clamp = (v: unknown, lo: number, hi: number, cur: number) => (Number.isFinite(Number(v)) ? Math.round(Math.min(hi, Math.max(lo, Number(v)))) : cur);
+    const width = clamp(w, VIEW_MIN.width, VIEW_MAX.width, s.view.width);
+    const height = clamp(h, VIEW_MIN.height, VIEW_MAX.height, s.view.height);
+    if (Math.abs(width - s.view.width) < 16 && Math.abs(height - s.view.height) < 16) return infoOf(s);
+    s.view = { width, height };
+    for (const t of s.tabs.values()) await t.cdp.send("Emulation.setDeviceMetricsOverride", { ...s.view, deviceScaleFactor: 1, mobile: width < 700 }).catch(() => null);
+    const a = s.tabs.get(s.active);
+    if (a) {
+      await a.cdp.send("Page.stopScreencast").catch(() => null);
+      await this.startCast(s, a).catch(() => null);
+    }
+    this.emitState(s);
+    return infoOf(s);
   }
 
   /** 新しいタブを開いて、そこへ移る */
@@ -425,7 +448,7 @@ export class BrowserSessions {
     if (prev && prev !== next) await prev.cdp.send("Page.stopScreencast").catch(() => null);
     s.active = tabId;
     await next.cdp.send("Page.bringToFront").catch(() => null);
-    await this.startCast(next).catch(() => null);
+    await this.startCast(s, next).catch(() => null);
     this.emitState(s);
     if (next.last) this.emit(s, { type: "frame", data: next.last });
     return infoOf(s);
@@ -519,15 +542,16 @@ export class BrowserSessions {
   async input(taskId: number, i: BrowserInput) {
     const t = this.activeTab(taskId);
     const send = t.cdp.send.bind(t.cdp);
+    const s = this.need(taskId);
     const num = (v: unknown, max: number) => Math.min(max, Math.max(0, Number.isFinite(Number(v)) ? Number(v) : 0));
     if (i.kind === "click") {
-      const x = num(i.x, VIEW.width);
-      const y = num(i.y, VIEW.height);
+      const x = num(i.x, s.view.width);
+      const y = num(i.y, s.view.height);
       await send("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", clickCount: 1 });
       await send("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", clickCount: 1 });
     } else if (i.kind === "scroll") {
       const dy = Math.min(2000, Math.max(-2000, Number.isFinite(Number(i.dy)) ? Number(i.dy) : 0));
-      await send("Input.dispatchMouseEvent", { type: "mouseWheel", x: num(i.x, VIEW.width), y: num(i.y, VIEW.height), deltaX: 0, deltaY: dy });
+      await send("Input.dispatchMouseEvent", { type: "mouseWheel", x: num(i.x, s.view.width), y: num(i.y, s.view.height), deltaX: 0, deltaY: dy });
     } else if (i.kind === "key") {
       const k = KEYS[i.key];
       if (!k) throw new BrowserError("使えないキー", 400);
