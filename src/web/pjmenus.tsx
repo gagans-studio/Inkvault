@@ -4,6 +4,7 @@ import { type ReactNode, useEffect, useState, useSyncExternalStore } from "react
 import type { Memo, MemoSummary } from "../shared/types";
 import { memoRef, vaultRef } from "../shared/memo-ref";
 import { memoSync } from "./memo-db";
+import { vaultSync } from "./vault-db";
 import { json } from "./memo-light";
 import { ConfirmDelete, DangerButton, Sheet, SheetCard, TileButton, TileLink, Tiles } from "./sheet";
 import { CopyRef, haptic, toast, useLongPress, writeClipboard } from "./touch";
@@ -204,7 +205,7 @@ export function MemoLink({ m, onChanged, className = "", current, children }: { 
 }
 
 // ---- vault ----
-// vault の項目の長押しメニュー。操作はサーバーの /api/vault/:id/... を直接呼ぶ（vault はまだオフラインの同期に載っていないので、つながっているときだけ）
+// vault の項目の長押しメニュー。操作はサーバーの /api/vault/:id/... を直接呼ぶ（つながっているときだけ。先に端末の変更を送る）
 type VaultOpen = { m: Pick<MemoSummary, "id" | "title" | "archived" | "pinned"> & { secret?: boolean }; onChanged?: () => void };
 const vaultMenu = menuStore<VaultOpen>();
 export const openVaultMenu = vaultMenu.open;
@@ -227,8 +228,13 @@ export function VaultMenu() {
   const call = async (path: string, method: string, done: string, after?: () => void) => {
     setBusy(true);
     try {
+      // 端末に残っている変更を先に送る（操作のあとに古い版で上書きしない・消したあとに新しい項目として戻さない）
+      await vaultSync.run();
+      if (vaultSync.status.offline) throw new Error("この操作は、つながっているときにできる");
       const res = await fetch(`/api/vault/${m.id}${path}`, { method });
       if (!res.ok && !(method === "DELETE" && res.status === 404)) throw new Error(`HTTP ${res.status}`);
+      if (method === "DELETE") await vaultSync.forget(m.id);
+      else void vaultSync.run();
       toast(done);
       o.onChanged?.();
       vaultMenu.close();

@@ -5,6 +5,7 @@ import { ErrorBoundary, watchChunkErrors } from "./ErrorBoundary";
 import "./styles.css";
 import { applyLook } from "./theme";
 import { startMemoSync } from "./memo-db";
+import { startVaultSync } from "./vault-db";
 import { startTaskSync } from "./task-db";
 import { startVersionWatch } from "./version";
 import { loadAbout } from "./identity";
@@ -31,8 +32,10 @@ if ("serviceWorker" in navigator) {
     setTimeout(() => {
       void import("./Projects");
       void import("./MemoPage");
+      void import("./Vault");
     }, 3000);
   });
 }
 startMemoSync();
+startVaultSync();
 startTaskSync();

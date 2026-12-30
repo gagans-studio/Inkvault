@@ -16,6 +16,8 @@ export interface MemoFields {
   headerImage?: string | null;
   /** 作るときだけ使う（親を変えるのは /parent で） */
   parentId?: number | null;
+  /** vault の項目・テンプレート */
+  kind?: "item" | "template";
 }
 
 /** 送っていない変更。中身は memos の写しを送るので、1メモ1件 */
@@ -47,6 +49,11 @@ export interface MemoApi {
   changedSince(since: number): Promise<Memo[]>;
   /** この時刻以降にサーバーで消えたメモの id */
   deletedSince?(since: number): Promise<number[]>;
+  /**
+   * 衝突や削除のあと、こちらの版を新しいメモとして残す。省略したら create で作る。
+   * vault は暗号文が番号に結び付くので、写しの本文のままでは別の番号で開けない。開き直して暗号化し直す（鍵が閉じていれば失敗し、次の同期でやり直す）
+   */
+  copy?(from: Memo, f: MemoFields): Promise<Memo>;
 }
 
 export type SyncEvent =
@@ -63,7 +70,7 @@ export interface SyncStatus {
 
 export const CONFLICT_SUFFIX = "（衝突したコピー）";
 
-const fieldsOf = (m: Memo): MemoFields => ({ title: m.title, body: m.body, project: m.project, tags: m.tags, ...(m.aliases ? { aliases: m.aliases } : {}), headerImage: m.headerImage ?? null, parentId: m.parentId ?? null });
+const fieldsOf = (m: Memo): MemoFields => ({ title: m.title, body: m.body, project: m.project, tags: m.tags, ...(m.aliases ? { aliases: m.aliases } : {}), headerImage: m.headerImage ?? null, parentId: m.parentId ?? null, ...(m.kind ? { kind: m.kind } : {}) });
 const statusOf = (e: unknown) => (e as { status?: number }).status;
 
 export class MemoSync {
@@ -135,6 +142,8 @@ export class MemoSync {
       updatedAt: at,
       archivedAt: cur?.archivedAt ?? null,
       pinnedAt: cur?.pinnedAt ?? null,
+      ...(cur?.secret ? { secret: true } : {}),
+      ...((f.kind ?? cur?.kind) ? { kind: f.kind ?? cur?.kind } : {}),
     };
     const had = (await this.db.allPending()).some((p) => p.id === memo.id);
     if (!had) await this.db.putPending({ id: memo.id, base: memo.id < 0 ? null : (cur?.updatedAt ?? null) });
@@ -231,18 +240,22 @@ export class MemoSync {
     } catch (e) {
       if (statusOf(e) === 404) {
         // サーバーから消えていた: 書いた分を新しいメモとして残す
-        await this.settle(memo, await this.api.create(fieldsOf(memo)));
+        await this.settle(memo, await this.recreate(memo, fieldsOf(memo)));
       } else if (statusOf(e) === 409) {
         await this.keepBoth(memo);
       } else throw e;
     }
   }
 
+  private recreate(from: Memo, f: MemoFields): Promise<Memo> {
+    return this.api.copy ? this.api.copy(from, f) : this.api.create(f);
+  }
+
   /** 両方で変えていた: サーバーの版を写しにし、こちらの版はコピーとして残す。どちらも消さない */
   private async keepBoth(memo: Memo) {
     const server = await this.api.get(memo.id);
     const latest = (await this.db.getMemo(memo.id)) ?? memo;
-    const copy = await this.api.create({ ...fieldsOf(latest), title: `${latest.title || "無題"}${CONFLICT_SUFFIX}` });
+    const copy = await this.recreate(latest, { ...fieldsOf(latest), title: `${latest.title || "無題"}${CONFLICT_SUFFIX}` });
     await this.db.putMemo(copy);
     await this.store(server);
     await this.db.deletePending(memo.id);
@@ -270,6 +283,8 @@ export interface LocalListOptions extends FacetFilter {
   tag?: string | null;
   archived?: boolean;
   parent?: number | null;
+  /** vault: 項目かテンプレートか。省略はすべて */
+  kind?: "item" | "template";
 }
 
 /** 全件が手元にあるときの一覧（端末の保存と同じ結果になる基準。テストと測定で使う） */

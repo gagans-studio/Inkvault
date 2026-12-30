@@ -26,6 +26,20 @@ describe("端末の保存（IndexedDB）", () => {
     expect((await db.listLocal({})).memos.map((m) => m.id)).toEqual([4, 3, 1]);
   });
 
+  test("kind（項目・テンプレート）で絞れ、別の名前のデータベースとは混ざらない", async () => {
+    const f = new IDBFactory();
+    const db = createIdb(f, "inkvault-vault");
+    const other = createIdb(f);
+    await db.putMemo(memo(1, { kind: "item" }));
+    await db.putMemo(memo(2, { kind: "template" }));
+    await db.putMemo(memo(3));
+    await other.putMemo(memo(9));
+    expect((await db.listLocal({ kind: "template" })).memos.map((m) => m.id)).toEqual([2]);
+    expect((await db.listLocal({ kind: "item" })).memos.map((m) => m.id).sort()).toEqual([1, 3]);
+    expect((await db.listLocal({})).memos).toHaveLength(3);
+    expect((await other.listLocal({})).memos.map((m) => m.id)).toEqual([9]);
+  });
+
   test("ピン留めは古くても先頭に出て、localList と同じ結果になる", async () => {
     const db = createIdb(new IDBFactory());
     const all = [memo(1, { pinnedAt: 5 }), memo(2, { updatedAt: 90 }), memo(3, { updatedAt: 50, pinnedAt: 6 }), memo(4, { updatedAt: 70, archivedAt: 2 })];

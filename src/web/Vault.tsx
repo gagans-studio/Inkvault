@@ -12,6 +12,7 @@ import { AliasField, BodyEditor, ProjectField, TagField, MdInsertButton } from "
 import { json, AliasIcon, FolderIcon, TagIcon } from "./memo-light";
 import { LockIcon } from "./memo-badge";
 import * as vault from "./memo-vault";
+import { vaultGet, vaultList, vaultSync, VaultSyncBadge } from "./vault-db";
 import { insertMarkdown } from "./live-preview";
 import { PageHead } from "./pagehead";
 import { VaultLink } from "./pjmenus";
@@ -33,8 +34,8 @@ interface Draft {
   aliases: string[];
 }
 
-type SaveState = "idle" | "dirty" | "saving" | "saved" | "error";
-const SAVE_LABEL: Record<SaveState, string> = { idle: "", dirty: "…", saving: "保存しています…", saved: "保存済み", error: "保存できませんでした" };
+type SaveState = "idle" | "dirty" | "saving" | "saved" | "local" | "error";
+const SAVE_LABEL: Record<SaveState, string> = { idle: "", dirty: "…", saving: "保存しています…", saved: "保存済み", local: "端末に保存（つながったら送ります）", error: "保存できませんでした" };
 
 /** 1件の編集。本文は暗号化して送る。開いている間だけ平文はこの画面のメモリにある（鍵が閉じたら消す） */
 function VaultEditor({ id: initialId, kind, templateId, onSaved }: { id: number | "new"; kind: Kind; templateId: number | null; onSaved: (id: number) => void }) {
@@ -90,7 +91,7 @@ function VaultEditor({ id: initialId, kind, templateId, onSaved }: { id: number 
   const load = useCallback(async () => {
     if (initialId === "new") return;
     try {
-      await show(await json<Memo>(await fetch(`/api/vault/${initialId}`)));
+      await show(await vaultGet(initialId));
     } catch (e) {
       setError(String(e instanceof Error ? e.message : e));
     }
@@ -103,7 +104,7 @@ function VaultEditor({ id: initialId, kind, templateId, onSaved }: { id: number 
     let alive = true;
     void (async () => {
       try {
-        const t = await json<Memo>(await fetch(`/api/vault/${templateId}`));
+        const t = await vaultGet(templateId);
         const body = t.body; // テンプレートは平文。保存のときに、新しい項目として暗号化する
         if (!alive) return;
         apply(null, body, true, { title: t.title ? t.title.replace(/テンプレート$/, "").trim() : "", project: t.project ?? "", tags: t.tags, aliases: t.aliases ?? [] });
@@ -121,7 +122,7 @@ function VaultEditor({ id: initialId, kind, templateId, onSaved }: { id: number 
   }, [initialId, templateId]);
 
   useEffect(() => {
-    void fetch("/api/vault").then((r) => json<MemoList>(r)).then(setKnown).catch(() => {});
+    void vaultList(new URLSearchParams()).then(setKnown).catch(() => {});
     fetch("/api/projects-settings")
       .then((r) => json<{ projects: { name: string }[] }>(r))
       .then((x) => setAllProjects(x.projects.map((p) => p.name)))
@@ -153,7 +154,9 @@ function VaultEditor({ id: initialId, kind, templateId, onSaved }: { id: number 
     try {
       let cur = itemRef.current;
       if (idRef.current === null) {
+        // 新しい項目は、番号をもらうためにつながっているときだけ作れる（暗号文が番号に結び付く）
         cur = await json<Memo>(await fetch("/api/vault", { method: "POST", headers: jsonHeaders, body: JSON.stringify({ title: d.title, project: d.project, tags: d.tags, aliases: d.aliases, kind }) }));
+        await vaultSync.adopt(cur);
         idRef.current = cur.id;
         itemRef.current = cur;
         setItem(cur);
@@ -161,12 +164,14 @@ function VaultEditor({ id: initialId, kind, templateId, onSaved }: { id: number 
         onSaved(cur.id);
       }
       const body = plain || kind === "template" ? d.body : d.body ? await vault.encrypt(cur!.id, d.body) : "";
-      const m = await json<Memo>(
-        await fetch(`/api/vault/${cur!.id}`, { method: "PUT", headers: jsonHeaders, body: JSON.stringify({ title: d.title, body, project: d.project, tags: d.tags, aliases: d.aliases, baseUpdatedAt: itemRef.current?.updatedAt }) }),
-      );
-      itemRef.current = m;
-      setItem(m);
-      setSave(JSON.stringify(latest.current) === snapshot ? "saved" : "dirty");
+      // まず端末に残し（つながっていなくても失われない）、それからサーバーへ送る。衝突したときは両方残る（衝突したコピー）
+      if (!(await vaultSync.get(cur!.id))) await vaultSync.adopt(cur!); // 写しが無ければ（まだ同期していない項目など）基準にする
+      const m = await vaultSync.save(cur!.id, { title: d.title, body, project: d.project || null, tags: d.tags, aliases: d.aliases });
+      await vaultSync.run();
+      const sent = await vaultSync.synced(cur!.id);
+      itemRef.current = sent ?? m;
+      setItem(sent ?? m);
+      setSave(JSON.stringify(latest.current) !== snapshot ? "dirty" : sent ? "saved" : "local");
       setError(null);
       onSaved(m.id);
     } catch (e) {
@@ -212,8 +217,12 @@ function VaultEditor({ id: initialId, kind, templateId, onSaved }: { id: number 
       void (async () => {
         setBusy("削除しています…");
         try {
+          // 端末に残っている変更を先に送ってから消す（送れないまま消すと、あとで新しい項目として戻ってしまう）
+          await vaultSync.run();
+          if (vaultSync.status.offline) throw new Error("削除は、つながっているときにできます");
           const r = await fetch(`/api/vault/${id}`, { method: "DELETE" });
-          if (!r.ok) throw new Error(`削除できませんでした（${r.status}）`);
+          if (!r.ok && r.status !== 404) throw new Error(`削除できませんでした（${r.status}）`);
+          await vaultSync.forget(id);
           dirty.current = false;
           location.hash = "#/vault";
         } catch (e) {
@@ -352,7 +361,7 @@ const ROW = "flex w-full items-center gap-2 px-4 py-2.5 text-left text-[13.5px] 
 function NewSheet({ onClose }: { onClose: () => void }) {
   const [list, setList] = useState<MemoSummary[] | null>(null);
   useEffect(() => {
-    void fetch("/api/vault?kind=template").then((r) => json<MemoList>(r)).then((l) => setList(l.memos)).catch(() => setList([]));
+    void vaultList(new URLSearchParams({ kind: "template" })).then((l) => setList(l.memos)).catch(() => setList([]));
   }, []);
   return (
     <Sheet title="新しい項目" onClose={onClose}>
@@ -403,8 +412,7 @@ export function VaultPage({ open, query }: { open?: number | "new"; query?: URLS
     if (project !== null) p.append("projects", project);
     if (tagSel) p.append("tags", tagSel);
     const t = setTimeout(() => {
-      fetch(`/api/vault?${p}`)
-        .then((r) => json<MemoList>(r))
+      vaultList(p)
         .then((l) => (setList(l), setError(null)))
         .catch((e) => setError(String(e instanceof Error ? e.message : e)));
     }, q ? 200 : 0);
@@ -429,6 +437,7 @@ export function VaultPage({ open, query }: { open?: number | "new"; query?: URLS
         <div className="flex min-h-0 flex-1">
           <main className={`min-w-0 flex-col lg:w-[360px] lg:flex-none lg:border-r lg:border-line 2xl:w-[420px] ${open === undefined ? "flex flex-1" : "hidden lg:flex"}`}>
             <PageHead title="vault" onPlus={onPlus} plusLabel={tab === "template" ? "新しいテンプレート" : "新しい項目"} settings />
+            <div className="flex justify-end px-4 empty:hidden"><VaultSyncBadge /></div>
             <div className="flex items-center gap-2 px-4 pb-2">
               <span className="flex overflow-hidden rounded-lg border border-line text-[12.5px]" role="tablist" aria-label="vault の種類">
                 {([["item", "アイテム"], ["template", "テンプレート"]] as const).map(([k, label]) => (
