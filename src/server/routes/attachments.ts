@@ -35,7 +35,7 @@ export function attachmentsRoutes({ app, attachments }: RouteContext) {
     return new Response(body(r.data), {
       headers: {
         "Content-Type": r.meta.mime,
-        "Content-Disposition": `inline; filename*=UTF-8''${encodeURIComponent(r.meta.name)}`,
+        "Content-Disposition": `${r.meta.mime === "application/octet-stream" ? "attachment" : "inline"}; filename*=UTF-8''${encodeURIComponent(r.meta.name)}`,
         "X-Content-Type-Options": "nosniff",
         "Content-Security-Policy": "default-src 'none'; sandbox",
         "Cache-Control": "private, max-age=31536000, immutable",

@@ -8,7 +8,8 @@ import { vaultRef } from "../shared/memo-ref";
 import type { Memo, MemoList, MemoSummary } from "../shared/types";
 import { Loader, Skeleton } from "./loading";
 import { BusyVeil, ing } from "./dots";
-import { AliasField, BodyEditor, ProjectField, TagField, MdInsertButton } from "./memo-fields";
+import { AliasField, BodyEditor, ProjectField, TagField, MdInsertButton, insertPhotos } from "./memo-fields";
+import { uploadVaultPhoto } from "./vault-photo";
 import { json, AliasIcon, FolderIcon, TagIcon } from "./memo-light";
 import { LockIcon } from "./memo-badge";
 import * as vault from "./memo-vault";
@@ -336,6 +337,7 @@ function VaultEditor({ id: initialId, kind, templateId, onSaved }: { id: number 
                   autoFocus={initialId === "new" && templateId === null}
                   readOnly={locked}
                   vaultLinks
+                  photo={kind === "item" ? { kind: "vault", owner: () => String(idRef.current ?? "new"), upload: (f) => uploadVaultPhoto(f, String(idRef.current ?? "new")) } : null}
                 />
               </div>
             </>
@@ -344,7 +346,7 @@ function VaultEditor({ id: initialId, kind, templateId, onSaved }: { id: number 
         {draft && !locked && (
           <div className="pointer-events-none fixed bottom-[max(env(safe-area-inset-bottom),14px)] right-4 z-10 lg:absolute">
             <div className="pointer-events-auto">
-              <MdInsertButton onPick={(k) => viewRef.current && insertMarkdown(viewRef.current, k)} />
+              <MdInsertButton onPick={(k) => viewRef.current && insertMarkdown(viewRef.current, k)} onPhotos={kind === "item" ? (fs) => viewRef.current && void insertPhotos(viewRef.current, fs, "vault", String(idRef.current ?? "new"), (f) => uploadVaultPhoto(f, String(idRef.current ?? "new"))) : undefined} />
             </div>
           </div>
         )}

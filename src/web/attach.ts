@@ -43,14 +43,21 @@ export async function shrinkImage(file: File): Promise<Blob> {
   }
 }
 
+/** サーバーに入れる。返すのは id と、サーバー上の URL */
+export async function postAttachment(body: Blob | Uint8Array, kind: string, owner: string, name: string): Promise<{ id: string; url: string }> {
+  const r = await fetch(`/api/attachments?kind=${encodeURIComponent(kind)}&owner=${encodeURIComponent(owner)}&name=${encodeURIComponent(name)}`, { method: "POST", body: body as BodyInit });
+  const j = (await r.json().catch(() => null)) as { ok?: boolean; id?: string; url?: string; error?: string } | null;
+  if (!r.ok || !j?.url || !j.id) throw new Error(j?.error ?? "写真を入れられませんでした");
+  return { id: j.id, url: j.url };
+}
+
+export const photoName = (file: File) => (file.name && /\.[A-Za-z0-9]{1,5}$/.test(file.name) ? file.name : `${file.name || "photo"}.jpg`);
+
 /** 縮めて入れる。返すのは本文に入れる Markdown */
 export async function uploadImage(file: File, kind: string, owner: string): Promise<string> {
   const blob = await shrinkImage(file);
-  const name = file.name && /\.[A-Za-z0-9]{1,5}$/.test(file.name) ? file.name : `${file.name || "photo"}.jpg`;
-  const r = await fetch(`/api/attachments?kind=${encodeURIComponent(kind)}&owner=${encodeURIComponent(owner)}&name=${encodeURIComponent(name)}`, { method: "POST", body: blob });
-  const j = (await r.json().catch(() => null)) as { ok?: boolean; url?: string; error?: string } | null;
-  if (!r.ok || !j?.url) throw new Error(j?.error ?? (r.status === 0 ? "つながりません" : "写真を入れられませんでした"));
-  return imageMarkdown(j.url, file.name || "写真");
+  const { url } = await postAttachment(blob, kind, owner, photoName(file));
+  return imageMarkdown(url, file.name || "写真");
 }
 
 /** 貼り付け・ドロップ・選択で来たもののうち、写真だけ */

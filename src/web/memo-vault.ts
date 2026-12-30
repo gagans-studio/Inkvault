@@ -5,7 +5,9 @@ import {
   changePassword,
   createKeyring,
   decryptBody,
+  decryptBytes,
   encryptBody,
+  encryptBytes,
   parseKeyring,
   removePrf,
   renewRecovery,
@@ -144,3 +146,5 @@ export async function removePrfWrap(credId: string): Promise<void> {
 // ---- 本文 ----
 export const encrypt = (id: number, plain: string) => encryptBody(need(), id, plain);
 export const decrypt = (id: number, envelope: string) => decryptBody(need(), id, envelope);
+export const encryptPhoto = (plain: Uint8Array) => encryptBytes(need(), plain);
+export const decryptPhoto = (raw: Uint8Array) => decryptBytes(need(), raw);
