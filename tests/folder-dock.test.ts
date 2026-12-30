@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { closedHeight, HEAD, settle } from "../src/web/FolderDock";
+import { autoOpenHeight, closedHeight, HEAD, restoreHeights, settle } from "../src/web/FolderDock";
 
 const closed = [closedHeight(0, 3), closedHeight(1, 3), closedHeight(2, 3)];
 
@@ -29,5 +29,18 @@ describe("重なったカードの高さ", () => {
     expect(h[0]).toBe(700);
     expect(h[2]).toBe(700 - 2 * HEAD);
     for (let i = 0; i < 2; i++) expect(h[i]).toBeGreaterThanOrEqual(h[i + 1] + HEAD);
+  });
+});
+
+describe("連絡からできたタスクの chat を自動で開く", () => {
+  test("開く高さはタップで開くときと同じ。ほかより手前の重なりも守る", () => {
+    const ids = ["agent", "chat", "meta"];
+    const mins = ids.map((_, i) => closedHeight(i, 3));
+    const h = settle(restoreHeights(null, ids, 700), 1, autoOpenHeight(700, 1, 0.8, mins[1]), 700);
+    expect(h[1]).toBe(Math.round(700 * 0.8) - HEAD);
+    expect(h[0]).toBeGreaterThanOrEqual(h[1] + HEAD);
+    expect(h[2]).toBe(mins[2]);
+    // 小さい画面でも、見出しの上に最低限の高さは出す
+    expect(autoOpenHeight(200, 1, 0.8, mins[1])).toBe(mins[1] + 160);
   });
 });

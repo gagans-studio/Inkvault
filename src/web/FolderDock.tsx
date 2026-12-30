@@ -44,6 +44,9 @@ export const topHeight = (i: number, max: number) => max - i * HEAD;
 /** 開いていた高さの記憶（付箋の id → px）。タスクごとに、離れても次に開いたとき同じ付箋を開き直す */
 export const dockMemoryKey = (taskId: number) => `inkvault-dock:${taskId}`;
 
+/** 自動で開くときの高さ（タップで開くときと同じ） */
+export const autoOpenHeight = (rootH: number, i: number, ratio: number | undefined, min: number) => Math.max(Math.round(rootH * (ratio ?? 0.55)) - i * HEAD, min + 160);
+
 /** 記憶した高さを、いまの付箋の並びに当てはめる（畳んでいたもの・無くなった付箋は畳んだまま。重なりの不変条件は settle が守る） */
 export function restoreHeights(saved: Record<string, number> | null, ids: string[], max: number): number[] {
   const n = ids.length;
@@ -67,7 +70,7 @@ function readSaved(key: string | undefined): Record<string, number> | null {
   }
 }
 
-export function FolderDock({ tabs, onOccupy, memoryKey }: { tabs: DockTab[]; onOccupy?: (px: number) => void; memoryKey?: string }) {
+export function FolderDock({ tabs, onOccupy, memoryKey, autoOpen }: { tabs: DockTab[]; onOccupy?: (px: number) => void; memoryKey?: string; /** 前回開いていた付箋が無いとき、開いた時点でこの付箋（id）を開く */ autoOpen?: string }) {
   const n = tabs.length;
   const root = useRef<HTMLDivElement>(null);
   const [rootH, setRootH] = useState(700);
@@ -106,7 +109,10 @@ export function FolderDock({ tabs, onOccupy, memoryKey }: { tabs: DockTab[]; onO
   // 前回の高さを、畳んだ状態から伸ばして戻す（2フレーム待って、高さの変化として見せる）
   useEffect(() => {
     const saved = readSaved(memoryKey);
-    const target = restoreHeights(saved, tabs.map((t) => t.id), max);
+    let target = restoreHeights(saved, tabs.map((t) => t.id), max);
+    // 前回開いていたものが無ければ、指定の付箋（連絡から直接できたタスクの chat）を開く
+    const auto = autoOpen ? tabs.findIndex((t) => t.id === autoOpen) : -1;
+    if (auto >= 0 && !target.some((v, i) => v > mins[i] + 1)) target = settle(target, auto, autoOpenHeight(rootH, auto, tabs[auto].open, mins[auto]), max);
     const open = target.some((v, i) => v > mins[i] + 1);
     let raf2 = 0;
     const raf1 = requestAnimationFrame(() => {

@@ -419,6 +419,8 @@ export function TaskDetail({ id, snap, onChanged, onBack }: { id: number; snap: 
           key={id}
           onOccupy={setDockPx}
           memoryKey={dockMemoryKey(id)}
+          // 連絡（Beeper・メール）からそのままできたタスクは、開いたら返信（chat）を開いておく。前回開いていた付箋があれば、そちらを優先
+          autoOpen={!offlineView && (task.source === "beeper" || task.source === "mail") ? "chat" : undefined}
           tabs={[
             ...(offlineView ? [] : [{ id: "agent", label: "agent", fill: true, node: <TaskChat taskId={id} creator={task.createdBy} /> }]),
             // エージェントがブラウザを開いている間だけ出る（ライブで見る・操作する）
