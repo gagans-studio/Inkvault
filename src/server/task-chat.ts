@@ -19,8 +19,12 @@ export interface TaskChatConfig {
   maxRunMs: number;
   /** 同時に動かせる数 */
   maxRuns: number;
-  /** 返事が最後まで届いたとき、画面で見ている人がいなければ呼ぶ（タスクを未読にする） */
-  onReply?: (taskId: number, agent: string, text: string) => void;
+  /**
+   * 返事が最後まで届いたとき呼ぶ。watched は、いま画面でこの会話を見ている人がいるか。
+   * 「見ている」は、つながりが残っているだけで本当は見ていないことがある（スマホで閉じた・裏に回した）ので、
+   * 未読にするかどうかを watched で決めない。未読にして、見ている画面が自分で既読にする
+   */
+  onReply?: (taskId: number, agent: string, text: string, watched: boolean) => void;
   /** 実行が始まった / 終わった（通知欄の「作業中」の出し入れ） */
   onRun?: (taskId: number, agent: string, running: boolean) => void;
   /** 承認が必要になった（what あり）/ 答えた・終わった（what が null）。画面で見ている人がいれば呼ばない */
@@ -397,9 +401,9 @@ export class TaskChat {
         this.send(task, agent, next, undefined, c.n).catch((e) => this.emit(c, "run.failed", { error: `順番待ちの発言を送れませんでした: ${clip(String(e instanceof Error ? e.message : e), 120)}` }));
       }
       // 画面で見ている人がいなければ、新しい返事が来たことを未読で知らせる
-      if (completed && c.listeners.size === 0) {
+      if (completed) {
         try {
-          this.cfg.onReply?.(c.taskId, agent, lastText);
+          this.cfg.onReply?.(c.taskId, agent, lastText, c.listeners.size > 0);
         } catch {
           // 未読にできなくても、会話は止めない
         }

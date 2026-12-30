@@ -123,10 +123,10 @@ const assignRefs = () => {
 };
 setTimeout(assignRefs, 15_000);
 setInterval(assignRefs, 10 * 60_000);
-const chat = new TaskChat({ url: config.hermesUrl, key: config.hermesKey, keys: config.hermesKeys, defaultAgent: config.hermesDefaultAgent, maxRunMs: config.chatMaxMin * 60_000, maxRuns: config.chatMaxRuns, sessions: new AppSettings(store.db), onReply: (taskId, agent, text) => {
+const chat = new TaskChat({ url: config.hermesUrl, key: config.hermesKey, keys: config.hermesKeys, defaultAgent: config.hermesDefaultAgent, maxRunMs: config.chatMaxMin * 60_000, maxRuns: config.chatMaxRuns, sessions: new AppSettings(store.db), onReply: (taskId, agent, text, watched) => {
     tasks.markUnread(taskId);
     const t = tasks.get(taskId);
-    if (t) feed.add(replyNotice(config, t, agent, text));
+    if (t && !watched) feed.add(replyNotice(config, t, agent, text));
     hub.changed();
   },
   onRun: (taskId, agent, running) => {
