@@ -74,6 +74,13 @@ export const TOOLS: Tool[] = [
       "返信の案を、タスクの chat カードの入力欄に入れる・書き換える・取り下げる。送らない（送信はオーナーが画面で押す）。対象は返信先（chat カードの宛先）が決まるタスクだけ（source が beeper・mail の元の形か、chat_attach で付けたもの）。いまの案は task_get の replyDraft で読める。mode: set（既定。全文を置き換える。text が空なら取り下げ）／append（いまの案の後ろに text を足す）／replace（案の中の find を text に書き換える）／clear（取り下げる）",
     inputSchema: obj({ id: taskId, text: str("返信の文（4000字まで）。そのまま送れる形で書く。clear では不要"), mode: { type: "string", enum: ["set", "append", "replace", "clear"] }, find: str("replace のとき、書き換える元の文") }, ["id"]),
   },
+  {
+    name: "task_chat_get",
+    op: "task.chat",
+    description:
+      "タスクの agent カード（タスクごとのエージェントとの会話）の中身を読む。自分以外のエージェントや、別の会話（セッション）で話した内容も読める。読むだけ。agent を省くと全員分、session で会話を絞る、limit は会話ごとの最新の件数（既定 20、100 まで）。本文と返事だけ（考えた内容・道具の呼び出しは含まない）",
+    inputSchema: obj({ id: taskId, agent: str("エージェント名（省略で全員）"), session: num("会話の番号（省略で全部）"), limit: num("会話ごとの件数（既定 20）") }, ["id"]),
+  },
   { name: "task_get", op: "task.get", description: "タスクを1件読む（記録つき）", inputSchema: obj({ id: taskId }, ["id"]) },
   { name: "task_find", op: "task.find", description: "登録済みか調べる（source と key から）。判断が残っていればそれも分かる", inputSchema: obj({ source: str("元の種類"), key: str("元の ID") }, ["source", "key"]) },
   {

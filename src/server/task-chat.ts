@@ -464,6 +464,6 @@ export function systemPrompt(t: ChatTaskInfo): string {
     t.body.trim() ? clip(t.body.trim(), 4000) : "なし",
     ``,
     `## 使える道具`,
-    `Inkvault の道具（MCP）が使えるなら、記録（コメント・履歴）まで読むには task_get（id: ${t.id}）、コメントは task_comment、状態の変更は task_status、メモは memo_get が使えます。頼まれていない変更はしないでください。`,
+    `Inkvault の道具（MCP）が使えるなら、記録（コメント・履歴）まで読むには task_get（id: ${t.id}）、ほかのエージェントや別の会話（セッション）とこのタスクで話した内容は task_chat_get（id: ${t.id}）、コメントは task_comment、状態の変更は task_status、メモは memo_get が使えます。頼まれていない変更はしないでください。`,
   ].join("\n");
 }
