@@ -63,24 +63,6 @@ Android アプリは [Releases](../../../releases) から入れて、最初の�
 | `INKVAULT_OWNER_NAME`・`INKVAULT_DEVELOPER`・`INKVAULT_REPO_URL` | 呼び名の既定、設定に出す開発者とリポジトリ |
 | `INKVAULT_TASK_PREFIX` | タスク番号の頭（既定 `TASK`） |
 
-## モデルの追加候補（`/etc/inkvault-models.json`）
-
-モデルの正本は各 Hermes プロファイルの設定です。**設定 → エージェント → モデル** には、いまのモデル（`model.default` / `model.provider`）、購読モデル、別名（`model_aliases` / `model.aliases`）、`fallback_providers`、このファイルの追加候補を、由来つき・重複なしで並べます。アプリで選ぶと Hermes の既定モデルも変わり、次のセッション・次のカードから使います。
-
-このファイルは許可リストではなく、Hermes の設定に無いモデルを追加するためのものです。setup.sh が空（`{}`）で作ります。**設定 → エージェント → 各カード → 追加候補を編集** から変更できます。任意の高価なモデルを追加できないよう、変更には引き続き root の本人確認が必要です。既存の行が Hermes の設定と重複していても移行・削除は不要です。手で書くときの形:
-
-```json
-{
-  "default": [
-    { "provider": "nous", "model": "anthropic/claude-sonnet-4.6", "label": "Sonnet" }
-  ]
-}
-```
-
-キーは Hermes のプロファイル名、`provider` と `model` は Hermes の `model.provider`・`model.default` と同じ書き方です。仲介が毎回読むので、再起動は要りません。プロバイダーのログイン（API キーやサブスク）は Hermes 側で済ませておいてください。
-
-安全上、専用の `base_url`・`api_key`・`key_env`・`api_mode` など追加の接続設定を必要とする別名・フォールバックは、この2項目だけでは切り替え先を再現できないため候補から除外します。現在のモデル設定にこれらがある場合も、接続設定を別プロバイダーへ持ち越さないよう現在のモデルだけを表示します。その場合の切り替えは Hermes 側で行ってください。認証値や接続URLは候補の応答に含めません。
-
 ## 任意の部品
 
 無くても動きます。使うときだけ入れます。
