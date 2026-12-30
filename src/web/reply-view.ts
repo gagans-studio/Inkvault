@@ -28,6 +28,28 @@ export function dayLabel(iso: string, now = new Date()): string {
   return d.getFullYear() === now.getFullYear() ? md : `${d.getFullYear()}年${md}`;
 }
 
+/** 差出人「名前 <アドレス>」を、名前とアドレスに分ける（名前が無ければアドレスだけ） */
+export function parseAddress(raw: string): { name: string; addr: string } {
+  const s = raw.trim();
+  const m = s.match(/^(.*?)\s*<([^<>]+)>\s*$/);
+  if (m) return { name: m[1].replace(/^["']|["']$/g, "").trim(), addr: m[2].trim() };
+  return /@/.test(s) ? { name: "", addr: s } : { name: s, addr: "" };
+}
+
+/** 差出人の頭文字（丸いアイコン用） */
+export function initialOf(raw: string): string {
+  const { name, addr } = parseAddress(raw);
+  const c = [...(name || addr || "?")][0] ?? "?";
+  return c.toUpperCase();
+}
+
+/** メールの日時（2026年12月30日(水) 15:27） */
+export function mailDate(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日(${WEEK[d.getDay()]}) ${hm(iso)}`;
+}
+
 export type Piece = { kind: "text" | "url"; value: string };
 
 /** 本文を、文字とリンク（http・https だけ）に分ける。文末の句読点・閉じ括弧はリンクに含めない */

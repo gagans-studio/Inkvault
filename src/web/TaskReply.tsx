@@ -9,7 +9,7 @@ import { mediaKind, plainText, typeLabel, type ReplyAttachment, type ReplyMessag
 import { loadReplyInput, saveReplyInput } from "./draft-store";
 import { useAutoGrow } from "./autogrow";
 import { toast } from "./touch";
-import { QUICK_REACTIONS, applyReaction, buildRows, hm, pieces } from "./reply-view";
+import { QUICK_REACTIONS, applyReaction, buildRows, hm, initialOf, mailDate, parseAddress, pieces } from "./reply-view";
 
 interface Draft {
   text: string;
@@ -21,6 +21,8 @@ interface View {
   reason?: string;
   chat: string | null;
   title?: string;
+  from?: string;
+  to?: string;
   network?: string;
   kind?: string;
   messages: ReplyMessage[];
@@ -196,10 +198,11 @@ export function TaskReply({ taskId, onSent }: { taskId: number; onSent: (r: { ta
   const rows = buildRows(shown, view.kind === "group");
   const head = [view.network, view.title].filter(Boolean).join(" · ");
   const sendTo = view.network?.startsWith("メール") ? "メール" : "Beeper";
+  const isMail = sendTo === "メール";
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex flex-none items-center justify-between gap-2 pb-1.5">
-        <span className="min-w-0 flex-1 truncate text-[12px] text-mute">{head || "返信"}{view.kind === "group" ? "（グループ）" : ""}</span>
+        <span className="min-w-0 flex-1 truncate text-[12px] text-mute">{isMail ? (view.network ?? "メール") : head || "返信"}{view.kind === "group" ? "（グループ）" : ""}</span>
       <button
         role="switch"
         aria-checked={done}
@@ -224,7 +227,8 @@ export function TaskReply({ taskId, onSent }: { taskId: number; onSent: (r: { ta
       </div>
       <div ref={list} className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-2" aria-label="これまでのやり取り">
         {rows.length === 0 && <div className="py-3 text-center text-[12.5px] text-mute">{view.error ?? "やり取りはまだありません"}</div>}
-        {rows.map((r) =>
+        {isMail && rows.length > 0 && <MailPane subject={view.title ?? ""} from={view.from ?? ""} to={view.to ?? ""} rows={shown} />}
+        {!isMail && rows.map((r) =>
           r.kind === "day" ? (
             <div key={r.key} className="my-2 flex items-center gap-3 text-[11px] text-mute">
               <span className="h-px flex-1 bg-line" />
@@ -301,17 +305,55 @@ export function TaskReply({ taskId, onSent }: { taskId: number; onSent: (r: { ta
             }
           }}
           rows={2}
-          placeholder="返信を書く"
+          placeholder={isMail ? "返信を書く（元の差出人へ、このアカウントから送ります）" : "返信を書く"}
           aria-label="返信を書く"
-          className="min-h-10 min-w-0 flex-1 resize-none overflow-hidden rounded-[20px] border border-line-2 bg-paper px-4 py-2 text-[14px] leading-snug text-ink outline-none placeholder:text-mute focus:border-ink"
+          className={`min-h-10 min-w-0 flex-1 resize-none overflow-hidden ${isMail ? "rounded-lg" : "rounded-[20px]"} border border-line-2 bg-paper px-4 py-2 text-[14px] leading-snug text-ink outline-none placeholder:text-mute focus:border-ink`}
         />
-        <button onClick={() => void send()} disabled={!text.trim()} aria-label={`${sendTo}に送る`} title={`${sendTo}に送る`} className="flex size-10 flex-none items-center justify-center rounded-full bg-ink text-paper disabled:bg-line-2">
+        <button onClick={() => void send()} disabled={!text.trim()} aria-label={`${sendTo}に送る`} title={`${sendTo}に送る`} className={`flex flex-none items-center justify-center bg-ink text-paper disabled:bg-line-2 ${isMail ? "h-10 gap-1.5 rounded-lg px-3.5 text-[13px] font-semibold" : "size-10 rounded-full"}`}>
           <svg width={18} height={18} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="M12 19V5M5 12l7-7 7 7" />
           </svg>
+          {isMail && "送信"}
         </button>
       </div>
     </div>
+  );
+}
+
+/** メールの見た目: 件名・差出人（丸い頭文字・名前・アドレス）・宛先・日時のヘッダーと、紙のような本文。返信（自分が送ったもの）は色を変えて下に続く */
+function MailPane({ subject, from, to, rows }: { subject: string; from: string; to: string; rows: ReplyMessage[] }) {
+  const [more, setMore] = useState(false);
+  return (
+    <article className="flex flex-col gap-3 pb-1" aria-label="メール">
+      {subject && <h3 className="m-0 text-[17px] font-bold leading-snug text-ink">{subject}</h3>}
+      {rows.map((m, i) => {
+        const who = m.mine ? { name: "自分", addr: "" } : parseAddress(m.sender || from);
+        const first = i === 0;
+        return (
+          <section key={m.id} className={`rounded-xl border ${m.mine ? "border-line-2 bg-chip/50" : "border-line bg-paper"}`}>
+            <header className="flex items-start gap-3 px-3.5 pb-2 pt-3">
+              <span aria-hidden="true" className={`flex size-9 flex-none items-center justify-center rounded-full text-[14px] font-bold ${m.mine ? "bg-ink text-paper" : "bg-chip text-ink-2"}`}>
+                {m.mine ? "自" : initialOf(m.sender || from)}
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[13.5px] font-semibold text-ink">{who.name || who.addr || "（差出人なし）"}</span>
+                {who.name && who.addr && <span className="block truncate text-[11.5px] text-mute">{who.addr}</span>}
+                {first && to && (
+                  <button type="button" onClick={() => setMore((x) => !x)} aria-expanded={more} className="mt-0.5 flex max-w-full items-center gap-1 text-[11.5px] text-mute hover:text-ink">
+                    <span className="truncate">宛先: {more ? to : parseAddress(to.split(",")[0]).name || parseAddress(to.split(",")[0]).addr}</span>
+                    <span aria-hidden="true">{more ? "▴" : "▾"}</span>
+                  </button>
+                )}
+              </span>
+              {m.at && <time dateTime={m.at} className="flex-none pt-0.5 text-[11px] text-mute">{mailDate(m.at)}</time>}
+            </header>
+            <div className="whitespace-pre-wrap break-words border-t border-line px-3.5 py-3 text-[14px] leading-[1.75] text-ink">
+              <Body text={m.text || "（本文なし）"} mine={false} />
+            </div>
+          </section>
+        );
+      })}
+    </article>
   );
 }
 
