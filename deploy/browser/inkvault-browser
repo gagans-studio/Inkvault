@@ -7,7 +7,8 @@
   inkvault-browser start    ヘッドレスの Chromium を起動し、{"port": N, "pid": N} を出す（デバッグ用ポートは 127.0.0.1 のみ）
   inkvault-browser stop PID start で起動したものだけ止めて、プロファイルを消す
 
-ブラウザの場所は INKVAULT_BROWSER_BIN（無ければ chromium / chromium-browser / google-chrome を PATH から）。
+ブラウザの場所は INKVAULT_BROWSER_BIN（sudo の env_reset で落ちるので、sudo 経由では効かない）。無ければ google-chrome（deb 版）→ chromium の順に探す。
+Ubuntu の /usr/bin/chromium-browser は snap の殻（snap 版が無いと exit 1）なので選ばない。
 """
 import json
 import os
@@ -30,15 +31,30 @@ def die(msg, code=1):
     sys.exit(code)
 
 
+def is_snap_stub(path):
+    """Ubuntu の chromium-browser / chromium は deb だと snap を呼ぶだけの殻。snap 版が無ければ起動できない。"""
+    try:
+        real = os.path.realpath(path)
+        if real.startswith("/snap/"):
+            return False
+        if os.path.basename(real) not in ("chromium-browser", "chromium"):
+            return False
+        with open(real, "rb") as f:
+            head = f.read(4096)
+    except OSError:
+        return False
+    return head.startswith(b"#!") and b"snap" in head
+
+
 def find_bin():
     p = os.environ.get("INKVAULT_BROWSER_BIN")
     if p:
         return p
-    for n in ("chromium", "chromium-browser", "google-chrome", "google-chrome-stable"):
+    for n in ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser"):
         w = shutil.which(n, path="/usr/bin:/usr/local/bin:/snap/bin")
-        if w:
+        if w and not is_snap_stub(w):
             return w
-    die("Chromium が見つからない（INKVAULT_BROWSER_BIN か、chromium のインストールが要る）")
+    die("Chromium が見つからない（deb 版の google-chrome を入れるか、INKVAULT_BROWSER_BIN。snap の殻の chromium-browser は使えない）")
 
 
 def free_port():
