@@ -1,9 +1,9 @@
 // タスクの chat カード（新しい連絡への返信）。画面用ルート＝Tailscale の本人確認の内側だけ。
 // 送る道はここにしかない。MCP（エージェント）が使えるのは「下書きを入れる」まで（agent-ops.ts の task.reply_draft）。
 // VPS の中から来たもの（エージェントなど）は、入口の本人確認（auth.ts）で 403 になるので、ここへは届かない。
-import { BeeperError, MAX_REPLY, beeperChatOf } from "../beeper";
+import { BeeperError, MAX_REPLY, MAX_SEND_PHOTO, beeperChatOf } from "../beeper";
 import { MAX_MAIL_REPLY, MailError, mailTargetOf } from "../mail";
-import { safeMedia, parseRange } from "../media";
+import { safeMedia, parseRange, sniff } from "../media";
 import { TaskError } from "../tasks";
 import type { RouteContext } from "./context";
 
@@ -139,6 +139,33 @@ export function beeperRoutes({ app, hub, tasks, beeper, mail, replies }: RouteCo
       const b = await c.req.json<{ text?: unknown }>().catch(() => ({}) as { text?: unknown });
       const draft = replies.set(task.id, typeof b.text === "string" ? b.text : "", "app");
       return c.json({ ok: true, draft });
+    } catch (e) {
+      return fail(e);
+    }
+  });
+
+  // 写真を送る（Beeper のチャットだけ。メールは未対応）。本文が写真そのもの。?replyTo=&caption=&name=
+  app.post("/api/apptasks/:id/reply-photo", async (c) => {
+    try {
+      const { task, chat, mailTo } = target(idOf(c.req.param("id")));
+      if (mailTo) throw new TaskError("メールには、まだ写真を付けられません", 400);
+      if (!chat || !beeper) throw new TaskError("このタスクからは返信できない", 404);
+      const len = Number(c.req.header("content-length") ?? "0");
+      if (len > MAX_SEND_PHOTO + 1024) throw new BeeperError("写真が大きすぎる（10MB まで）", 413);
+      const data = new Uint8Array(await c.req.arrayBuffer());
+      const mime = sniff(data);
+      if (!mime || !/^image\/(jpeg|png|gif|webp)$/.test(mime)) throw new BeeperError("写真（JPEG・PNG・GIF・WebP）だけ送れます", 415);
+      const now = Date.now();
+      while (sent.length && now - sent[0] > 60_000) sent.shift();
+      if (sent.length >= SEND_PER_MIN) throw new BeeperError("短い間に送りすぎ。少し待ってください", 429);
+      sent.push(now);
+      const caption = c.req.query("caption") ?? "";
+      const replyTo = c.req.query("replyTo") || null;
+      const r = await beeper.sendPhoto(chat, c.req.query("name") ?? "photo", data, caption, replyTo);
+      replies?.clear(task.id);
+      tasks!.comment(task.id, `Beeper に写真を送った${r.title ? `（${r.title}）` : ""}${caption.trim() ? `:\n${caption.trim()}` : ""}`, "app");
+      hub.changed();
+      return c.json({ ok: true, task: tasks!.get(task.id), events: tasks!.events(task.id) });
     } catch (e) {
       return fail(e);
     }

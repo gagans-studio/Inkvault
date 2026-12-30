@@ -10,6 +10,7 @@ import { loadReplyInput, saveReplyInput } from "./draft-store";
 import { useAutoGrow } from "./autogrow";
 import { toast } from "./touch";
 import { usePhotoPress } from "./photo-menu";
+import { imageFiles, photoName, shrinkImage } from "./attach";
 import { QUICK_REACTIONS, applyReaction, buildRows, hm, initialOf, mailDate, parseAddress, pieces } from "./reply-view";
 
 interface Draft {
@@ -162,6 +163,42 @@ export function TaskReply({ taskId, onSent }: { taskId: number; onSent: (r: { ta
     });
   };
 
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [photoBusy, setPhotoBusy] = useState(false);
+  /** 写真を縮めて、そのまま Beeper に送る（入力欄の文があれば添える）。送れなければ通知して、文は入力欄に残す */
+  const sendPhotos = async (fs: File[]) => {
+    if (!fs.length || photoBusy) return;
+    setPhotoBusy(true);
+    setError(null);
+    const caption = text.trim();
+    const rep = replying;
+    let first = true;
+    try {
+      for (const f of fs) {
+        const blob = await shrinkImage(f);
+        const q = new URLSearchParams({ name: photoName(f) });
+        if (first && caption) q.set("caption", caption);
+        if (first && rep) q.set("replyTo", rep.id);
+        const r = await json<{ task: AppTask; events: AppTaskEvent[] }>(await fetch(`/api/apptasks/${taskId}/reply-photo?${q}`, { method: "POST", body: blob }));
+        if (first && caption) {
+          setText("");
+          dirty.current = false;
+          setReplying(null);
+        }
+        first = false;
+        onSent(r);
+      }
+      toast(fs.length > 1 ? `写真を ${fs.length} 枚送りました` : "写真を送りました");
+      void load();
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      setError(msg);
+      toast(`写真を送れませんでした: ${msg}`, "error");
+    } finally {
+      setPhotoBusy(false);
+    }
+  };
+
   const send = () => {
     const t = text.trim();
     if (!t) return;
@@ -294,6 +331,19 @@ export function TaskReply({ taskId, onSent }: { taskId: number; onSent: (r: { ta
         </div>
       )}
       <div className="flex flex-none items-end gap-2">
+        {!isMail && (
+          <>
+            <input ref={fileRef} type="file" accept="image/*" multiple hidden onChange={(e) => { const fs = imageFiles(e.target.files); e.target.value = ""; void sendPhotos(fs); }} />
+            <button onClick={() => fileRef.current?.click()} disabled={photoBusy} aria-label="写真を送る" title="写真を送る（撮る・選ぶ。入力欄の文は添えます）" className="flex size-10 flex-none items-center justify-center rounded-full border border-line-2 text-ink-2 hover:border-ink disabled:opacity-50">
+              {photoBusy ? <span className="size-4 animate-spin rounded-full border-2 border-line-2 border-t-ink" /> : (
+                <svg width={18} height={18} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M4 8h3l1.5-2h7L17 8h3v11H4z" />
+                  <circle cx="12" cy="13" r="3.2" />
+                </svg>
+              )}
+            </button>
+          </>
+        )}
         <textarea
           ref={inputRef}
           value={text}
