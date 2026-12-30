@@ -8,6 +8,7 @@ import { json } from "./memo-light";
 import { mediaKind, plainText, typeLabel, type ReplyAttachment, type ReplyMessage } from "../shared/beeper-chat";
 import { loadReplyInput, saveReplyInput } from "./draft-store";
 import { useAutoGrow } from "./autogrow";
+import { toast } from "./touch";
 import { QUICK_REACTIONS, applyReaction, buildRows, hm, pieces } from "./reply-view";
 
 interface Draft {
@@ -42,8 +43,7 @@ export function TaskReply({ taskId, onSent }: { taskId: number; onSent: (r: { ta
   const inputRef = useRef<HTMLTextAreaElement>(null);
   useAutoGrow(inputRef, text, 2, 6);
   const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [done, setDone] = useState(() => (typeof localStorage === "undefined" ? true : localStorage.getItem(DONE_KEY) !== "0"));
+    const [done, setDone] = useState(() => (typeof localStorage === "undefined" ? true : localStorage.getItem(DONE_KEY) !== "0"));
   /** 入力欄に入れた最新の案の時刻（エージェントの案だけ数える）と、オーナーが手を入れたか */
   const applied = useRef(0);
   const dirty = useRef(!!kept.current);
@@ -133,29 +133,57 @@ export function TaskReply({ taskId, onSent }: { taskId: number; onSent: (r: { ta
     setReacts((r) => r.filter((x) => !(x.msgId === msgId && x.emoji === emoji && x.on === on)));
   };
 
-  const send = async () => {
+  /** 送れなかった発言（再送か、入力欄に戻すかを選んでもらう） */
+  const [failed, setFailed] = useState<{ id: string; text: string; replyTo: string | null; done: boolean; error: string }[]>([]);
+  /** 送る順を守るための列（前の送信が終わってから次を送る） */
+  const chain = useRef<Promise<void>>(Promise.resolve());
+  const latestRef = useRef({ onSent, load });
+  latestRef.current = { onSent, load };
+
+  /** 裏で送る。入力欄はすぐ空け、仮の発言を出す。届かなかったときは通知して、完了にもしない（サーバーは送れたときだけ完了にする） */
+  const deliver = (item: { id: string; text: string; replyTo: string | null; done: boolean }) => {
+    chain.current = chain.current.then(async () => {
+      try {
+        const r = await json<{ task: AppTask; events: AppTaskEvent[] }>(
+          await fetch(`/api/apptasks/${taskId}/reply`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: item.text, done: item.done, ...(item.replyTo ? { replyTo: item.replyTo } : {}) }) }),
+        );
+        latestRef.current.onSent(r);
+        void latestRef.current.load();
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        // 仮の発言を外して、送れなかった一覧へ。この画面を離れていても通知は出る
+        setPending((p) => p.filter((x) => x.id !== item.id));
+        setFailed((f) => [...f, { ...item, error: msg }]);
+        toast(`返信を送れませんでした: ${msg}`, "error");
+      }
+    });
+  };
+
+  const send = () => {
     const t = text.trim();
-    if (!t || busy) return;
-    setBusy(true);
+    if (!t) return;
+    if (saveTimer.current) clearTimeout(saveTimer.current);
     setError(null);
-    try {
-      if (saveTimer.current) clearTimeout(saveTimer.current);
-      const r = await json<{ task: AppTask; events: AppTaskEvent[] }>(
-        await fetch(`/api/apptasks/${taskId}/reply`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: t, done, ...(replying ? { replyTo: replying.id } : {}) }) }),
-      );
-      setPending((p) => [...p, { id: `local-${Date.now()}`, sender: "", mine: true, text: t, at: new Date().toISOString(), type: "TEXT", replyTo: replying, reactions: [], attachments: [] }]);
-      setReplying(null);
-      setText("");
-      dirty.current = false;
-      applied.current = Date.now();
-      setFresh(null);
-      onSent(r);
-      void load();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setBusy(false);
-    }
+    const id = `local-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const rep = replying;
+    setPending((p) => [...p, { id, sender: "", mine: true, text: t, at: new Date().toISOString(), type: "TEXT", replyTo: rep, reactions: [], attachments: [] }]);
+    setReplying(null);
+    setText("");
+    dirty.current = false;
+    applied.current = Date.now();
+    setFresh(null);
+    deliver({ id, text: t, replyTo: rep?.id ?? null, done });
+  };
+
+  const retry = (f: (typeof failed)[number]) => {
+    setFailed((x) => x.filter((y) => y.id !== f.id));
+    setPending((p) => [...p, { id: f.id, sender: "", mine: true, text: f.text, at: new Date().toISOString(), type: "TEXT", replyTo: null, reactions: [], attachments: [] }]);
+    deliver(f);
+  };
+  const restore = (f: (typeof failed)[number]) => {
+    setFailed((x) => x.filter((y) => y.id !== f.id));
+    setText(text.trim() ? `${text}\n${f.text}` : f.text);
+    dirty.current = true;
   };
 
   if (!view) return <div className="py-6 text-center text-[12.5px] text-mute">読み込み中…</div>;
@@ -213,6 +241,17 @@ export function TaskReply({ taskId, onSent }: { taskId: number; onSent: (r: { ta
         )}
       </div>
       {view.error && view.messages.length > 0 && <div className="flex-none pb-1 text-[11.5px] text-mute">やり取りの更新に失敗: {view.error}</div>}
+      {failed.map((f) => (
+        <div key={f.id} role="alert" className="mb-2 flex-none rounded-lg border border-orange bg-orange-soft px-3 py-2 text-[12.5px] text-orange-ink">
+          <div className="font-semibold">送れませんでした（タスクは完了にしていません）</div>
+          <div className="line-clamp-2 whitespace-pre-wrap break-words">{f.text}</div>
+          <div className="text-[11.5px] opacity-80">{f.error}</div>
+          <div className="mt-1 flex gap-3">
+            <button onClick={() => retry(f)} className="min-h-8 font-semibold underline">もう一度送る</button>
+            <button onClick={() => restore(f)} className="min-h-8 underline">入力欄に戻す</button>
+          </div>
+        </div>
+      ))}
       {error && (
         <div role="alert" className="mb-2 flex-none rounded-lg bg-chip px-3 py-2 text-[12.5px] text-ink-2">
           {error}
@@ -266,14 +305,10 @@ export function TaskReply({ taskId, onSent }: { taskId: number; onSent: (r: { ta
           aria-label="返信を書く"
           className="min-h-10 min-w-0 flex-1 resize-none overflow-hidden rounded-[20px] border border-line-2 bg-paper px-4 py-2 text-[14px] leading-snug text-ink outline-none placeholder:text-mute focus:border-ink"
         />
-        <button onClick={() => void send()} disabled={!text.trim() || busy} aria-label={`${sendTo}に送る`} title={`${sendTo}に送る`} className="flex size-10 flex-none items-center justify-center rounded-full bg-ink text-paper disabled:bg-line-2">
-          {busy ? (
-            <span className="size-4 animate-spin rounded-full border-2 border-paper border-t-transparent" />
-          ) : (
-            <svg width={18} height={18} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M12 19V5M5 12l7-7 7 7" />
-            </svg>
-          )}
+        <button onClick={() => void send()} disabled={!text.trim()} aria-label={`${sendTo}に送る`} title={`${sendTo}に送る`} className="flex size-10 flex-none items-center justify-center rounded-full bg-ink text-paper disabled:bg-line-2">
+          <svg width={18} height={18} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M12 19V5M5 12l7-7 7 7" />
+          </svg>
         </button>
       </div>
     </div>

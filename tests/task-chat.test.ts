@@ -12,6 +12,17 @@ import { applyChatEvent, CONTEXT_CLOSE, CONTEXT_OPEN, hasContext, itemsFromMessa
 describe("出来事から項目を組み立てる", () => {
   const run = (evs: [string, Record<string, unknown>][]) => evs.reduce<ChatItem[]>((a, [type, data]) => applyChatEvent(a, { type, data }), []);
 
+  test("先に出した仮の発言は、user.message が来たら本物になり、二重に出ない", () => {
+    const pending: ChatItem[] = [{ kind: "user", text: "進めて", pending: true, lid: "l1" }];
+    const items = applyChatEvent(pending, { type: "user.message", data: { text: "進めて" } });
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ kind: "user", text: "進めて" });
+    expect((items[0] as { pending?: boolean; lid?: string }).pending).toBeUndefined();
+    expect((items[0] as { lid?: string }).lid).toBeUndefined();
+    // 文が違えば、仮のものは残して足す
+    expect(applyChatEvent(pending, { type: "user.message", data: { text: "別の発言" } })).toHaveLength(2);
+  });
+
   test("考え中・本文・道具・最後の返事が、順番どおりに並ぶ", () => {
     const items = run([
       ["user.message", { text: "進めて" }],

@@ -4,6 +4,7 @@
 
 ## 4.1「整える」（開発中）
 
+- chat の送信を、押したらすぐ画面に出して裏で送るようにした（送信ボタンがぐるぐるして待たされない）。chat カード（Beeper・メール）は、送れなかったときだけ通知を出して「もう一度送る」「入力欄に戻す」を出し、タスクは完了にしない。agent カードでたまに発言が消えていたのを直した（原因: サーバーが作り直されると出来事の通し番号が 0 から数え直しになるのに、画面が古い番号のまま待っていて、新しい出来事が届かなかった。番号が戻ったら履歴を読み直してつなぎ直す／取り直した履歴に送った発言が無ければ残す）。
 - vault に、エイリアスの欄を足した（メモ・タスクと同じ。サーバーは対応済みで、画面だけ無かった）。vault の一覧の項目を長押し（PC は右クリック）すると、開く・ピン留め・番号コピー・アーカイブ・削除のメニューが出る。タスクの agent の付箋は、会話の数字と「新規セッション」を相手の名前と同じ段の右に横並びにして、縦の高さを会話に回した。
 - Beeper の未読の取り込みで、自前の Messenger のチャットの題が「（meta）」になっていたのを「（Messenger）」にした。ネットワーク名は inkvault-beeper が、アカウント名（sh-messenger_… など）から Messenger / Facebook / Instagram に直して返す。本番は deploy/beeper/install.sh の再実行が要る（Beeper 内製化 TOH-1745）
 - root 作業の承認の部品（inkvault-rootd・rootreq）を、リポジトリと setup.sh と CI から取り除いた。承認の画面はすでに無く、依頼を受ける先も要らなくなったため。root が要る変更は、自動デプロイが止めて知らせ、管理者が手で入れる。本番では inkvault-rootd の停止と、/usr/local/sbin/inkvault-rootd・/usr/local/bin/rootreq・/etc/systemd/system/inkvault-rootd.service・/etc/inkvault-rootd・/var/lib/inkvault-rootd・/var/log/inkvault-rootd の削除が要る
