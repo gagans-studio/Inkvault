@@ -10,7 +10,7 @@ import { attribute } from "./memo-authorship";
 import { MemoCount } from "./MemoCount";
 import { Icon, ago } from "./ui";
 import { json, AliasIcon, FolderIcon, TagIcon } from "./memo-light";
-import { AliasField, TagField, ProjectField, BodyEditor, MdInsertButton } from "./memo-fields";
+import { AliasField, TagField, ProjectField, BodyEditor, MdInsertButton, insertPhotos } from "./memo-fields";
 import { hashQuery, listHref } from "./Memos";
 import { Skeleton } from "./loading";
 import { memoList, memoSync } from "./memo-db";
@@ -535,6 +535,7 @@ export function MemoPage({ id: initialId }: { id: number | "new" }) {
                   viewRef={viewRef}
                   autoFocus={initialId === "new"}
                   readOnly={archived}
+                  photo={{ kind: "memo", owner: () => String(idRef.current ?? "new") }}
                   makeTask={async (title) => {
                     // このメモのプロジェクト・タグを付けたタスクを作り、本文にも [[番号]] を書く（書くのはエディタ）
                     const d = latest.current;
@@ -617,9 +618,9 @@ export function MemoPage({ id: initialId }: { id: number | "new" }) {
         {/* Markdown の差し込み（押す＝リスト、長押し＝ほかの形）。カーソルの位置に入れる。左は文字数（長押しで数え方を変える） */}
         {draft && !archived && (
           <div className="pointer-events-none fixed bottom-[max(env(safe-area-inset-bottom),20px)] right-5 z-10">
-            <div className="pointer-events-auto flex items-center gap-2">
+            <div className="pointer-events-auto flex items-end gap-2">
               <MemoCount body={draft.body} />
-              <MdInsertButton onPick={(k) => viewRef.current && insertMarkdown(viewRef.current, k)} />
+              <MdInsertButton onPick={(k) => viewRef.current && insertMarkdown(viewRef.current, k)} onPhotos={archived ? undefined : (fs) => viewRef.current && void insertPhotos(viewRef.current, fs, "memo", String(idRef.current ?? "new"))} />
             </div>
           </div>
         )}

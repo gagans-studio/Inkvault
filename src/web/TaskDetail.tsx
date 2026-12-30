@@ -6,7 +6,7 @@ import type { EditorView } from "@codemirror/view";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AppTask, AppTaskEvent, AppTaskLinks, AppTaskList, MemoSummary, Snapshot } from "../shared/types";
 import { AliasIcon, FolderIcon, ProjectGlyph, json, useProjectEmojis } from "./memo-light";
-import { AliasField, BodyEditor, MdInsertButton, TagField } from "./memo-fields";
+import { AliasField, BodyEditor, insertPhotos, MdInsertButton, TagField } from "./memo-fields";
 import { insertMarkdown } from "./live-preview";
 import { Icon, ago } from "./ui";
 import { STATUS_LABEL, SOURCE_LABEL, taskDot, dueLabel, DUE_CLS, TaskRow, CheckDot } from "./TaskRow";
@@ -400,12 +400,12 @@ export function TaskDetail({ id, snap, onChanged, onBack }: { id: number; snap: 
                   blurTimer.current = setTimeout(() => setBodyFocused(false), 250);
                 }}
               >
-                <BodyEditor initial={task.body} onChange={(body) => edit({ body })} viewRef={viewRef} autoFocus={false} readOnly={false} minClass="min-h-[96px] [&_.cm-content]:!pb-6" hint="メモ・手順（Markdown）" />
+                <BodyEditor initial={task.body} onChange={(body) => edit({ body })} viewRef={viewRef} autoFocus={false} readOnly={false} minClass="min-h-[96px] [&_.cm-content]:!pb-6" hint="メモ・手順（Markdown）" photo={{ kind: "task", owner: () => String(id) }} />
               </div>
               {(bodyFocused || mdMenu) && (
                 <div className="pointer-events-none fixed bottom-[max(env(safe-area-inset-bottom),20px)] right-5 z-10">
                   <div className="pointer-events-auto">
-                    <MdInsertButton onPick={(k) => viewRef.current && insertMarkdown(viewRef.current, k)} onOpenChange={setMdMenu} />
+                    <MdInsertButton onPick={(k) => viewRef.current && insertMarkdown(viewRef.current, k)} onOpenChange={setMdMenu} onPhotos={(fs) => viewRef.current && void insertPhotos(viewRef.current, fs, "task", String(id))} />
                   </div>
                 </div>
               )}

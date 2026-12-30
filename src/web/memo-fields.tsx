@@ -6,7 +6,8 @@ import { memoExtensions, type MdKind } from "./live-preview";
 import { Glyph } from "./sheet";
 import { tagRows } from "./tag-tree";
 import { normalizeAliases, splitAliasInput } from "../shared/aliases";
-import { useLongPress } from "./touch";
+import { toast, useLongPress } from "./touch";
+import { imageFiles, uploadImage } from "./attach";
 
 export { json, FolderIcon, TagIcon } from "./memo-light";
 
@@ -255,6 +256,26 @@ export function AliasField({ aliases, onChange, readOnly }: { aliases: string[];
   );
 }
 
+/** 写真を縮めて入れ、カーソルの位置に Markdown を差し込む。失敗は知らせるだけ（本文は触らない） */
+export async function insertPhotos(view: EditorView, files: File[], kind: string, owner: string): Promise<void> {
+  const list = imageFiles(files);
+  for (const f of list) {
+    const t = toast(list.length > 1 ? `写真を入れています（${f.name || "写真"}）…` : "写真を入れています…", "ok");
+    try {
+      const md = await uploadImage(f, kind, owner);
+      if (!view.dom.isConnected) return;
+      const r = view.state.selection.main;
+      const doc = view.state.doc;
+      const before = r.from > 0 && doc.sliceString(r.from - 1, r.from) !== "\n" ? "\n" : "";
+      const insert = `${before}${md}\n`;
+      view.dispatch({ changes: { from: r.from, to: r.to, insert }, selection: { anchor: r.from + insert.length } });
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "写真を入れられませんでした", "error");
+    }
+    void t;
+  }
+}
+
 /** Markdown の本文のエディタ（ライブプレビュー） */
 export function BodyEditor({
   initial,
@@ -266,6 +287,7 @@ export function BodyEditor({
   hint = "書きはじめる…",
   makeTask = null,
   vaultLinks = false,
+  photo = null,
 }: {
   initial: string;
   onChange: (t: string) => void;
@@ -278,8 +300,12 @@ export function BodyEditor({
   makeTask?: ((title: string) => Promise<string | null>) | null;
   /** vault の中: [[VAULT-3]] で別の項目に繋げる */
   vaultLinks?: boolean;
+  /** 写真を貼り付け・ドロップできるようにする（置き場所の種類と、いまの持ち主の番号） */
+  photo?: { kind: string; owner: () => string } | null;
 }) {
   const host = useRef<HTMLDivElement>(null);
+  const photoRef = useRef(photo);
+  photoRef.current = photo;
   const changeRef = useRef(onChange);
   changeRef.current = onChange;
   const makeRef = useRef(makeTask);
@@ -287,7 +313,25 @@ export function BodyEditor({
   useEffect(() => {
     const view = new EditorView({
       parent: host.current!,
-      state: EditorState.create({ doc: initial, extensions: [memoExtensions((t) => changeRef.current(t), hint, makeTask ? (title) => makeRef.current?.(title) ?? Promise.resolve(null) : null, vaultLinks), EditorView.editable.of(!readOnly)] }),
+      state: EditorState.create({ doc: initial, extensions: [memoExtensions((t) => changeRef.current(t), hint, makeTask ? (title) => makeRef.current?.(title) ?? Promise.resolve(null) : null, vaultLinks), EditorView.editable.of(!readOnly), EditorView.domEventHandlers({
+        // 写真の貼り付け・ドロップ（文字や写真でないものは、いつもの動きのまま）
+        paste: (e, v) => {
+          const p = photoRef.current;
+          const files = imageFiles(e.clipboardData?.files);
+          if (!p || readOnly || !files.length) return false;
+          e.preventDefault();
+          void insertPhotos(v, files, p.kind, p.owner());
+          return true;
+        },
+        drop: (e, v) => {
+          const p = photoRef.current;
+          const files = imageFiles(e.dataTransfer?.files);
+          if (!p || readOnly || !files.length) return false;
+          e.preventDefault();
+          void insertPhotos(v, files, p.kind, p.owner());
+          return true;
+        },
+      })] }),
     });
     viewRef.current = view;
     if (autoFocus) view.focus();
@@ -316,7 +360,8 @@ const MD_KINDS: { kind: MdKind; mark: string; label: string }[] = [
 ];
 
 /** メモ・タスクの本文の右下のボタン。押すとリスト、長押しで形を選ぶメニュー */
-export function MdInsertButton({ onPick, onOpenChange }: { onPick: (k: MdKind) => void; onOpenChange?: (open: boolean) => void }) {
+export function MdInsertButton({ onPick, onOpenChange, onPhotos }: { onPick: (k: MdKind) => void; onOpenChange?: (open: boolean) => void; /** あれば、カメラ・写真のボタンを上に出す */ onPhotos?: (files: File[]) => void }) {
+  const file = useRef<HTMLInputElement>(null);
   const [open, setOpenState] = useState(false);
   const setOpen = (v: boolean) => {
     setOpenState(v);
@@ -326,7 +371,35 @@ export function MdInsertButton({ onPick, onOpenChange }: { onPick: (k: MdKind) =
   // ボタンを押しても本文のカーソル（キーボード）を外さない
   const keepFocus = (e: React.MouseEvent) => e.preventDefault();
   return (
-    <div className="relative">
+    <div className="relative flex flex-col items-end gap-2">
+      {onPhotos && (
+        <>
+          <input
+            ref={file}
+            type="file"
+            accept="image/*"
+            multiple
+            hidden
+            onChange={(e) => {
+              const fs = imageFiles(e.target.files);
+              e.target.value = "";
+              if (fs.length) onPhotos(fs);
+            }}
+          />
+          <button
+            onMouseDown={keepFocus}
+            onClick={() => file.current?.click()}
+            aria-label="写真を入れる"
+            title="写真を入れる（撮る・選ぶ）"
+            className="flex size-[44px] select-none items-center justify-center rounded-full bg-panel text-ink-2 shadow-lg"
+          >
+            <svg width={20} height={20} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M4 8h3l1.5-2h7L17 8h3v11H4z" />
+              <circle cx="12" cy="13" r="3.2" />
+            </svg>
+          </button>
+        </>
+      )}
       {open && (
         <>
           <div className="fixed inset-0" onClick={() => setOpen(false)} aria-hidden="true" />

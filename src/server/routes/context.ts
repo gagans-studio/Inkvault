@@ -19,6 +19,7 @@ import type { MailClient } from "../mail";
 import type { BrowserSessions } from "../browser";
 import type { ReplyDrafts } from "../replies";
 import type { ServiceStatus } from "../service-status";
+import type { AttachmentStore } from "../attachments";
 
 /** アプリにつなぐ部品。無いものは、その機能だけ使えない */
 export interface AppServices {
@@ -40,6 +41,8 @@ export interface AppServices {
   habits?: HabitStore;
   webPush?: WebPush;
   feed?: NotifyFeed;
+  /** 添付の写真 */
+  attachments?: AttachmentStore;
   /** つなぎ先（メール・Beeper・エージェント）の様子 */
   status?: ServiceStatus;
   /** エージェントの書き込み（MCP の窓口が使う）。op・引数・書き手の名前 */
