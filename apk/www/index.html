@@ -29,11 +29,10 @@
   #connecting { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; }
   #connecting svg { width: 56px; height: 56px; }
   #connecting .t { stroke: rgb(23 23 26 / 0.12); }
-  #connecting .a { stroke: #fcee0a; }
-  #connecting path.a { stroke: none; fill: #fcee0a; }
-  #connecting .e { stroke: #0d0d0f; opacity: 0.85; }
-  #connecting path.e { stroke: none; fill: #0d0d0f; }
-  @media (prefers-color-scheme: dark) { #connecting .t { stroke: rgb(242 241 236 / 0.14); } #connecting .e { opacity: 0; } }
+  #connecting .a { stroke: #e3c700; }
+  #connecting path.a { stroke: none; fill: #e3c700; }
+  #connecting .e { display: none; }
+  @media (prefers-color-scheme: dark) { #connecting .t { stroke: rgb(242 241 236 / 0.14); } #connecting .a { stroke: #fcee0a; } #connecting path.a { stroke: none; fill: #fcee0a; } }
   #connecting g.spin { transform-origin: 32px 32px; animation: gh-spin 1s linear infinite; }
   #connecting g.drop { transform-origin: 32px 32px; animation: gh-pulse 1.8s ease-in-out infinite; }
   @keyframes gh-spin { to { transform: rotate(360deg); } }

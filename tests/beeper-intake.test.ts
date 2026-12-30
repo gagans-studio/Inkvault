@@ -75,7 +75,7 @@ describe("Beeper の未読をタスクにする", () => {
     expect(t.sourceKey).toBe("7:24833");
     expect(t.kind).toBe("reply");
     expect(t.unread).toBe(true);
-    expect(t.title).toBe("R.Sasaki（LINE）");
+    expect(t.title).toBe("R.Sasaki:明日 大丈夫ですか？（LINE）");
     expect(t.body).toBe("明日\n大丈夫ですか？");
     expect(t.createdBy).toBe("beeper");
     // 画面の返信欄が宛先（チャット 7）を決められる形
@@ -188,14 +188,20 @@ describe("Beeper の未読をタスクにする", () => {
 describe("題と本文", () => {
   test("グループは話した人の名前を頭に、未読が複数なら件数を添える", () => {
     const d = describeChat(chat(1, { kind: "group", title: "旅行", unread: 4, last: { sender: "Sora", text: "集合は9時" } }))!;
-    expect(d.title).toBe("旅行（LINE）");
+    expect(d.title).toBe("旅行/Sora:集合は9時（LINE）");
     expect(d.body).toBe("Sora: 集合は9時\n\n（未読 4 件）");
   });
 
   test("文が無い発言は、種類か添付の印にする。名前の無いチャットにも題を付ける", () => {
-    expect(describeChat(chat(1, { title: "", network: "", last: { text: "", type: "IMAGE", attachments: 1 } }))).toEqual({ title: "（名前なし）", body: "（IMAGE）" });
+    expect(describeChat(chat(1, { title: "", network: "", last: { text: "", type: "IMAGE", attachments: 1 } }))).toEqual({ title: "（名前なし）:（IMAGE）", body: "（IMAGE）" });
     expect(describeChat(chat(1, { last: { text: "", type: "TEXT", attachments: 2 } }))!.body).toBe("（添付）");
     expect(describeChat(chat(1, { last: null }))).toBeNull();
+  });
+
+  test("題にも発言の内容が入る（田中:そういえばだけど（LINE））。長い文は切り、改行は空白にする", () => {
+    expect(describeChat(chat(1, { title: "田中", network: "LINE", last: { text: "そういえばだけど" } }))!.title).toBe("田中:そういえばだけど（LINE）");
+    expect(describeChat(chat(1, { title: "田中", network: "", last: { text: "あ".repeat(40) } }))!.title).toBe(`田中:${"あ".repeat(30)}…`);
+    expect(describeChat(chat(1, { title: "田中", network: "LINE", last: { text: "一行目\n\n二行目" } }))!.title).toBe("田中:一行目 二行目（LINE）");
   });
 
   test("長い文は切る", () => {

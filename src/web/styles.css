@@ -474,11 +474,12 @@ button:not(:disabled):active {
 /* 読み込みのリング（loading.tsx の RingMark。起動画面 index.html も同じ絵）。
    黄は暗い地ではそのまま、明るい地では一段下に黒い縁を敷いて輪郭を立てる。動かすのは transform / opacity だけ */
 .gh-ring-track { stroke: color-mix(in srgb, var(--color-ink) 12%, transparent); }
-.gh-ring-arc { stroke: #fcee0a; }
-.gh-ring-edge { stroke: #0d0d0f; opacity: 0.85; }
-.gh-ring-edge-fill { fill: #0d0d0f; opacity: 0.85; }
-.gh-ring-drop-fill { fill: #fcee0a; }
-:root[data-theme="dark"] .gh-ring-edge, :root[data-theme="dark"] .gh-ring-edge-fill { opacity: 0; }
+/* 黒い縁は無し。明るい地では、縁が無くても見えるよう黄を少し濃くする */
+.gh-ring-arc { stroke: #e3c700; }
+.gh-ring-edge, .gh-ring-edge-fill { display: none; }
+.gh-ring-drop-fill { fill: #e3c700; }
+:root[data-theme="dark"] .gh-ring-arc { stroke: #fcee0a; }
+:root[data-theme="dark"] .gh-ring-drop-fill { fill: #fcee0a; }
 .gh-ring-spin { transform-origin: 32px 32px; animation: gh-spin 1s linear infinite; }
 .gh-ring-drop { transform-origin: 32px 32px; animation: gh-ring-pulse 1.8s ease-in-out infinite; }
 @keyframes gh-ring-pulse { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(0.88); opacity: 0.7; } }

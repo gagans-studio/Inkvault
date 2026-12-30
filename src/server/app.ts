@@ -18,6 +18,7 @@ import { memosRoutes } from "./routes/memos";
 import { projectsRoutes } from "./routes/projects";
 import { habitsRoutes } from "./routes/habits";
 import { pushRoutes } from "./routes/push";
+import { statusRoutes } from "./routes/status";
 import { agentGuard } from "./routes/agent";
 import { mcpRoutes } from "./routes/mcp";
 import { oauthRoutes } from "./routes/oauth";
@@ -58,6 +59,7 @@ export function createApp(cfg: Config, hub: Hub, store: Store, webRoot: string, 
   projectsRoutes(ctx);
   habitsRoutes(ctx);
   pushRoutes(ctx);
+  statusRoutes(ctx);
   mcpRoutes(ctx);
   tokensRoutes(ctx);
   oauthRoutes(ctx);

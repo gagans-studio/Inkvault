@@ -18,6 +18,7 @@ import type { BeeperClient } from "../beeper";
 import type { MailClient } from "../mail";
 import type { BrowserSessions } from "../browser";
 import type { ReplyDrafts } from "../replies";
+import type { ServiceStatus } from "../service-status";
 
 /** アプリにつなぐ部品。無いものは、その機能だけ使えない */
 export interface AppServices {
@@ -39,6 +40,8 @@ export interface AppServices {
   habits?: HabitStore;
   webPush?: WebPush;
   feed?: NotifyFeed;
+  /** つなぎ先（メール・Beeper・エージェント）の様子 */
+  status?: ServiceStatus;
   /** エージェントの書き込み（MCP の窓口が使う）。op・引数・書き手の名前 */
   agentRun?: (op: string, args: Record<string, unknown>, author: string) => unknown | Promise<unknown>;
 }

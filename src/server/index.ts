@@ -1,3 +1,4 @@
+import { ServiceStatus } from "./service-status";
 import { join, relative } from "node:path";
 import { createApp } from "./app";
 import { tailscaleEnv } from "./auth";
@@ -69,6 +70,7 @@ if (browser) {
   // 止めるときは、開いているブラウザも閉じる（プロファイルを残さない）
   for (const sig of ["SIGTERM", "SIGINT"] as const) process.on(sig, () => void browser.closeAll().finally(() => process.exit(0)));
 }
+const status = new ServiceStatus();
 const mail = config.mailCmd.trim() ? new MailClient(config.mailCmd.trim().split(/\s+/)) : undefined;
 // メールの未読を、見回りを待たずにタスクにする（INKVAULT_MAIL_INTAKE_ACCOUNTS があるときだけ。INKVAULT_MAIL_CMD が要る）
 if (mail && config.mailIntakeAccounts.length) {
@@ -80,12 +82,15 @@ if (mail && config.mailIntakeAccounts.length) {
     try {
       const r = await intake.poll();
       for (const e of r.errors) console.warn(`mail-intake: ${e}`);
+      if (r.errors.length) status.fail("mail", r.errors.join(" / "));
+      else status.ok("mail", `${config.mailIntakeAccounts.join("・")} を ${config.mailIntakeMin} 分おきに取り込み中`);
       if (r.created + r.reopened > 0) {
         console.log(`mail-intake: タスク ${r.created} 件・開き直し ${r.reopened} 件${r.deferred ? `（${r.deferred} 件は次の回）` : ""}`);
         hub.changed();
       }
     } catch (e) {
       console.warn(`mail-intake: ${e instanceof Error ? e.message : String(e)}`);
+      status.fail("mail", e instanceof Error ? e.message : String(e));
     } finally {
       polling = false;
     }
@@ -103,13 +108,19 @@ if (beeper && config.beeperIntake) {
     polling = true;
     try {
       const r = await intake.poll();
-      if (r.error) console.warn(`beeper-intake: ${r.error}`);
-      else if (r.created + r.reopened > 0) {
+      if (r.error) {
+        console.warn(`beeper-intake: ${r.error}`);
+        status.fail("beeper", r.error);
+      } else status.ok("beeper", `${config.beeperIntakeMin} 分おきに取り込み中`);
+      if (r.error) {
+        // 失敗は上で記録した
+      } else if (r.created + r.reopened > 0) {
         console.log(`beeper-intake: タスク ${r.created} 件・開き直し ${r.reopened} 件${r.deferred ? `（${r.deferred} 件は次の回）` : ""}`);
         hub.changed();
       }
     } catch (e) {
       console.warn(`beeper-intake: ${e instanceof Error ? e.message : String(e)}`);
+      status.fail("beeper", e instanceof Error ? e.message : String(e));
     } finally {
       polling = false;
     }
@@ -123,7 +134,7 @@ const assignRefs = () => {
 };
 setTimeout(assignRefs, 15_000);
 setInterval(assignRefs, 10 * 60_000);
-const chat = new TaskChat({ url: config.hermesUrl, key: config.hermesKey, keys: config.hermesKeys, defaultAgent: config.hermesDefaultAgent, maxRunMs: config.chatMaxMin * 60_000, maxRuns: config.chatMaxRuns, sessions: new AppSettings(store.db), onReply: (taskId, agent, text, watched) => {
+const chat = new TaskChat({ url: config.hermesUrl, key: config.hermesKey, keys: config.hermesKeys, defaultAgent: config.hermesDefaultAgent, maxRunMs: config.chatMaxMin * 60_000, maxRuns: config.chatMaxRuns, sessions: new AppSettings(store.db), onOutcome: (ok, detail) => (ok ? status.ok("agent", detail) : status.fail("agent", detail)), onReply: (taskId, agent, text, watched) => {
     tasks.markUnread(taskId);
     const t = tasks.get(taskId);
     if (t && !watched) feed.add(replyNotice(config, t, agent, text));
@@ -141,7 +152,10 @@ const chat = new TaskChat({ url: config.hermesUrl, key: config.hermesKey, keys: 
     else if (t) feed.add(approvalNotice(config, t, agent, requestId, what));
   } });
 const ops = new AgentOps(memos, tasks, () => hub.changed(), habits, agentProfiles, projects, replies, browser ?? null, chat);
-const app = createApp(config, hub, store, webRoot, { chat, beeper, mail, browser, replies, shares, agentRun: (op, args, author) => ops.run(op, args, author), memos, vault, tasks, habits, webPush, projects, feed });
+status.enable("mail", !!mail && config.mailIntakeAccounts.length > 0, "取り込みの設定が無い");
+status.enable("beeper", !!beeper && config.beeperIntake, "取り込みの設定が無い");
+status.enable("agent", chat.enabled, "エージェントの鍵が無い");
+const app = createApp(config, hub, store, webRoot, { chat, beeper, mail, browser, replies, shares, status, agentRun: (op, args, author) => ops.run(op, args, author), memos, vault, tasks, habits, webPush, projects, feed });
 
 export default {
   hostname: config.host,

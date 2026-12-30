@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { Badge, Icon, MENU, useBadges } from "./ui";
 import { haptic } from "./touch";
 import { isTasksScreen, SettingsGear } from "./pagehead";
-import { useLinkDown } from "./link-state";
+import { StatusHub } from "./status-hub";
 
 const LONG_MS = 220; // 長押しの長さ。普通の押し（〜150ms）とは分け、OS の長押し（約500ms）より先に出す
 const R0 = 36; // 内側の輪の内側（中心のボタンの外）
@@ -158,7 +158,6 @@ function Radial({ center, hot, sticky, onPick, onClose }: { center: { x: number;
 
 export function TopBar({ online }: { online: boolean }) {
   const hash = useHash();
-  const linkDown = useLinkDown();
   const b = useBadges();
   const here = MENU.find((m) => inSection(hash, m));
   const [radial, setRadial] = useState<{ x: number; y: number; sticky: boolean } | null>(null);
@@ -188,12 +187,7 @@ export function TopBar({ online }: { online: boolean }) {
         <span className="truncate">{here?.label ?? "Tasks"}</span>
       </a>
       <div className="ml-auto flex items-center gap-0.5">
-        {linkDown && (
-          <a href="#/settings" title="通知のつなぎが切れています。Tailscale を確かめてください" aria-label="通知: 切断中" className="mr-1 flex h-6 items-center rounded-full bg-orange px-2 text-[11px] font-bold text-white no-underline">
-            通知: 切断中
-          </a>
-        )}
-        {!online && <span title="接続を待っています" aria-label="接続を待っています" className="mr-1 flex size-6 items-center justify-center rounded-full bg-orange text-[12px] font-bold text-white">!</span>}
+        <StatusHub online={online} />
         <a href="#/search" aria-label="Search" title="Search" className="flex size-10 items-center justify-center rounded-full text-ink-2 hover:bg-chip">
           <Icon name="search" size={19} />
         </a>
