@@ -1,4 +1,5 @@
 import { ServiceStatus } from "./service-status";
+import { AttachmentStore } from "./attachments";
 import { join, relative } from "node:path";
 import { createApp } from "./app";
 import { tailscaleEnv } from "./auth";
@@ -49,6 +50,7 @@ hub.start();
 const webRoot = relative(process.cwd(), join(import.meta.dir, "../../dist/web")) || ".";
 config.ownerName = new AppSettings(store.db).get("owner") ?? config.ownerName;
 const shares = new ShareStore(join(config.dataDir, "shares"));
+const attachments = new AttachmentStore(store.db, join(config.dataDir, "attachments"));
 setInterval(() => shares.sweep(), 3600_000);
 const memos = new MemoStore(store.db);
 const vault = new MemoStore(store.db, "vault");
@@ -155,7 +157,7 @@ const ops = new AgentOps(memos, tasks, () => hub.changed(), habits, agentProfile
 status.enable("mail", !!mail && config.mailIntakeAccounts.length > 0, "取り込みの設定が無い");
 status.enable("beeper", !!beeper && config.beeperIntake, "取り込みの設定が無い");
 status.enable("agent", chat.enabled, "エージェントの鍵が無い");
-const app = createApp(config, hub, store, webRoot, { chat, beeper, mail, browser, replies, shares, status, agentRun: (op, args, author) => ops.run(op, args, author), memos, vault, tasks, habits, webPush, projects, feed });
+const app = createApp(config, hub, store, webRoot, { chat, beeper, mail, browser, replies, shares, status, attachments, agentRun: (op, args, author) => ops.run(op, args, author), memos, vault, tasks, habits, webPush, projects, feed });
 
 export default {
   hostname: config.host,

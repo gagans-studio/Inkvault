@@ -524,10 +524,10 @@ function build(state: EditorState): DecorationSet {
           return false;
         }
         case "Image": {
-          // カーソルの無い行では写真に。https の URL だけ（http は画面の守りで止まる）
+          // カーソルの無い行では写真に。https の URL と、このアプリの添付（/api/attachments/…）だけ（http は画面の守りで止まる）
           const url = n.node.getChild("URL");
           const src = url ? doc.sliceString(url.from, url.to) : "";
-          if (isActive(from, to) || !/^https:\/\//i.test(src)) {
+          if (isActive(from, to) || !/^(https:\/\/|\/api\/attachments\/[0-9a-f]{24}$)/i.test(src)) {
             deco.push(mark("cm-lp-link-raw").range(from, to));
             return false;
           }
