@@ -117,7 +117,6 @@ if (beeper && config.beeperIntake) {
   setTimeout(pollBeeper, 20_000);
   setInterval(pollBeeper, config.beeperIntakeMin * 60_000);
 }
-const ops = new AgentOps(memos, tasks, () => hub.changed(), habits, agentProfiles, projects, replies, browser ?? null);
 // 番号の無いタスク（番号を付ける仕組みの前に作られたもの）に番号を付ける
 const assignRefs = () => {
   if (tasks.assignRefs() > 0) hub.changed();
@@ -141,6 +140,7 @@ const chat = new TaskChat({ url: config.hermesUrl, key: config.hermesKey, keys: 
     if (what === null) feed.clear(approvalKey(requestId));
     else if (t) feed.add(approvalNotice(config, t, agent, requestId, what));
   } });
+const ops = new AgentOps(memos, tasks, () => hub.changed(), habits, agentProfiles, projects, replies, browser ?? null, chat);
 const app = createApp(config, hub, store, webRoot, { chat, beeper, mail, browser, replies, shares, agentRun: (op, args, author) => ops.run(op, args, author), memos, vault, tasks, habits, webPush, projects, feed });
 
 export default {

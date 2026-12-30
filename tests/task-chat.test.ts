@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { AgentOps } from "../src/server/agent-ops";
 import { createApp } from "../src/server/app";
 import { config as base, hermesKeysFrom } from "../src/server/config";
 import { Hub } from "../src/server/hub";
@@ -246,6 +247,23 @@ describe("タスクの会話（Hermes の API サーバーにつなぐ）", () =
     const j = (await (await app.request("/api/task-chat/agents")).json()) as { enabled: boolean; agents: unknown[] };
     expect(j).toEqual({ enabled: false, agents: [] });
     expect((await post("mica/send", { text: "hi" })).status).toBe(404);
+  });
+
+  test("task_chat_get: 別のエージェントの会話も読める（自分の会話だけに閉じない）", async () => {
+    const { chat, tasks, t, post } = setup();
+    const got: { type: string }[] = [];
+    chat.subscribe(t.id, "reki", 0, (e) => got.push(e));
+    expect((await post("reki/send", { text: "金額を確認して" })).status).toBe(200);
+    await until(() => got.some((e) => e.type === "run.completed"));
+    const ops = new AgentOps(null as never, tasks, () => {}, null as never, null as never, null as never, null as never, null, chat);
+    const all = (await ops.run("task.chat", { id: t.id }, "hermes/mica")) as { conversations: { agent: string; session: number; messages: { role: string; text: string }[] }[] };
+    const reki = all.conversations.find((c) => c.agent === "reki")!;
+    expect(reki.session).toBe(1);
+    expect(reki.messages[0]).toEqual({ role: "user", text: "金額を確認して" }); // 前提（CONTEXT）は出ない
+    expect(all.conversations.some((c) => c.agent === "mica")).toBe(false); // 話していない相手は出ない
+    const one = (await ops.run("task.chat", { id: t.id, agent: "reki", session: 1, limit: 1 }, "x")) as { conversations: unknown[] };
+    expect(one.conversations).toHaveLength(1);
+    await expect(ops.run("task.chat", { id: t.id, agent: "no-such" }, "x")).rejects.toThrow();
   });
 
   test("前提は会話の最初の発言にだけ付く。2回目以降は付かず、画面の履歴にも出ない", async () => {

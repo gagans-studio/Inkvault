@@ -10,6 +10,7 @@ import { beeperChatOf } from "./beeper";
 import { mailTargetOf } from "./mail";
 import { BrowserError, type BrowserSessions } from "./browser";
 import type { ReplyDrafts } from "./replies";
+import { MAX_SESSIONS, type TaskChat } from "./task-chat";
 import { normalizeStatus, TaskError, type TaskStatus, type TaskStore } from "./tasks";
 
 export class AgentOps {
@@ -25,6 +26,8 @@ export class AgentOps {
     private replies: ReplyDrafts | null = null,
     /** ブラウザカード（開く・閉じるだけ。操作はオーナーが画面から） */
     private browser: BrowserSessions | null = null,
+    /** タスクの agent カードの会話（読むだけ） */
+    private chat: TaskChat | null = null,
   ) {}
 
   run(op: string, a: Record<string, unknown>, author: string): unknown {
@@ -159,6 +162,40 @@ export class AgentOps {
         if (!t) throw new TaskError("このタスクは無い", 404);
         // 返信欄（chat カード）に入っている文。エージェントが読んで書き換えられるように（reply_draft の mode）
         return { ...t, events: tasks.events(t.id), ...(this.replies ? { replyDraft: this.replies.get(t.id) } : {}) };
+      }
+      case "chat": {
+        // agent カード（タスクごとのエージェントとの会話）の中身。ほかのエージェントの会話も読める（齟齬を防ぐため）。読むだけ
+        const chat = this.chat;
+        if (!chat?.enabled) throw new TaskError("agent カードの会話は使えない", 404);
+        const taskId = id();
+        const only = str("agent")?.toLowerCase();
+        const session = Number(a.session) || null;
+        const limit = Math.min(Math.max(Number(a.limit) || 20, 1), 100);
+        const agents = only ? [only] : chat.agentIds();
+        return (async () => {
+          const out: { agent: string; session: number; sessions: number; messages: { role: "user" | "assistant"; text: string }[] }[] = [];
+          const errors: string[] = [];
+          for (const agent of agents) {
+            let count: number;
+            try {
+              count = chat.sessionCount(taskId, agent);
+            } catch (e) {
+              if (only) throw e;
+              continue;
+            }
+            for (let n = 1; n <= Math.min(count, MAX_SESSIONS); n++) {
+              if (session && n !== session) continue;
+              try {
+                const h = await chat.history(taskId, agent, n);
+                const messages = h.items.flatMap((it) => ((it.kind === "user" || it.kind === "assistant") && it.text.trim() ? [{ role: it.kind, text: it.text.length > 2000 ? `${it.text.slice(0, 2000)}…（${it.text.length - 2000} 字省略）` : it.text }] : []));
+                if (messages.length) out.push({ agent, session: n, sessions: count, messages: messages.slice(-limit) });
+              } catch (e) {
+                errors.push(`${agent}~${n}: ${e instanceof Error ? e.message : String(e)}`);
+              }
+            }
+          }
+          return { taskId, conversations: out, ...(errors.length ? { errors } : {}) };
+        })();
       }
       case "find": {
         const src = String(str("source") ?? "").toLowerCase();
