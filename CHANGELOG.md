@@ -4,6 +4,7 @@
 
 ## 4.1「整える」（開発中）
 
+- vault に、エイリアスの欄を足した（メモ・タスクと同じ。サーバーは対応済みで、画面だけ無かった）。vault の一覧の項目を長押し（PC は右クリック）すると、開く・ピン留め・番号コピー・アーカイブ・削除のメニューが出る。タスクの agent の付箋は、会話の数字と「新規セッション」を相手の名前と同じ段の右に横並びにして、縦の高さを会話に回した。
 - Beeper の未読の取り込みで、自前の Messenger のチャットの題が「（meta）」になっていたのを「（Messenger）」にした。ネットワーク名は inkvault-beeper が、アカウント名（sh-messenger_… など）から Messenger / Facebook / Instagram に直して返す。本番は deploy/beeper/install.sh の再実行が要る（Beeper 内製化 TOH-1745）
 - root 作業の承認の部品（inkvault-rootd・rootreq）を、リポジトリと setup.sh と CI から取り除いた。承認の画面はすでに無く、依頼を受ける先も要らなくなったため。root が要る変更は、自動デプロイが止めて知らせ、管理者が手で入れる。本番では inkvault-rootd の停止と、/usr/local/sbin/inkvault-rootd・/usr/local/bin/rootreq・/etc/systemd/system/inkvault-rootd.service・/etc/inkvault-rootd・/var/lib/inkvault-rootd・/var/log/inkvault-rootd の削除が要る
 - タスクの chat で、同じエージェントと新しい会話を始められるようにした（新規セッション）。相手の下の「＋ 新規セッション」で、前の会話はそのまま残し、前提だけを引き継いだ新しい会話を始める。1・2・3…の丸で会話を行き来できる（最後に見ていた会話を覚える）。1タスク・1相手につき20個まで。DB の変更なし

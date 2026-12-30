@@ -86,7 +86,7 @@ export function TaskChat({ taskId, creator }: { taskId: number; creator?: string
   const current = agents.find((a) => a.id === agent) ?? null;
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex flex-none items-center pb-2">
+      <div className="flex flex-none items-center gap-2 pb-2">
         <button
           onClick={() => setPicking((p) => !p)}
           aria-haspopup="listbox"
@@ -112,6 +112,29 @@ export function TaskChat({ taskId, creator }: { taskId: number; creator?: string
             </svg>
           </span>
         </button>
+      {!picking && current && (
+      <div className="flex min-w-0 flex-1 items-center justify-end gap-1.5 overflow-x-auto" role="group" aria-label="会話（セッション）">
+        {Array.from({ length: count }, (_, i) => i + 1).map((n) => (
+          <button
+            key={n}
+            type="button"
+            aria-pressed={n === session}
+            aria-label={`会話 ${n}${n === count ? "（最新）" : ""}`}
+            onClick={() => {
+              setSession(n);
+              rememberSession(localStorage, taskId, current.id, n);
+            }}
+            className={`h-7 min-w-7 flex-none rounded-full border px-2 text-[12px] ${n === session ? "border-ink bg-ink font-semibold text-paper" : "border-line text-ink-2 hover:bg-chip"}`}
+          >
+            {n}
+          </button>
+        ))}
+        <button type="button" aria-label="新規セッション（新しい会話を始める）" onClick={() => void startNew()} className="h-7 flex-none whitespace-nowrap rounded-full border border-dashed border-line-2 px-2.5 text-[12px] text-ink-2 hover:bg-chip">
+          ＋ 新規セッション
+        </button>
+        {newErr && <span role="alert" className="text-[12px] text-orange">{newErr}</span>}
+      </div>
+      )}
       </div>
       {picking || !current ? (
         <ul role="listbox" aria-label="話す相手" className="m-0 flex min-h-0 flex-1 list-none flex-col gap-1.5 overflow-y-auto p-0">
@@ -133,27 +156,6 @@ export function TaskChat({ taskId, creator }: { taskId: number; creator?: string
         </ul>
       ) : (
         <>
-          <div className="flex flex-none flex-wrap items-center gap-1.5 pb-2" role="group" aria-label="会話（セッション）">
-            {Array.from({ length: count }, (_, i) => i + 1).map((n) => (
-              <button
-                key={n}
-                type="button"
-                aria-pressed={n === session}
-                aria-label={`会話 ${n}${n === count ? "（最新）" : ""}`}
-                onClick={() => {
-                  setSession(n);
-                  rememberSession(localStorage, taskId, current.id, n);
-                }}
-                className={`h-7 min-w-7 rounded-full border px-2 text-[12px] ${n === session ? "border-ink bg-ink font-semibold text-paper" : "border-line text-ink-2 hover:bg-chip"}`}
-              >
-                {n}
-              </button>
-            ))}
-            <button type="button" aria-label="新規セッション（新しい会話を始める）" onClick={() => void startNew()} className="h-7 rounded-full border border-dashed border-line-2 px-2.5 text-[12px] text-ink-2 hover:bg-chip">
-              ＋ 新規セッション
-            </button>
-            {newErr && <span role="alert" className="text-[12px] text-orange">{newErr}</span>}
-          </div>
           <Conversation key={`${taskId}:${current.id}:${session}`} taskId={taskId} agent={current.id} session={session} />
         </>
       )}

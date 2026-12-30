@@ -8,12 +8,13 @@ import { vaultRef } from "../shared/memo-ref";
 import type { Memo, MemoList, MemoSummary } from "../shared/types";
 import { Loader, Skeleton } from "./loading";
 import { BusyVeil, ing } from "./dots";
-import { BodyEditor, ProjectField, TagField, MdInsertButton } from "./memo-fields";
-import { json, FolderIcon, TagIcon } from "./memo-light";
+import { AliasField, BodyEditor, ProjectField, TagField, MdInsertButton } from "./memo-fields";
+import { json, AliasIcon, FolderIcon, TagIcon } from "./memo-light";
 import { LockIcon } from "./memo-badge";
 import * as vault from "./memo-vault";
 import { insertMarkdown } from "./live-preview";
 import { PageHead } from "./pagehead";
+import { VaultLink } from "./pjmenus";
 import { SetupSheet, Sheet, UnlockPanel, secretWarning, useUnlocked } from "./SecretMemo";
 import { Glyph, useConfirm } from "./sheet";
 import { CopyRef, toast } from "./touch";
@@ -29,6 +30,7 @@ interface Draft {
   body: string;
   project: string;
   tags: string[];
+  aliases: string[];
 }
 
 type SaveState = "idle" | "dirty" | "saving" | "saved" | "error";
@@ -39,7 +41,7 @@ function VaultEditor({ id: initialId, kind, templateId, onSaved }: { id: number 
   const unlocked = useUnlocked();
   const { ask, node: confirmNode } = useConfirm();
   const [item, setItem] = useState<Memo | null>(null);
-  const [draft, setDraft] = useState<Draft | null>(initialId === "new" && templateId === null ? { title: "", body: "", project: "", tags: [] } : null);
+  const [draft, setDraft] = useState<Draft | null>(initialId === "new" && templateId === null ? { title: "", body: "", project: "", tags: [], aliases: [] } : null);
   const [open, setOpen] = useState(initialId === "new" && templateId === null); // 本文を開けているか
   const [editorKey, setEditorKey] = useState(0);
   const [save, setSave] = useState<SaveState>("idle");
@@ -60,7 +62,7 @@ function VaultEditor({ id: initialId, kind, templateId, onSaved }: { id: number 
   const plain = itemKind === "template"; // テンプレートは平文（鍵なしで作る・直す）
 
   const apply = useCallback((m: Memo | null, body: string, isOpen: boolean, base?: Partial<Draft>) => {
-    const d: Draft = { title: m?.title ?? base?.title ?? "", body, project: m?.project ?? base?.project ?? "", tags: m?.tags ?? base?.tags ?? [] };
+    const d: Draft = { title: m?.title ?? base?.title ?? "", body, project: m?.project ?? base?.project ?? "", tags: m?.tags ?? base?.tags ?? [], aliases: m?.aliases ?? base?.aliases ?? [] };
     latest.current = d;
     openRef.current = isOpen;
     setOpen(isOpen);
@@ -104,7 +106,7 @@ function VaultEditor({ id: initialId, kind, templateId, onSaved }: { id: number 
         const t = await json<Memo>(await fetch(`/api/vault/${templateId}`));
         const body = t.body; // テンプレートは平文。保存のときに、新しい項目として暗号化する
         if (!alive) return;
-        apply(null, body, true, { title: t.title ? t.title.replace(/テンプレート$/, "").trim() : "", project: t.project ?? "", tags: t.tags });
+        apply(null, body, true, { title: t.title ? t.title.replace(/テンプレート$/, "").trim() : "", project: t.project ?? "", tags: t.tags, aliases: t.aliases ?? [] });
         dirty.current = true;
         setSave("dirty");
         void flushSoon();
@@ -151,7 +153,7 @@ function VaultEditor({ id: initialId, kind, templateId, onSaved }: { id: number 
     try {
       let cur = itemRef.current;
       if (idRef.current === null) {
-        cur = await json<Memo>(await fetch("/api/vault", { method: "POST", headers: jsonHeaders, body: JSON.stringify({ title: d.title, project: d.project, tags: d.tags, kind }) }));
+        cur = await json<Memo>(await fetch("/api/vault", { method: "POST", headers: jsonHeaders, body: JSON.stringify({ title: d.title, project: d.project, tags: d.tags, aliases: d.aliases, kind }) }));
         idRef.current = cur.id;
         itemRef.current = cur;
         setItem(cur);
@@ -160,7 +162,7 @@ function VaultEditor({ id: initialId, kind, templateId, onSaved }: { id: number 
       }
       const body = plain || kind === "template" ? d.body : d.body ? await vault.encrypt(cur!.id, d.body) : "";
       const m = await json<Memo>(
-        await fetch(`/api/vault/${cur!.id}`, { method: "PUT", headers: jsonHeaders, body: JSON.stringify({ title: d.title, body, project: d.project, tags: d.tags, baseUpdatedAt: itemRef.current?.updatedAt }) }),
+        await fetch(`/api/vault/${cur!.id}`, { method: "PUT", headers: jsonHeaders, body: JSON.stringify({ title: d.title, body, project: d.project, tags: d.tags, aliases: d.aliases, baseUpdatedAt: itemRef.current?.updatedAt }) }),
       );
       itemRef.current = m;
       setItem(m);
@@ -299,6 +301,10 @@ function VaultEditor({ id: initialId, kind, templateId, onSaved }: { id: number 
                 <div className="flex items-start gap-3">
                   <span className="flex min-h-8 w-28 flex-none items-center gap-2 text-mute"><TagIcon />タグ</span>
                   <TagField tags={draft.tags} onChange={(tags) => !locked && change({ tags })} suggestions={known?.tags.map((t) => t.name) ?? []} />
+                </div>
+                <div className="flex items-start gap-3">
+                  <span className="flex min-h-8 w-28 flex-none items-center gap-2 text-mute"><AliasIcon />エイリアス</span>
+                  <AliasField aliases={draft.aliases} onChange={(aliases) => !locked && change({ aliases })} readOnly={locked} />
                 </div>
               </div>
               {item && (
@@ -476,7 +482,7 @@ export function VaultPage({ open, query }: { open?: number | "new"; query?: URLS
               <ul className="m-0 list-none p-0">
                 {list?.memos.map((m) => (
                   <li key={m.id}>
-                    <a href={`#/vault/${m.id}`} aria-current={m.id === currentId ? "true" : undefined} className={`flex min-h-12 flex-col justify-center gap-0.5 px-5 py-2 text-ink no-underline hover:bg-chip ${m.id === currentId ? "bg-chip" : ""}`}>
+                    <VaultLink m={m} current={m.id === currentId} onChanged={() => setBump((x) => x + 1)} className={`flex min-h-12 flex-col justify-center gap-0.5 px-5 py-2 text-ink no-underline hover:bg-chip ${m.id === currentId ? "bg-chip" : ""}`}>
                       <span className="flex items-center gap-2">
                         <span className="min-w-0 flex-1 truncate text-[13.5px] font-semibold">{m.title || "無題"}</span>
                         <span className="flex-none text-[11px] tabular-nums text-mute">{ago(m.updatedAt)}</span>
@@ -487,7 +493,7 @@ export function VaultPage({ open, query }: { open?: number | "new"; query?: URLS
                           {m.tags.map((t) => <span key={t} className="rounded-md bg-chip px-1.5 py-px text-ink-2"><span className="text-mute">#</span>{t}</span>)}
                         </span>
                       )}
-                    </a>
+                    </VaultLink>
                   </li>
                 ))}
               </ul>
