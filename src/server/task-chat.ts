@@ -235,6 +235,12 @@ export class TaskChat {
     this.emitQueue(c);
   }
 
+  /** いまの通し番号（サーバーが再起動すると 0 から数え直す。画面が「番号が戻った」ことで再起動に気づく） */
+  seqOf(taskId: number, agent: string, n = 1): number {
+    this.check(agent);
+    return this.conv(taskId, agent, n).seq;
+  }
+
   /** 出来事を受け取る。after より後のものを先に渡し、以降は届くたびに渡す */
   subscribe(taskId: number, agent: string, after: number, cb: Listener, n = 1): () => void {
     this.check(agent);

@@ -27,7 +27,8 @@ export type ChatApproval = {
 };
 
 export type ChatItem =
-  | { kind: "user"; text: string; at?: number }
+  /** pending: 画面が先に出した仮の発言（サーバーの user.message が来たら本物に置き換える）。lid: 送り失敗で外すときの目印 */
+  | { kind: "user"; text: string; at?: number; pending?: boolean; lid?: string }
   | { kind: "assistant"; text: string; streaming: boolean; at?: number }
   | { kind: "thinking"; text: string; streaming: boolean }
   | { kind: "note"; text: string }
@@ -111,8 +112,12 @@ export function applyChatEvent(items: ChatItem[], ev: { type: string; data: Reco
   // run.completed / run.failed / run.cancelled のほか、run.<状態> は全部「終わった」として扱う（run.started はサーバーで外す）
   const type = ev.type.startsWith("run.") && ev.type !== "run.started" && !["run.failed", "run.cancelled", "run.stopped"].includes(ev.type) ? "run.completed" : ev.type;
   switch (type) {
-    case "user.message":
+    case "user.message": {
+      // 先に出した仮の発言があれば、それを本物にする（二重に出さない）
+      const at = items.findLastIndex((it) => it.kind === "user" && it.pending && it.text === str(d.text));
+      if (at >= 0) return closeStreaming(items.map((it, i) => (i === at ? { kind: "user" as const, text: str(d.text), at: Date.now() } : it)));
       return [...closeStreaming(items), { kind: "user", text: str(d.text), at: Date.now() }];
+    }
     case "approval.answered":
       return markApproval(items, str(d.request_id), str(d.choice));
     case "assistant.delta": {

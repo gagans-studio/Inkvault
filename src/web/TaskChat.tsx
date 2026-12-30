@@ -10,6 +10,7 @@ import { applyChatEvent, isRunning, markApproval, toolSummary, type ChatApproval
 import { AgentFace, AgentRole, Author } from "./author";
 import { ChoiceContext, RichText } from "./markdown";
 import { json } from "./memo-light";
+import { toast } from "./touch";
 
 type Agent = { id: string; name: string };
 
@@ -190,48 +191,81 @@ function Conversation({ taskId, agent, session }: { taskId: number; agent: strin
 
   const load = useCallback(async () => json<{ items: ChatItem[]; running: boolean; after: number; queue?: string[] }>(await fetch(url)), [url]);
 
+  /** 画面が持つ最新の一覧と、この画面から送った発言（履歴の取り直しで消えないように、あとで確かめる） */
+  const itemsRef = useRef<ChatItem[]>([]);
+  itemsRef.current = items;
+  const sentRef = useRef<{ lid: string; text: string; expect: number }[]>([]);
+  /** 取り直した履歴に、送った発言が入っていなければ足す（Hermes に残るのが遅れても、画面から消さない） */
+  const withSent = useCallback((list: ChatItem[]): ChatItem[] => {
+    let out = list;
+    for (const s of sentRef.current) {
+      if (out.filter((i) => i.kind === "user" && i.text === s.text).length < s.expect) out = [...out, { kind: "user", text: s.text, at: Date.now() }];
+    }
+    return out;
+  }, []);
+
   // 履歴を読んでから、続きの出来事を受ける（途中のものは、その実行の頭から）
   useEffect(() => {
     let es: EventSource | null = null;
     let dead = false;
     let refetch: ReturnType<typeof setTimeout> | null = null;
-    load()
-      .then((h) => {
-        if (dead) return;
-        setItems(h.items);
-        setRunning(h.running);
-        setQueue(h.queue ?? []);
-        setLoaded(true);
-        es = new EventSource(`${url}/stream?after=${h.after}`);
-        es.addEventListener("chat", (m) => {
-          const ev = JSON.parse((m as MessageEvent).data) as ChatEvent;
-          if (ev.type === "queue.updated") return setQueue(Array.isArray(ev.data.items) ? (ev.data.items as unknown[]).map(String) : []);
-          setItems((cur) => applyChatEvent(cur, ev));
-          if (ev.type === "user.message") {
-            gen.current++;
-            if (refetch) clearTimeout(refetch);
-            setRunning(true);
-          }
-          else if ((ev.type.startsWith("run.") && ev.type !== "run.started") || ev.type === "error") {
-            setRunning(false);
-            // 終わったら、Hermes に残った正式な履歴（道具の結果まで）に置き換える
-            if (refetch) clearTimeout(refetch);
-            const g = gen.current;
-            refetch = setTimeout(() => void load().then((r) => !dead && g === gen.current && r.items.length > 0 && setItems(r.items)).catch(() => {}), 400);
-          }
-        });
-      })
-      .catch((e) => {
-        if (dead) return;
-        setError(e instanceof Error ? e.message : String(e));
-        setLoaded(true);
+    /** 受けた最後の通し番号。サーバーが再起動すると番号が 0 から数え直しになり、古い番号のままだと新しい出来事が届かない */
+    let lastSeq = 0;
+    const open = (after: number) => {
+      es?.close();
+      lastSeq = after;
+      es = new EventSource(`${url}/stream?after=${after}`);
+      es.addEventListener("ready", (m) => {
+        try {
+          const s = Number((JSON.parse((m as MessageEvent).data) as { seq?: number }).seq);
+          // 番号が戻っていたら、サーバーが作り直された。履歴を読み直して、つなぎ直す
+          if (Number.isFinite(s) && s < lastSeq) start();
+        } catch {
+          // 古いサーバー（番号なし）は何もしない
+        }
       });
+      es.addEventListener("chat", (m) => {
+        const ev = JSON.parse((m as MessageEvent).data) as ChatEvent;
+        if (typeof ev.seq === "number") lastSeq = Math.max(lastSeq, ev.seq);
+        if (ev.type === "queue.updated") return setQueue(Array.isArray(ev.data.items) ? (ev.data.items as unknown[]).map(String) : []);
+        setItems((cur) => applyChatEvent(cur, ev));
+        if (ev.type === "user.message") {
+          gen.current++;
+          if (refetch) clearTimeout(refetch);
+          setRunning(true);
+        }
+        else if ((ev.type.startsWith("run.") && ev.type !== "run.started") || ev.type === "error") {
+          setRunning(false);
+          // 終わったら、Hermes に残った正式な履歴（道具の結果まで）に置き換える
+          if (refetch) clearTimeout(refetch);
+          const g = gen.current;
+          refetch = setTimeout(() => void load().then((r) => !dead && g === gen.current && r.items.length > 0 && setItems(withSent(r.items))).catch(() => {}), 400);
+        }
+      });
+    };
+    const start = () =>
+      load()
+        .then((h) => {
+          if (dead) return;
+          // 取り直しの前に送ったものが、まだ履歴に無ければ残す。仮のままのものも消さない
+          setItems((cur) => withSent([...h.items, ...cur.filter((i) => i.kind === "user" && i.pending)]));
+          setRunning(h.running);
+          setQueue(h.queue ?? []);
+          setLoaded(true);
+          open(h.after);
+        })
+        .catch((e) => {
+          if (dead) return;
+          setError(e instanceof Error ? e.message : String(e));
+          setLoaded(true);
+        });
+    void start();
     return () => {
       dead = true;
       if (refetch) clearTimeout(refetch);
       es?.close();
     };
-  }, [load, url]);
+  }, [load, url, withSent]);
 
   // 下を見ているときだけ、流れに合わせて追いかける（ページ全体は動かさない）
   useEffect(() => {
@@ -247,14 +281,32 @@ function Conversation({ taskId, agent, session }: { taskId: number; agent: strin
     setChoosing(false);
     setSending(true);
     setError(null);
+    // 先に画面に出して、入力欄を空ける。送れなかったときだけ、外して入力欄に戻す（順番待ちは、待ちの一覧に出るので仮の発言は出さない）
+    const lid = `l${Date.now()}${Math.random().toString(36).slice(2, 6)}`;
+    const optimistic = mode !== "queue";
+    if (optimistic) {
+      sentRef.current.push({ lid, text: t, expect: itemsRef.current.filter((i) => i.kind === "user" && i.text === t).length + 1 });
+      setItems((cur) => [...cur, { kind: "user", text: t, at: Date.now(), pending: true, lid }]);
+    }
+    if (override === undefined) setText("");
+    stick.current = true;
     try {
       const r = await fetch(`${url}/send`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: t, ...(mode ? { mode } : {}) }) });
       const j = (await r.json().catch(() => ({}))) as { ok?: boolean; error?: string };
       if (!r.ok || j.ok === false) throw new Error(j.error ?? `送れませんでした（${r.status}）`);
-      if (override === undefined) setText("");
-      stick.current = true;
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      const msg = e instanceof Error ? e.message : String(e);
+      // 返事の出来事がもう届いていれば（仮の発言が本物になっていれば）、裏では届いている。失敗にしない
+      const landed = optimistic && !itemsRef.current.some((i) => i.kind === "user" && i.lid === lid);
+      if (!landed) {
+        if (optimistic) {
+          sentRef.current = sentRef.current.filter((x) => x.lid !== lid);
+          setItems((cur) => cur.filter((i) => !(i.kind === "user" && i.lid === lid)));
+        }
+        if (override === undefined && !inputRef.current?.value) setText(t);
+        setError(msg);
+        toast(`送れませんでした: ${msg}`, "error");
+      }
     } finally {
       setSending(false);
     }

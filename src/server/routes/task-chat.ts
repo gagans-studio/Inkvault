@@ -87,7 +87,7 @@ export function taskChatRoutes({ app, cfg, hub, tasks, chat }: RouteContext) {
         alive = false;
         off();
       });
-      await stream.writeSSE({ event: "ready", data: "" });
+      await stream.writeSSE({ event: "ready", data: JSON.stringify({ seq: t.chat.seqOf(t.task.id, t.agent, t.n) }) });
       while (alive) {
         await stream.sleep(20_000);
         if (alive) await stream.writeSSE({ event: "ping", data: "" });
