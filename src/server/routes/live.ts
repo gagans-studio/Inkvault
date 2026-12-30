@@ -92,7 +92,7 @@ export function liveRoutes(ctx: RouteContext) {
     return res;
   });
 
-  // 外の送り手（自動デプロイ・inkvault-rootd が INKVAULT_NOTIFY_URL に送る知らせ）の受け口
+  // 外の送り手（自動デプロイが INKVAULT_NOTIFY_URL に送る知らせ）の受け口
   // 127.0.0.1 の TCP だけ・INKVAULT_NOTIFY_TOKEN が合うものだけ。APK の通知の流れに入れる
   const relay = async (c: Context) => {
     if (fromTailscale(c.env)) return c.text("forbidden", 403);

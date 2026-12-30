@@ -8,11 +8,10 @@ Inkvault の全体の地図。機能の一覧は [README](../README.md)、設置
 - [3. 権限の分け方（誰が何をできるか）](#3-権限の分け方誰が何をできるか)
 - [4. タスクとカード](#4-タスクとカード)
 - [5. エージェントとの受け渡し](#5-エージェントとの受け渡し)
-- [6. root 作業の承認](#6-root-作業の承認)
-- [7. 変更が本番に入るまで（デプロイ）](#7-変更が本番に入るまでデプロイ)
-- [8. Android アプリ（APK）](#8-android-アプリapk)
-- [9. リリース](#9-リリース)
-- [10. ファイルの地図](#10-ファイルの地図)
+- [6. 変更が本番に入るまで（デプロイ）](#6-変更が本番に入るまでデプロイ)
+- [7. Android アプリ（APK）](#7-android-アプリapk)
+- [8. リリース](#8-リリース)
+- [9. ファイルの地図](#9-ファイルの地図)
 
 ---
 
@@ -29,7 +28,6 @@ flowchart TB
 
   subgraph VPS["VPS（サーバー）"]
     APP["Inkvault アプリ<br/>Bun + Hono / ユーザー inkvault"]
-    ROOTD["inkvault-rootd<br/>（root・パスワード承認）"]
     AGENTS["エージェント<br/>（VPS 上の別ユーザー）"]
     DEPLOY["自動デプロイ（root）"]
   end
@@ -41,10 +39,8 @@ flowchart TB
   TS -- "unix ソケット" --> APP
   APP -. "通知（つなぎっぱなし）" .-> APK
 
-  APP -- "承認の中継" --> ROOTD
   AGENTS --> SPOOL
   SPOOL --> APP
-  AGENTS -- "rootreq" --> ROOTD
 
   AGENTS -- "PR" --> GH
   GH -- "main" --> DEPLOY --> APP
@@ -53,7 +49,7 @@ flowchart TB
 
 ポイント:
 
-- **アプリは台帳であり、自分では何も実行しない**。root の作業は inkvault-rootd（root）に頼む。アプリ自身は最小の権限で動く
+- **アプリは台帳であり、自分では何も実行しない**。root の作業はしない（管理者が手で行う）。アプリ自身は最小の権限で動く
 - **エージェント（AI）からアプリへの読み書き**（タスク・メモ・自分のプロフィール）は、MCP だけ。画面で発行したトークンの名前で「誰が書いたか」を決める
 - 画面はブラウザでも APK でも同じもの（APK は VPS の画面を表示している）
 
@@ -76,18 +72,17 @@ flowchart LR
 
 - ソケットから来たリクエストにだけ、アプリの中で「Tailscale から来た」という印を付ける。印はリクエストの中身では作れないので、なりすましできない（`src/server/auth.ts`）
 - **VPS 自身から tailnet 越しに来たもの（エージェントなど VPS の中のユーザー）は断る**。VPS の端末の持ち主もオーナーなので、そのままだと tailscaled が「オーナー」の名前を付けてしまうため（`X-Forwarded-For` が VPS 自身の住所なら 403）
-- root 作業の承認も、Tailscale の入口から（本人＋パスワード）できる
 
 ## 3. 権限の分け方（誰が何をできるか）
 
-いちばん大事な設計は「**エージェントが自分の依頼を自分で承認できない**」こと。そのために、OS のユーザーを分けている。
+いちばん大事な設計は「**エージェントに root を渡さない**」こと。そのために、OS のユーザーを分けている。
 
 | 誰（OS のユーザー） | 何をする | できないこと |
 |---|---|---|
-| **inkvault**（アプリ） | 画面・API、判断の記録、inkvault-rootd への依頼 | コード（/opt）を書き換える、root の作業を直接する |
-| **エージェント** | MCP で書く（トークンの名前が書き手になる）、開発・PR | アプリの DB・設定を読む、自分の rootreq を承認する |
-| **root**（inkvault-rootd・自動デプロイ） | 承認された root 作業、/opt への反映 | パスワード無しで依頼を実行する |
-| **オーナー** | 判断・承認（パスワード）、マージ、外部サービスの設定 | — |
+| **inkvault**（アプリ） | 画面・API、判断の記録 | コード（/opt）を書き換える、root の作業をする |
+| **エージェント** | MCP で書く（トークンの名前が書き手になる）、開発・PR | アプリの DB・設定を読む、root の作業をする |
+| **root**（自動デプロイ） | /opt への反映（署名を確かめたマージだけ） | root 系の変更を自動で入れる（管理者が手で入れる） |
+| **オーナー** | 判断、マージ、root の作業、外部サービスの設定 | — |
 
 鍵・トークン（GitHub など）は `/etc/inkvault/env`（root とアプリだけが読める）にだけ置く。
 
@@ -201,45 +196,22 @@ MCP に対応したエージェント（Claude・Hermes など）には、同じ
 - 添付: 画像・動画・音声・ファイルは `GET /api/apptasks/:id/media/:msgId/:idx` で出す。コマンド `inkvault-beeper media` が、そのチャットの発言から添付の場所（mxc）を引いて取り出す（クライアントから場所は受け取らない・25MB まで）。種類は Beeper の申告でなく中身で決め、画像・動画・音声以外（SVG・HTML・PDF など）は attachment で返す（nosniff・CSP sandbox）。Range 対応、同じ添付はメモリにキャッシュ
 - 守り: 1分に10通まで。送った文はタスクの記録に残る（消せない）。メールの返信は別の回
 
-## 6. root 作業の承認
-
-エージェント（cc）が VPS の root 作業をしたいときは、必ずオーナーのパスワード承認を通る。
-
-```mermaid
-sequenceDiagram
-  participant C as エージェント（cc）
-  participant R as inkvault-rootd（root）
-  participant A as アプリ
-  actor T as オーナー
-
-  C->>R: rootreq submit（スクリプト・理由）
-  R-->>A: 承認待ちが1件
-  A-->>T: 承認の画面（中身・差分）
-  T->>A: 内容を見てパスワード
-  A->>R: 承認（パスワード。本人の証明は Tailscale の入口でアプリが確かめる）
-  R->>R: 実行・記録
-  R-->>C: 結果（rootreq wait）
-```
-
-- パスワードは保存もログもしない。5回間違えると15分ロック。1つの依頼は1回だけ実行
-- 読むだけの調べ（`rootreq inspect`）と、決まった部品（`rootreq action`。差分・控え・元に戻すつき）もある
-
-## 7. 変更が本番に入るまで（デプロイ）
+## 6. 変更が本番に入るまで（デプロイ）
 
 ```mermaid
 flowchart LR
   PR["エージェントが PR"] --> M["オーナーがマージ"]
   M --> D{"自動デプロイ<br/>（root の timer）"}
   D -- "ふつうの変更<br/>（src/ など）" --> OPT["/opt に入れて再起動"]
-  D -- "root 系の変更<br/>rootd/<br/>deploy/systemd 等" --> HOLD["保留して通知"]
-  HOLD --> RR["エージェントが rootreq（apply-held）"] --> T["オーナーが承認"] --> OPT
+  D -- "root 系の変更<br/>deploy/systemd 等" --> HOLD["保留して通知"]
+  HOLD --> T["管理者が中身を確かめて手で入れる"] --> OPT
 ```
 
 - 自動デプロイは、GitHub の main の commit がオーナーのマージ（署名つき）であることを確かめてから入れる
-- 保留中は、それ以降の変更もすべて止まる。マージ後は保留の通知を見て、エージェントが apply-held を出す
+- 保留中は、それ以降の変更もすべて止まる。マージ後は保留の通知を見て、管理者が手で入れる
 - 様子は `/var/lib/inkvault-deploy/`（deployed・build.log）
 
-## 8. Android アプリ（APK）
+## 7. Android アプリ（APK）
 
 ```mermaid
 flowchart TB
@@ -261,7 +233,7 @@ flowchart TB
 - 署名の鍵はオーナーが作って GitHub Secrets に入れた（`APK_KEYSTORE_B64` ほか4つ）。**同じ鍵で署名するので上書きで入れ替えられる**。鍵（`hermes.p12`）をなくすと、アンインストールして入れ直しになる
 - アプリの中で開くのは `*.ts.net` の住所だけ。それ以外のリンクは Chrome で開く
 
-## 9. リリース
+## 8. リリース
 
 | 版 | 中身 | 状態 |
 |---|---|---|
@@ -274,14 +246,13 @@ flowchart TB
 
 **アプリはインターネットに口を出さない**（tailnet の中だけ）。その代わり Tailscale が唯一の入口になる。端末をなくしたら、Tailscale の管理画面でその端末を外す。
 
-## 10. ファイルの地図
+## 9. ファイルの地図
 
 | 場所 | 中身 |
 |---|---|
 | `src/server/` | アプリのサーバー（Bun + Hono）。`app.ts` と `routes/` API、`hub.ts` 状態の持ち主・判断の実行、`model.ts` カードの組み立て、`tasks.ts` タスク、`auth.ts` 本人確認、`index.ts` 起動（TCP と Tailscale のソケット） |
 | `src/web/` | 画面（React + Tailwind の PWA） |
 | `src/shared/types.ts` | サーバーと画面で共通の型 |
-| `rootd/` | inkvault-rootd（root の作業の承認と実行）と `rootreq` |
 | `apk/` | Android アプリ（Capacitor）。`www/index.html` が入口の画面 |
 | `.github/workflows/apk.yml` | APK のビルドと Release |
 | `docs/INSTALL.md` | 入れ方と運用 |

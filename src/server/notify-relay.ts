@@ -1,4 +1,4 @@
-// 外の送り手（自動デプロイ・inkvault-rootd）の知らせの受け口。
+// 外の送り手（自動デプロイ）の知らせの受け口。
 // ここで受けて APK の通知の流れに入れる。受けるのは 127.0.0.1 の TCP だけ（Tailscale から来たものは断る）、かつトークンが合うものだけ。
 import { timingSafeEqual } from "node:crypto";
 import type { AppNotice } from "../shared/types";
