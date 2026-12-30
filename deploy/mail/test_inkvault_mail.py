@@ -20,6 +20,8 @@ if "--body-file" in a:
     rec["body"] = open(a[a.index("--body-file") + 1]).read()
 open(os.path.join(d, "log"), "a").write(json.dumps(rec, ensure_ascii=False) + "\n")
 if "envelope" in a:
+    if "--output" in a or "--json" not in a:  # himalaya 2.x は --output を持たず、JSON は大域の --json
+        sys.stderr.write("error: unexpected argument --output"); sys.exit(2)
     sys.stdout.write(json.dumps({"envelopes": [
         {"id": "12", "subject": "新しい件", "from": [{"name": "田中", "email": "t@example.jp"}], "date": "2026-12-29T05:00:00Z", "flags": []},
         {"id": "11", "subject": "古い件", "from": [{"name": None, "email": "o@example.jp"}], "date": "2026-12-29T01:00:00Z", "flags": []},
