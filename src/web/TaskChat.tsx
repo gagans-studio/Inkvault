@@ -239,6 +239,13 @@ function Conversation({ taskId, agent, session }: { taskId: number; agent: strin
           // 終わったら、Hermes に残った正式な履歴（道具の結果まで）に置き換える
           if (refetch) clearTimeout(refetch);
           const g = gen.current;
+          // 見ているなら既読にする（サーバーは返事が終わると未読にするので、それより後に送る）。見ていない（裏・別の画面）なら未読のまま
+          if (ev.type === "run.completed") {
+            setTimeout(() => {
+              if (dead || document.visibilityState !== "visible") return;
+              void fetch(`/api/apptasks/${taskId}/read`, { method: "POST" }).then(() => dispatchEvent(new Event("inkvault-task-read"))).catch(() => {});
+            }, 1500);
+          }
           refetch = setTimeout(() => void load().then((r) => !dead && g === gen.current && r.items.length > 0 && setItems(withSent(r.items))).catch(() => {}), 400);
         }
       });
@@ -265,7 +272,7 @@ function Conversation({ taskId, agent, session }: { taskId: number; agent: strin
       if (refetch) clearTimeout(refetch);
       es?.close();
     };
-  }, [load, url, withSent]);
+  }, [load, url, withSent, taskId]);
 
   // 下を見ているときだけ、流れに合わせて追いかける（ページ全体は動かさない）
   useEffect(() => {

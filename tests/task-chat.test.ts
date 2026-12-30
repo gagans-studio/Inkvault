@@ -222,7 +222,7 @@ afterEach(async () => {
   while ((active > 0 || made.some((c) => [...(c as unknown as { convs: Map<string, { running: boolean }> }).convs.values()].some((v) => v.running))) && Date.now() < end) await Bun.sleep(10);
 });
 
-function setup(over: Partial<{ key: string; keys: Record<string, string>; maxRunMs: number; maxRuns: number; onReply: (taskId: number, agent: string, text: string) => void; onRun: (taskId: number, agent: string, running: boolean) => void; onApproval: (taskId: number, agent: string, requestId: string, what: string | null) => void }> = {}) {
+function setup(over: Partial<{ key: string; keys: Record<string, string>; maxRunMs: number; maxRuns: number; onReply: (taskId: number, agent: string, text: string, watched: boolean) => void; onRun: (taskId: number, agent: string, running: boolean) => void; onApproval: (taskId: number, agent: string, requestId: string, what: string | null) => void }> = {}) {
   sessions.clear();
   calls.length = 0;
   const store = new Store(":memory:");
@@ -318,19 +318,20 @@ describe("タスクの会話（Hermes の API サーバーにつなぐ）", () =
     expect(await working()).toEqual([]);
   });
 
-  test("working: 画面で見ている人がいれば、終わっても未読にしない。止めた・失敗も未読にしない", async () => {
-    const replies: number[] = [];
-    const { chat, t, post } = setup({ onReply: (id) => replies.push(id) });
+  test("working: 画面で見ている人がいても onReply は呼ぶ（watched = true。未読にして、見ている画面が既読にする）。止めた・失敗は呼ばない", async () => {
+    const replies: [number, boolean][] = [];
+    const { chat, t, post } = setup({ onReply: (id, _a, _t, watched) => replies.push([id, watched]) });
     const got: { type: string }[] = [];
     chat.subscribe(t.id, "reki", 0, (e) => got.push(e));
     expect((await post("reki/send", { text: "slow" })).status).toBe(200);
     await until(() => waiters.size > 0);
     for (const r of waiters.values()) r("go");
     await until(() => got.some((e) => e.type === "run.completed"));
-    await Bun.sleep(50);
-    expect(replies).toEqual([]);
+    await until(() => replies.length === 1);
+    expect(replies).toEqual([[t.id, true]]);
     expect(chat.workingTaskIds()).toEqual([]);
-    const lone = setup({ onReply: (id) => replies.push(id) });
+    replies.length = 0;
+    const lone = setup({ onReply: (id, _a, _t, watched) => replies.push([id, watched]) });
     expect((await lone.post("reki/send", { text: "boom" })).status).toBe(200);
     await until(() => lone.chat.workingTaskIds().length === 0 && calls.some((c) => c.includes("chat/stream")));
     await Bun.sleep(50);
