@@ -139,6 +139,19 @@ class T(unittest.TestCase):
         self.assertTrue(all(x[:2] in (["chats", "list"], ["messages", "list"]) for x in self.calls()), self.calls())
         self.assertTrue(all("--read-only" in x for x in self.calls()))
 
+    def test_network_name_自前のMetaは_アカウント名でMessengerなどに分ける(self):
+        import importlib.machinery, importlib.util
+        loader = importlib.machinery.SourceFileLoader("inkvault_beeper_mod", SCRIPT)
+        mod = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+        loader.exec_module(mod)
+        f = mod.network_name
+        self.assertEqual(f({"network": "meta", "accountID": "sh-messenger_100027559792827"}), "Messenger")
+        self.assertEqual(f({"network": "meta", "accountID": "sh-facebook_1"}), "Facebook")
+        self.assertEqual(f({"network": "meta", "accountID": "sh-instagram_1"}), "Instagram")
+        self.assertEqual(f({"network": "meta", "accountID": "sh-other_1"}), "meta")
+        self.assertEqual(f({"network": "LINE", "accountID": "line.uf8ac"}), "LINE")
+        self.assertEqual(f({}), "")
+
     def test_unread_SINCEより前に動いたチャットは発言を読まない(self):
         r = self.run_cli("unread", "30", "2026-12-25T00:00:00Z")
         self.assertEqual(r.returncode, 0, r.stderr)

@@ -4,6 +4,7 @@
 
 ## 4.1「整える」（開発中）
 
+- Beeper の未読の取り込みで、自前の Messenger のチャットの題が「（meta）」になっていたのを「（Messenger）」にした。ネットワーク名は inkvault-beeper が、アカウント名（sh-messenger_… など）から Messenger / Facebook / Instagram に直して返す。本番は deploy/beeper/install.sh の再実行が要る（Beeper 内製化 TOH-1745）
 - root 作業の承認の部品（inkvault-rootd・rootreq）を、リポジトリと setup.sh と CI から取り除いた。承認の画面はすでに無く、依頼を受ける先も要らなくなったため。root が要る変更は、自動デプロイが止めて知らせ、管理者が手で入れる。本番では inkvault-rootd の停止と、/usr/local/sbin/inkvault-rootd・/usr/local/bin/rootreq・/etc/systemd/system/inkvault-rootd.service・/etc/inkvault-rootd・/var/lib/inkvault-rootd・/var/log/inkvault-rootd の削除が要る
 - タスクの chat で、同じエージェントと新しい会話を始められるようにした（新規セッション）。相手の下の「＋ 新規セッション」で、前の会話はそのまま残し、前提だけを引き継いだ新しい会話を始める。1・2・3…の丸で会話を行き来できる（最後に見ていた会話を覚える）。1タスク・1相手につき20個まで。DB の変更なし
 - メールの未読を、見回りを待たずにタスクにするようにした（Beeper の取り込みと同じ形）。INKVAULT_MAIL_INTAKE_ACCOUNTS にアカウント名を入れたときだけ動く。5分おき・初回は「いま」から・メールは既読にしない・同じメールは終わったタスクも含めて作り直さない。作ったタスクは返信欄がそのまま使える。メールの窓口コマンドの入れ直し（deploy/mail/install.sh）が要る
