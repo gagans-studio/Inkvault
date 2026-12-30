@@ -3,7 +3,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { remaining, toViewPoint, VIEW } from "./browser-view";
 
+interface TabInfo {
+  id: number;
+  url: string;
+  title: string;
+}
 interface Info {
+  tabs?: TabInfo[];
+  active?: number;
   taskId: number;
   url: string;
   title: string;
@@ -34,9 +41,9 @@ export function useBrowserOpen(taskId: number, off: boolean): boolean {
 }
 
 /** 送る。失敗の理由（内側のアドレスは開けない、など）は文で返す。成功は null */
-const post = async (taskId: number, path: string, body: unknown): Promise<string | null> => {
+const post = async (taskId: number, path: string, body: unknown, method = "POST"): Promise<string | null> => {
   try {
-    const r = await fetch(`/api/apptasks/${taskId}/browser/${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const r = await fetch(`/api/apptasks/${taskId}/browser/${path}`, { method, headers: { "Content-Type": "application/json" }, body: method === "DELETE" ? undefined : JSON.stringify(body) });
     if (r.ok) return null;
     return ((await r.json().catch(() => null)) as { error?: string } | null)?.error ?? "操作できませんでした";
   } catch {
@@ -90,11 +97,23 @@ export function BrowserCard({ taskId }: { taskId: number }) {
     void post(taskId, "input", { kind: "text", text });
     setText("");
   };
+  const tabs = info?.tabs ?? [];
+  const tabLabel = (t: TabInfo) => t.title || (t.url === "about:blank" || !t.url ? "新しいタブ" : t.url.replace(/^https?:\/\//, ""));
+  const run = (p: Promise<string | null>) => void p.then((m) => setErr(m ?? ""));
   const btn = "flex h-8 min-w-8 items-center justify-center rounded-lg border border-line bg-panel px-2 text-[12.5px] text-ink hover:bg-chip";
 
   if (closed) return <div className="p-4 text-[13px] text-mute">ブラウザは閉じました（{closed}）。エージェントが開くと、またここに出ます。</div>;
   return (
     <div className="flex h-full min-h-0 flex-col gap-1.5 p-2">
+      <div role="tablist" aria-label="タブ" className="flex flex-none items-center gap-1 overflow-x-auto [scrollbar-width:none]">
+        {tabs.map((t) => (
+          <div key={t.id} role="tab" aria-selected={t.id === info?.active} className={`flex h-7 max-w-[9rem] flex-none items-center gap-1 rounded-lg border pl-2 pr-1 text-[12px] ${t.id === info?.active ? "border-ink bg-panel text-ink" : "border-line bg-chip text-mute"}`}>
+            <button type="button" className="min-w-0 truncate text-left" title={t.url} onClick={() => t.id !== info?.active && run(post(taskId, `tabs/${t.id}/activate`, {}))}>{tabLabel(t)}</button>
+            <button type="button" aria-label={`タブを閉じる: ${tabLabel(t)}`} className="flex size-5 flex-none items-center justify-center rounded text-mute hover:bg-line" onClick={() => run(post(taskId, `tabs/${t.id}`, null, "DELETE"))}>×</button>
+          </div>
+        ))}
+        <button type="button" aria-label="新しいタブ" title={tabs.length >= 5 ? "タブは 5 つまで" : "新しいタブ"} disabled={tabs.length >= 5} className="flex h-7 w-7 flex-none items-center justify-center rounded-lg border border-line bg-panel text-[14px] text-ink hover:bg-chip disabled:opacity-40" onClick={() => run(post(taskId, "tabs", {}))}>＋</button>
+      </div>
       <form
         className="flex gap-1.5"
         onSubmit={(e) => {
@@ -102,6 +121,9 @@ export function BrowserCard({ taskId }: { taskId: number }) {
           if (url.trim()) void post(taskId, "navigate", { url: url.trim() }).then((m) => setErr(m ?? ""));
         }}
       >
+        <button type="button" aria-label="戻る" className={btn} onClick={() => run(post(taskId, "input", { kind: "back" }))}>◀</button>
+        <button type="button" aria-label="進む" className={btn} onClick={() => run(post(taskId, "input", { kind: "forward" }))}>▶</button>
+        <button type="button" aria-label="読み直す" className={btn} onClick={() => run(post(taskId, "input", { kind: "reload" }))}>⟳</button>
         <input id="browser-url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="URL（https://…）" aria-label="URL" inputMode="url" className="h-8 min-w-0 flex-1 rounded-lg border border-line bg-panel px-2 text-[13px] text-ink" />
         <button type="submit" className={btn}>開く</button>
         <button type="button" aria-label="ブラウザを閉じる" className={btn} onClick={() => void fetch(`/api/apptasks/${taskId}/browser`, { method: "DELETE" })}>閉じる</button>

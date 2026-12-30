@@ -279,3 +279,113 @@ describe("ブラウザカードの窓口", () => {
     expect(await r.json()).toMatchObject({ enabled: false, session: null });
   });
 });
+
+describe("複数タブ", () => {
+  /** タブごとに別の偽の DevTools を返す偽ブラウザ */
+  function multi() {
+    const logs: { tab: number; method: string; params: Record<string, unknown> }[] = [];
+    const handlers = new Map<number, (m: string, p: Record<string, unknown>) => void>();
+    const closers = new Map<number, () => void>();
+    const closedTabs: number[] = [];
+    let n = 0;
+    const mk = (): CdpLike => {
+      const id = ++n;
+      return {
+        async send(method, params = {}) {
+          logs.push({ tab: id, method, params });
+          if (method === "Page.getNavigationHistory") return { currentIndex: 1, entries: [{ id: 10 }, { id: 11 }] };
+          return {};
+        },
+        on: (fn) => handlers.set(id, fn),
+        onClose: (fn) => closers.set(id, fn),
+        close: () => {},
+      };
+    };
+    const launch = async () => ({
+      cdp: mk(),
+      stop: async () => {},
+      newTab: async () => {
+        const cdp = mk();
+        const tabNo = n;
+        return { cdp, close: async () => void closedTabs.push(tabNo) };
+      },
+    });
+    return { launch, logs, emit: (tab: number, m: string, p: Record<string, unknown> = {}) => handlers.get(tab)?.(m, p), crash: (tab: number) => closers.get(tab)?.(), closedTabs };
+  }
+
+  test("タブを足して替える。流れは見ているタブだけ。上限は5", async () => {
+    const f = multi();
+    const b = new BrowserSessions(f.launch, { resolve: PUBLIC });
+    await b.open(1, "https://a.example/");
+    const frames: string[] = [];
+    const states: { active: number; tabs: number }[] = [];
+    b.subscribe(1, (e) => (e.type === "frame" ? frames.push(e.data) : e.type === "state" && states.push({ active: e.info.active, tabs: e.info.tabs.length })));
+    f.emit(1, "Page.screencastFrame", { data: "A1", sessionId: 1 });
+    const i = await b.newTab(1, "https://b.example/");
+    expect(i.tabs.map((t) => t.id)).toEqual([1, 2]);
+    expect(i.active).toBe(2);
+    expect(f.logs.some((l) => l.tab === 1 && l.method === "Page.stopScreencast")).toBe(true);
+    expect(f.logs.some((l) => l.tab === 2 && l.method === "Page.startScreencast")).toBe(true);
+    expect(f.logs.some((l) => l.tab === 2 && l.method === "Page.navigate" && l.params.url === "https://b.example/")).toBe(true);
+    f.emit(1, "Page.screencastFrame", { data: "A2", sessionId: 2 }); // 見ていないタブの画面は流さない
+    f.emit(2, "Page.screencastFrame", { data: "B1", sessionId: 1 });
+    expect(frames).toEqual(["A1", "B1"]);
+    // 見ているタブへの操作は、そのタブへ
+    await b.input(1, { kind: "click", x: 5, y: 5 });
+    expect(f.logs.filter((l) => l.method === "Input.dispatchMouseEvent").every((l) => l.tab === 2)).toBe(true);
+    // 替える → そのタブの直近の画面がすぐ出る
+    await b.activate(1, 1);
+    expect(frames.at(-1)).toBe("A2");
+    for (let k = 0; k < 3; k++) await b.newTab(1);
+    expect(b.get(1)!.tabs.length).toBe(5);
+    await expect(b.newTab(1)).rejects.toThrow("5 つまで");
+    await expect(b.activate(1, 99)).rejects.toBeInstanceOf(BrowserError);
+  });
+
+  test("新しいタブの URL も内側へは行かせない", async () => {
+    const f = multi();
+    const b = new BrowserSessions(f.launch, { resolve: PUBLIC });
+    await b.open(1, "https://a.example/");
+    await expect(b.newTab(1, "http://169.254.169.254/")).rejects.toThrow("内側");
+    expect(b.get(1)!.tabs.length).toBe(1);
+  });
+
+  test("タブを閉じる: 見ていたタブなら隣へ。最後の1つを閉じれば全体が閉じる。落ちたタブも片づく", async () => {
+    const f = multi();
+    const b = new BrowserSessions(f.launch, { resolve: PUBLIC });
+    await b.open(1, "https://a.example/");
+    await b.newTab(1, "https://b.example/");
+    await b.newTab(1, "https://c.example/");
+    expect(b.get(1)!.active).toBe(3);
+    await b.closeTab(1, 3);
+    expect(f.closedTabs).toEqual([3]);
+    expect(b.get(1)!.active).toBe(2);
+    f.crash(2); // 2 が落ちた
+    await flush();
+    expect(b.get(1)!.tabs.map((t) => t.id)).toEqual([1]);
+    expect(b.get(1)!.active).toBe(1);
+    const reasons: string[] = [];
+    b.subscribe(1, (e) => e.type === "closed" && reasons.push(e.reason));
+    await b.closeTab(1, 1);
+    expect(b.get(1)).toBeNull();
+    expect(reasons.length).toBe(1);
+  });
+
+  test("戻る・進む・読み直し", async () => {
+    const f = multi();
+    const b = new BrowserSessions(f.launch, { resolve: PUBLIC });
+    await b.open(1, "https://a.example/");
+    await b.input(1, { kind: "back" });
+    expect(f.logs.find((l) => l.method === "Page.navigateToHistoryEntry")!.params.entryId).toBe(10);
+    await expect(b.input(1, { kind: "forward" })).rejects.toThrow("進めるページが無い");
+    await b.input(1, { kind: "reload" });
+    expect(f.logs.some((l) => l.method === "Page.reload")).toBe(true);
+  });
+
+  test("複数タブに対応しないブラウザでは、足せない", async () => {
+    const f = fakeLauncher();
+    const b = new BrowserSessions(f.launch, { resolve: PUBLIC });
+    await b.open(1, "https://a.example/");
+    await expect(b.newTab(1)).rejects.toThrow("複数のタブ");
+  });
+});

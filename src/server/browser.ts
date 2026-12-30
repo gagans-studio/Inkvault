@@ -160,20 +160,35 @@ export class Cdp implements CdpLike {
 
 // ---- セッション
 export type BrowserEvent = { type: "frame"; data: string } | { type: "state"; info: BrowserInfo } | { type: "closed"; reason: string };
+export interface TabInfo {
+  id: number;
+  url: string;
+  title: string;
+}
 export interface BrowserInfo {
   taskId: number;
+  /** いま見ているタブの URL・題 */
   url: string;
   title: string;
   startedAt: number;
   expiresAt: number;
   width: number;
   height: number;
+  tabs: TabInfo[];
+  /** いま見ているタブの id */
+  active: number;
 }
 export type BrowserInput =
   | { kind: "click"; x: number; y: number }
   | { kind: "scroll"; x: number; y: number; dy: number }
   | { kind: "key"; key: string }
-  | { kind: "text"; text: string };
+  | { kind: "text"; text: string }
+  | { kind: "back" }
+  | { kind: "forward" }
+  | { kind: "reload" };
+
+/** 1つのタスクで開けるタブの数 */
+export const MAX_TABS = 5;
 
 const KEYS: Record<string, { code: string; vk: number; text?: string }> = {
   Enter: { code: "Enter", vk: 13, text: "\r" },
@@ -188,9 +203,15 @@ const KEYS: Record<string, { code: string; vk: number; text?: string }> = {
   PageUp: { code: "PageUp", vk: 33 },
 };
 
+export interface LaunchedTab {
+  cdp: CdpLike;
+  close: () => Promise<void>;
+}
 export interface Launched {
   cdp: CdpLike;
   stop: () => Promise<void>;
+  /** 同じブラウザに、新しいタブを足す（無ければ複数タブは使えない） */
+  newTab?: () => Promise<LaunchedTab>;
 }
 export type Launcher = () => Promise<Launched>;
 
@@ -206,6 +227,8 @@ async function spawnRun(cmd: string[], args: string[]) {
   }
 }
 
+type Target = { id?: string; type: string; webSocketDebuggerUrl?: string };
+
 /** 窓口コマンド（start / stop）でブラウザを起動し、最初のタブの DevTools につなぐ */
 export function commandLauncher(cmd: string[], run: Run = (a) => spawnRun(cmd, a)): Launcher {
   return async () => {
@@ -217,12 +240,13 @@ export function commandLauncher(cmd: string[], run: Run = (a) => spawnRun(cmd, a
     } catch {
       throw new BrowserError("ブラウザの起動の返事が読めない");
     }
+    const base = `http://127.0.0.1:${info.port}`;
     const stop = async () => void (await run(["stop", String(info.pid)]).catch(() => null));
     try {
       let wsUrl = "";
       for (let i = 0; i < 40 && !wsUrl; i++) {
         try {
-          const list = (await (await fetch(`http://127.0.0.1:${info.port}/json/list`)).json()) as { type: string; webSocketDebuggerUrl?: string }[];
+          const list = (await (await fetch(`${base}/json/list`)).json()) as Target[];
           wsUrl = list.find((t) => t.type === "page")?.webSocketDebuggerUrl ?? "";
         } catch {
           // 起動待ち
@@ -230,7 +254,21 @@ export function commandLauncher(cmd: string[], run: Run = (a) => spawnRun(cmd, a
         if (!wsUrl) await Bun.sleep(250);
       }
       if (!wsUrl) throw new BrowserError("ブラウザのタブが見つからない");
-      return { cdp: await Cdp.connect(wsUrl), stop };
+      const newTab = async (): Promise<LaunchedTab> => {
+        const res = await fetch(`${base}/json/new?about:blank`, { method: "PUT" });
+        const t = (await res.json().catch(() => null)) as Target | null;
+        if (!res.ok || !t?.id || !t.webSocketDebuggerUrl) throw new BrowserError("新しいタブを開けない");
+        const id = t.id;
+        let cdp: Cdp;
+        try {
+          cdp = await Cdp.connect(t.webSocketDebuggerUrl);
+        } catch (e) {
+          await fetch(`${base}/json/close/${id}`).catch(() => null);
+          throw new BrowserError(e instanceof Error ? e.message : String(e));
+        }
+        return { cdp, close: async () => void (await fetch(`${base}/json/close/${id}`).catch(() => null)) };
+      };
+      return { cdp: await Cdp.connect(wsUrl), stop, newTab };
     } catch (e) {
       await stop();
       throw e instanceof BrowserError ? e : new BrowserError(e instanceof Error ? e.message : String(e));
@@ -238,15 +276,42 @@ export function commandLauncher(cmd: string[], run: Run = (a) => spawnRun(cmd, a
   };
 }
 
-interface Session {
-  info: BrowserInfo;
+interface Tab {
+  id: number;
   cdp: CdpLike;
-  stop: () => Promise<void>;
-  listeners: Set<(e: BrowserEvent) => void>;
+  close: () => Promise<void>;
+  url: string;
+  title: string;
   last: string;
+  closing: boolean;
+}
+
+interface Session {
+  taskId: number;
+  startedAt: number;
+  expiresAt: number;
+  tabs: Map<number, Tab>;
+  active: number;
+  nextTab: number;
+  launched: Launched;
+  listeners: Set<(e: BrowserEvent) => void>;
   timer: ReturnType<typeof setTimeout>;
   closing: boolean;
 }
+
+const infoOf = (s: Session): BrowserInfo => {
+  const a = s.tabs.get(s.active);
+  return {
+    taskId: s.taskId,
+    url: a?.url ?? "about:blank",
+    title: a?.title ?? "",
+    startedAt: s.startedAt,
+    expiresAt: s.expiresAt,
+    ...VIEW,
+    tabs: [...s.tabs.values()].map((t) => ({ id: t.id, url: t.url, title: t.title })),
+    active: s.active,
+  };
+};
 
 export class BrowserSessions {
   private s = new Map<number, Session>();
@@ -256,47 +321,45 @@ export class BrowserSessions {
   ) {}
 
   get(taskId: number): BrowserInfo | null {
-    return this.s.get(taskId)?.info ?? null;
+    const s = this.s.get(taskId);
+    return s ? infoOf(s) : null;
   }
   count() {
     return this.s.size;
   }
 
-  /** 開く。すでに開いていれば、その URL へ移る */
+  /** 開く。すでに開いていれば、いま見ているタブがその URL へ移る */
   async open(taskId: number, rawUrl: string): Promise<BrowserInfo> {
     const url = await checkUrl(rawUrl, this.opts.resolve);
     const have = this.s.get(taskId);
     if (have) {
       await this.navigate(taskId, url);
-      return have.info;
+      return infoOf(have);
     }
     if (this.s.size >= (this.opts.max ?? 2)) throw new BrowserError("ブラウザを同時に開ける数の上限（先に閉じてください）", 409);
-    const { cdp, stop } = await this.launch();
+    const launched = await this.launch();
     const ttl = this.opts.ttlMs ?? DEFAULT_TTL_MS;
     const now = Date.now();
     const s: Session = {
-      info: { taskId, url, title: "", startedAt: now, expiresAt: now + ttl, ...VIEW },
-      cdp,
-      stop,
+      taskId,
+      startedAt: now,
+      expiresAt: now + ttl,
+      tabs: new Map(),
+      active: 1,
+      nextTab: 1,
+      launched,
       listeners: new Set(),
-      last: "",
       timer: setTimeout(() => void this.close(taskId, "30分たったので閉じた"), ttl),
       closing: false,
     };
     this.s.set(taskId, s);
-    cdp.onClose(() => void this.close(taskId, "ブラウザが終了した"));
-    cdp.on((method, p) => void this.onEvent(s, method, p));
     try {
-      await cdp.send("Page.enable");
-      await cdp.send("Page.setDownloadBehavior", { behavior: "deny" }).catch(() => null);
-      await cdp.send("Emulation.setDeviceMetricsOverride", { ...VIEW, deviceScaleFactor: 1, mobile: true });
-      await cdp.send("Page.startScreencast", { format: "jpeg", quality: 55, maxWidth: VIEW.width, maxHeight: VIEW.height, everyNthFrame: 1 });
-      await cdp.send("Page.navigate", { url });
+      await this.addTab(s, { cdp: launched.cdp, close: async () => launched.cdp.close() }, url);
     } catch (e) {
       await this.close(taskId, "開けなかった");
-      throw new BrowserError(e instanceof Error ? e.message : String(e));
+      throw e instanceof BrowserError ? e : new BrowserError(e instanceof Error ? e.message : String(e));
     }
-    return s.info;
+    return infoOf(s);
   }
 
   private emit(s: Session, e: BrowserEvent) {
@@ -308,71 +371,179 @@ export class BrowserSessions {
       }
     }
   }
+  private emitState(s: Session) {
+    this.emit(s, { type: "state", info: infoOf(s) });
+  }
 
-  private async onEvent(s: Session, method: string, p: Record<string, unknown>) {
+  /** タブを準備して、URL を開く。最初のタブなら、そのまま見ているタブにする */
+  private async addTab(s: Session, lt: LaunchedTab, url: string): Promise<Tab> {
+    const tab: Tab = { id: s.nextTab++, cdp: lt.cdp, close: lt.close, url, title: "", last: "", closing: false };
+    s.tabs.set(tab.id, tab);
+    lt.cdp.onClose(() => void this.dropTab(s, tab.id, "ブラウザが終了した"));
+    lt.cdp.on((method, p) => void this.onEvent(s, tab, method, p));
+    const c = lt.cdp;
+    await c.send("Page.enable");
+    await c.send("Page.setDownloadBehavior", { behavior: "deny" }).catch(() => null);
+    await c.send("Emulation.setDeviceMetricsOverride", { ...VIEW, deviceScaleFactor: 1, mobile: true });
+    const first = s.tabs.size === 1;
+    if (first) {
+      s.active = tab.id;
+      await this.startCast(tab);
+    }
+    await c.send("Page.navigate", { url });
+    return tab;
+  }
+
+  private async startCast(tab: Tab) {
+    await tab.cdp.send("Page.startScreencast", { format: "jpeg", quality: 55, maxWidth: VIEW.width, maxHeight: VIEW.height, everyNthFrame: 1 });
+  }
+
+  /** 新しいタブを開いて、そこへ移る */
+  async newTab(taskId: number, rawUrl = ""): Promise<BrowserInfo> {
+    const s = this.need(taskId);
+    const url = rawUrl.trim() ? await checkUrl(rawUrl, this.opts.resolve) : "about:blank";
+    if (s.tabs.size >= MAX_TABS) throw new BrowserError(`タブは ${MAX_TABS} つまで（どれか閉じてください）`, 409);
+    if (!s.launched.newTab) throw new BrowserError("このブラウザでは、複数のタブは使えない", 501);
+    const lt = await s.launched.newTab();
+    let tab: Tab;
+    try {
+      tab = await this.addTab(s, lt, url);
+    } catch (e) {
+      await lt.close().catch(() => null);
+      throw e instanceof BrowserError ? e : new BrowserError(e instanceof Error ? e.message : String(e));
+    }
+    await this.activate(taskId, tab.id);
+    return infoOf(s);
+  }
+
+  /** 見るタブを替える。替えたタブだけ画面を流す */
+  async activate(taskId: number, tabId: number): Promise<BrowserInfo> {
+    const s = this.need(taskId);
+    const next = s.tabs.get(tabId);
+    if (!next) throw new BrowserError("そのタブは無い", 404);
+    const prev = s.tabs.get(s.active);
+    if (prev && prev !== next) await prev.cdp.send("Page.stopScreencast").catch(() => null);
+    s.active = tabId;
+    await next.cdp.send("Page.bringToFront").catch(() => null);
+    await this.startCast(next).catch(() => null);
+    this.emitState(s);
+    if (next.last) this.emit(s, { type: "frame", data: next.last });
+    return infoOf(s);
+  }
+
+  async closeTab(taskId: number, tabId: number) {
+    const s = this.need(taskId);
+    if (!s.tabs.has(tabId)) throw new BrowserError("そのタブは無い", 404);
+    await this.dropTab(s, tabId, "最後のタブを閉じた");
+  }
+
+  /** タブを捨てる（閉じた・ブラウザが落ちた）。見ていたタブなら隣へ移り、最後の1つなら全体を閉じる */
+  private async dropTab(s: Session, tabId: number, lastReason: string) {
+    const tab = s.tabs.get(tabId);
+    if (!tab || tab.closing || s.closing) return;
+    tab.closing = true;
+    const order = [...s.tabs.keys()];
+    s.tabs.delete(tabId);
+    if (!s.tabs.size) {
+      await this.close(s.taskId, lastReason);
+      return;
+    }
+    if (s.active === tabId) {
+      const i = order.indexOf(tabId);
+      const nextId = order[i + 1] ?? order[i - 1];
+      tab.cdp.close();
+      await tab.close().catch(() => null);
+      await this.activate(s.taskId, nextId).catch(() => null);
+      return;
+    }
+    tab.cdp.close();
+    await tab.close().catch(() => null);
+    this.emitState(s);
+  }
+
+  private async onEvent(s: Session, tab: Tab, method: string, p: Record<string, unknown>) {
     if (method === "Page.screencastFrame") {
-      s.last = String(p.data ?? "");
-      void s.cdp.send("Page.screencastFrameAck", { sessionId: p.sessionId }).catch(() => null);
-      this.emit(s, { type: "frame", data: s.last });
+      tab.last = String(p.data ?? "");
+      void tab.cdp.send("Page.screencastFrameAck", { sessionId: p.sessionId }).catch(() => null);
+      if (tab.id === s.active) this.emit(s, { type: "frame", data: tab.last });
     } else if (method === "Page.frameNavigated") {
       const f = p.frame as { parentId?: string; url?: string } | undefined;
       if (!f || f.parentId || !f.url || f.url === "about:blank") return;
       try {
-        s.info.url = await checkUrl(f.url, this.opts.resolve);
+        tab.url = await checkUrl(f.url, this.opts.resolve);
       } catch {
         // 内側へ行こうとした（リダイレクトなど）。白紙へ戻す
-        s.info.url = "about:blank";
-        await s.cdp.send("Page.navigate", { url: "about:blank" }).catch(() => null);
+        tab.url = "about:blank";
+        await tab.cdp.send("Page.navigate", { url: "about:blank" }).catch(() => null);
       }
-      this.emit(s, { type: "state", info: { ...s.info } });
+      this.emitState(s);
     } else if (method === "Page.loadEventFired") {
-      const r = await s.cdp.send("Runtime.evaluate", { expression: "document.title", returnByValue: true }).catch(() => null);
+      const r = await tab.cdp.send("Runtime.evaluate", { expression: "document.title", returnByValue: true }).catch(() => null);
       const t = (r?.result as { value?: unknown } | undefined)?.value;
       if (typeof t === "string") {
-        s.info.title = t.slice(0, 200);
-        this.emit(s, { type: "state", info: { ...s.info } });
+        tab.title = t.slice(0, 200);
+        this.emitState(s);
       }
     }
   }
 
-  /** 画面を見はじめる。直近の1枚をすぐ渡す */
+  /** 画面を見はじめる。直近の1枚をすぐ渡す。最初の1人が来たら、見ているタブの流れを始める */
   subscribe(taskId: number, fn: (e: BrowserEvent) => void): (() => void) | null {
     const s = this.s.get(taskId);
     if (!s) return null;
     s.listeners.add(fn);
-    fn({ type: "state", info: { ...s.info } });
-    if (s.last) fn({ type: "frame", data: s.last });
+    fn({ type: "state", info: infoOf(s) });
+    const a = s.tabs.get(s.active);
+    if (a?.last) fn({ type: "frame", data: a.last });
     return () => void s.listeners.delete(fn);
   }
 
-  async navigate(taskId: number, rawUrl: string) {
+  private need(taskId: number): Session {
     const s = this.s.get(taskId);
     if (!s) throw new BrowserError("ブラウザは開いていない", 404);
+    return s;
+  }
+  private activeTab(taskId: number): Tab {
+    const s = this.need(taskId);
+    const t = s.tabs.get(s.active);
+    if (!t) throw new BrowserError("ブラウザは開いていない", 404);
+    return t;
+  }
+
+  async navigate(taskId: number, rawUrl: string) {
+    const t = this.activeTab(taskId);
     const url = await checkUrl(rawUrl, this.opts.resolve);
-    await s.cdp.send("Page.navigate", { url });
+    await t.cdp.send("Page.navigate", { url });
   }
 
   async input(taskId: number, i: BrowserInput) {
-    const s = this.s.get(taskId);
-    if (!s) throw new BrowserError("ブラウザは開いていない", 404);
+    const t = this.activeTab(taskId);
+    const send = t.cdp.send.bind(t.cdp);
     const num = (v: unknown, max: number) => Math.min(max, Math.max(0, Number.isFinite(Number(v)) ? Number(v) : 0));
     if (i.kind === "click") {
       const x = num(i.x, VIEW.width);
       const y = num(i.y, VIEW.height);
-      await s.cdp.send("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", clickCount: 1 });
-      await s.cdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", clickCount: 1 });
+      await send("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", clickCount: 1 });
+      await send("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", clickCount: 1 });
     } else if (i.kind === "scroll") {
       const dy = Math.min(2000, Math.max(-2000, Number.isFinite(Number(i.dy)) ? Number(i.dy) : 0));
-      await s.cdp.send("Input.dispatchMouseEvent", { type: "mouseWheel", x: num(i.x, VIEW.width), y: num(i.y, VIEW.height), deltaX: 0, deltaY: dy });
+      await send("Input.dispatchMouseEvent", { type: "mouseWheel", x: num(i.x, VIEW.width), y: num(i.y, VIEW.height), deltaX: 0, deltaY: dy });
     } else if (i.kind === "key") {
       const k = KEYS[i.key];
       if (!k) throw new BrowserError("使えないキー", 400);
       const base = { key: i.key, code: k.code, windowsVirtualKeyCode: k.vk, nativeVirtualKeyCode: k.vk };
-      await s.cdp.send("Input.dispatchKeyEvent", { type: k.text ? "keyDown" : "rawKeyDown", ...base, ...(k.text ? { text: k.text } : {}) });
-      await s.cdp.send("Input.dispatchKeyEvent", { type: "keyUp", ...base });
+      await send("Input.dispatchKeyEvent", { type: k.text ? "keyDown" : "rawKeyDown", ...base, ...(k.text ? { text: k.text } : {}) });
+      await send("Input.dispatchKeyEvent", { type: "keyUp", ...base });
     } else if (i.kind === "text") {
-      const t = String(i.text ?? "").slice(0, 2000);
-      if (t) await s.cdp.send("Input.insertText", { text: t });
+      const text = String(i.text ?? "").slice(0, 2000);
+      if (text) await send("Input.insertText", { text });
+    } else if (i.kind === "back" || i.kind === "forward") {
+      const h = (await send("Page.getNavigationHistory")) as { currentIndex?: number; entries?: { id: number }[] };
+      const e = h.entries?.[(h.currentIndex ?? 0) + (i.kind === "back" ? -1 : 1)];
+      if (!e) throw new BrowserError(i.kind === "back" ? "戻れるページが無い" : "進めるページが無い", 409);
+      await send("Page.navigateToHistoryEntry", { entryId: e.id });
+    } else if (i.kind === "reload") {
+      await send("Page.reload");
     } else throw new BrowserError("操作の種類が違う", 400);
   }
 
@@ -383,8 +554,8 @@ export class BrowserSessions {
     this.s.delete(taskId);
     clearTimeout(s.timer);
     this.emit(s, { type: "closed", reason });
-    s.cdp.close();
-    await s.stop().catch(() => null);
+    for (const t of s.tabs.values()) t.cdp.close();
+    await s.launched.stop().catch(() => null);
   }
 
   async closeAll() {
