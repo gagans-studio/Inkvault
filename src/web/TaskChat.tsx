@@ -11,6 +11,8 @@ import { AgentFace, AgentRole, Author } from "./author";
 import { ChoiceContext, RichText } from "./markdown";
 import { json } from "./memo-light";
 import { toast } from "./touch";
+import { imageFiles, uploadImage } from "./attach";
+import { WithPhotos, plainPhotos } from "./chat-photos";
 
 type Agent = { id: string; name: string };
 
@@ -280,6 +282,23 @@ function Conversation({ taskId, agent, session }: { taskId: number; agent: strin
     if (el && stick.current) el.scrollTop = el.scrollHeight;
   }, [items, running]);
 
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [photoBusy, setPhotoBusy] = useState(false);
+  /** 写真を縮めて入れ、入力欄の終わりに Markdown を足す（送るときに、agent へ画像として届く） */
+  const addPhotos = async (fs: File[]) => {
+    if (!fs.length) return;
+    setPhotoBusy(true);
+    try {
+      for (const f of fs) {
+        const md = await uploadImage(f, "chat", String(taskId));
+        setText(`${inputRef.current?.value ?? ""}${inputRef.current?.value && !inputRef.current.value.endsWith("\n") ? "\n" : ""}${md}\n`);
+      }
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "写真を入れられませんでした", "error");
+    } finally {
+      setPhotoBusy(false);
+    }
+  };
   const send = async (override?: string, mode?: "queue" | "interrupt") => {
     const t = (override ?? text).trim();
     if (!t || sending) return;
@@ -394,7 +413,7 @@ function Conversation({ taskId, agent, session }: { taskId: number; agent: strin
           <ul className="m-0 mt-1 flex list-none flex-col gap-0.5 p-0 text-ink-2">
             {queue.map((q, i) => (
               <li key={i} className="truncate">
-                {i + 1}. {q}
+                {i + 1}. {plainPhotos(q)}
               </li>
             ))}
           </ul>
@@ -417,10 +436,25 @@ function Conversation({ taskId, agent, session }: { taskId: number; agent: strin
         </div>
       )}
       <div className="mt-2 flex flex-none items-end gap-2">
+        <input ref={fileRef} type="file" accept="image/*" multiple hidden onChange={(e) => { const fs = imageFiles(e.target.files); e.target.value = ""; void addPhotos(fs); }} />
+        <button onClick={() => fileRef.current?.click()} disabled={photoBusy} aria-label="写真を付ける" title="写真を付ける（撮る・選ぶ）" className="flex size-10 flex-none items-center justify-center rounded-full border border-line-2 text-ink-2 hover:border-ink disabled:opacity-50">
+          {photoBusy ? <span className="size-4 animate-spin rounded-full border-2 border-line-2 border-t-ink" /> : (
+            <svg width={18} height={18} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M4 8h3l1.5-2h7L17 8h3v11H4z" />
+              <circle cx="12" cy="13" r="3.2" />
+            </svg>
+          )}
+        </button>
         <textarea
           ref={inputRef}
           value={text}
           onChange={(e) => setText(e.target.value)}
+          onPaste={(e) => {
+            const fs = imageFiles(e.clipboardData.files);
+            if (!fs.length) return;
+            e.preventDefault();
+            void addPhotos(fs);
+          }}
           onKeyDown={(e) => {
             if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
             // 送る: Ctrl／Cmd + Enter。マウスの端末では Enter でも送る（Shift + Enter は改行）。
@@ -459,7 +493,9 @@ function Item({ it, agent, onApprove }: { it: ChatItem; agent: string; onApprove
     case "user":
       return (
         <div className="flex justify-end">
-          <div className="max-w-[82%] whitespace-pre-wrap break-words rounded-2xl rounded-br-md bg-ink px-3.5 py-2 text-[14px] leading-snug text-paper">{it.text}</div>
+          <div className="max-w-[82%] whitespace-pre-wrap break-words rounded-2xl rounded-br-md bg-ink px-3.5 py-2 text-[14px] leading-snug text-paper">
+            <WithPhotos text={it.text} />
+          </div>
         </div>
       );
     case "assistant":
@@ -467,7 +503,7 @@ function Item({ it, agent, onApprove }: { it: ChatItem; agent: string; onApprove
         <div className="flex items-end gap-2">
           <span className="flex-none pb-0.5"><Author a={agent} size={24} /></span>
           <div className="min-w-0 max-w-[88%] break-words rounded-2xl rounded-bl-md bg-paper px-3.5 py-2 text-[14px] leading-relaxed text-ink shadow-sm">
-            <RichText text={it.text} />
+            <WithPhotos text={it.text}>{(t) => <RichText text={t} />}</WithPhotos>
             {it.streaming && <span className="ml-0.5 inline-block h-3.5 w-1 animate-pulse bg-ink-2 align-middle" />}
           </div>
         </div>

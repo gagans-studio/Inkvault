@@ -70,11 +70,14 @@ const str = (v: unknown): string => (typeof v === "string" ? v : v == null ? "" 
 /** content は文字列か、[{type:"text", text}] の並び */
 export function textOfContent(content: unknown): string {
   if (typeof content === "string") return content;
-  if (Array.isArray(content))
+  if (Array.isArray(content)) {
+    // 本文に写真の場所（/api/attachments/…）が入っていれば、画像の部品は「[画像]」にしない（本文の写真として出すので）
+    const inText = content.some((p) => typeof (p as { text?: unknown })?.text === "string" && /\/api\/attachments\/[0-9a-f]{24}/.test((p as { text: string }).text));
     return content
-      .map((p) => (typeof p === "string" ? p : (p as { text?: string }).text ?? ((p as { type?: string }).type === "image_url" ? "[画像]" : "")))
+      .map((p) => (typeof p === "string" ? p : (p as { text?: string }).text ?? ((p as { type?: string }).type === "image_url" && !inText ? "[画像]" : "")))
       .filter(Boolean)
       .join("\n");
+  }
   return "";
 }
 

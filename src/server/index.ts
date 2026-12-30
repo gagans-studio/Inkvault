@@ -136,7 +136,7 @@ const assignRefs = () => {
 };
 setTimeout(assignRefs, 15_000);
 setInterval(assignRefs, 10 * 60_000);
-const chat = new TaskChat({ url: config.hermesUrl, key: config.hermesKey, keys: config.hermesKeys, defaultAgent: config.hermesDefaultAgent, maxRunMs: config.chatMaxMin * 60_000, maxRuns: config.chatMaxRuns, sessions: new AppSettings(store.db), onOutcome: (ok, detail) => (ok ? status.ok("agent", detail) : status.fail("agent", detail)), onReply: (taskId, agent, text, watched) => {
+const chat = new TaskChat({ url: config.hermesUrl, key: config.hermesKey, keys: config.hermesKeys, defaultAgent: config.hermesDefaultAgent, maxRunMs: config.chatMaxMin * 60_000, maxRuns: config.chatMaxRuns, sessions: new AppSettings(store.db), photos: async (id) => { const r = await attachments.read(id); return r ? { mime: r.meta.mime, data: r.data } : null; }, onOutcome: (ok, detail) => (ok ? status.ok("agent", detail) : status.fail("agent", detail)), onReply: (taskId, agent, text, watched) => {
     tasks.markUnread(taskId);
     const t = tasks.get(taskId);
     if (t && !watched) feed.add(replyNotice(config, t, agent, text));
