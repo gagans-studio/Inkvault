@@ -94,7 +94,7 @@ def unread(acc, limit, since):
     q = "not flag seen"
     if since:
         q = f"after {(since - timedelta(days=1)).strftime('%Y-%m-%d')} and {q}"
-    raw = himalaya(acc, ["envelope", "search", "-s", str(limit), "--output", "json", "--", *q.split(" "), "order", "by", "date", "desc"])
+    raw = himalaya(acc, ["--json", "envelope", "search", "-s", str(limit), "--", *q.split(" "), "order", "by", "date", "desc"])
     try:
         rows = json.loads(raw)
     except ValueError:
