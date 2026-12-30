@@ -15,6 +15,8 @@ export class AttachmentError extends Error {
   }
 }
 
+/** 暗号化した写真（vault）の置き場所の種類。中身は暗号文なので、写真かどうかは確かめない（確かめられない） */
+export const OPAQUE_KIND = "vault";
 /** 1枚の上限（画面側で縮めてから送るので、ふつうは 1〜2MB） */
 export const MAX_ATTACHMENT = 5 * 1024 * 1024;
 /** 全部の上限 */
@@ -68,8 +70,11 @@ export class AttachmentStore {
     const { data } = input;
     if (data.length === 0) throw new AttachmentError("中身が空");
     if (data.length > MAX_ATTACHMENT) throw new AttachmentError(`大きすぎる（${Math.floor(MAX_ATTACHMENT / 1048576)}MB まで）`, 413);
-    const mime = sniff(data);
-    if (!mime || !OK_MIME.has(mime)) throw new AttachmentError("写真（JPEG・PNG・WebP・GIF）だけ付けられます", 415);
+    // vault の写真は暗号文（iv 12 + 暗号文 + 認証 16）。ほかの置き場所は、中身が画像のものだけ
+    const opaque = input.kind === OPAQUE_KIND;
+    if (opaque && data.length < 12 + 16 + 1) throw new AttachmentError("暗号文が短すぎる");
+    const mime = opaque ? "application/octet-stream" : sniff(data);
+    if (!mime || (!opaque && !OK_MIME.has(mime))) throw new AttachmentError("写真（JPEG・PNG・WebP・GIF）だけ付けられます", 415);
     if (this.total() + data.length > MAX_TOTAL) throw new AttachmentError("添付の保存場所がいっぱい", 507);
     const id = randomBytes(12).toString("hex");
     await Bun.write(join(this.dir, id), data);

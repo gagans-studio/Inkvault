@@ -289,3 +289,27 @@ export async function decryptBody(master: MasterKey, id: number, envelope: strin
     throw new CryptoError("本文を開けなかった（鍵が違うか、暗号文が壊れている）");
   }
 }
+
+// ---- vault の写真 ----
+// 写真は、本文と同じマスター鍵から導く鍵（項目に結び付けない共通の鍵 id 0）で、AES-GCM で暗号化する。
+// 項目に結び付けないのは、項目のコピー・テンプレートからの作成で、本文の中の写真の場所（vphoto:<id>）がそのまま使えるように。
+// 並べ替えても読めなくなるだけで、中身は漏れない。サーバーに置くのは「iv(12) + 暗号文」だけ（写真だと分からない）。
+const PHOTO_AAD = "plasmod-photo:v1";
+
+export async function encryptBytes(master: MasterKey, plain: Uint8Array): Promise<Uint8Array> {
+  const iv = rand(12);
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv: buf(iv), additionalData: buf(te.encode(PHOTO_AAD)) }, await memoKey(master, 0), buf(plain)));
+  const out = new Uint8Array(iv.length + ct.length);
+  out.set(iv);
+  out.set(ct, iv.length);
+  return out;
+}
+
+export async function decryptBytes(master: MasterKey, raw: Uint8Array): Promise<Uint8Array> {
+  if (raw.length < 12 + 16) throw new CryptoError("暗号文の形が不正");
+  try {
+    return new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: buf(raw.slice(0, 12)), additionalData: buf(te.encode(PHOTO_AAD)) }, await memoKey(master, 0), buf(raw.slice(12))));
+  } catch {
+    throw new CryptoError("写真を開けなかった（鍵が違うか、暗号文が壊れている）");
+  }
+}

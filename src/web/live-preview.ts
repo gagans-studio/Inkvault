@@ -1,6 +1,7 @@
 // メモのエディタ（CodeMirror 6）。Obsidian のライブプレビューのように、カーソルがある行だけ Markdown の記号を見せ、
 // ほかの行は見出し・太字・斜体・取り消し線・コード・リンク・箇条書き・チェック・引用・区切り線・表を整形して出す。
 import { openPhotoMenu } from "./photo-menu";
+import { VPHOTO, vaultPhotoUrl } from "./vault-photo";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
 import { ensureSyntaxTree } from "@codemirror/language";
@@ -243,7 +244,23 @@ class ImageWidget extends WidgetType {
     img.loading = "lazy";
     img.referrerPolicy = "no-referrer";
     img.alt = this.alt;
-    img.src = this.url;
+    // vault の写真（vphoto:<id>）は、暗号文を鍵で開いてから出す。開けたら、長押しのメニューにもその URL を渡す
+    let shown = this.url;
+    const vp = this.url.match(VPHOTO);
+    if (vp) {
+      wrap.className = "cm-lp-img cm-lp-img-wait";
+      vaultPhotoUrl(vp[1]).then(
+        (u) => {
+          shown = u;
+          img.src = u;
+          wrap.className = "cm-lp-img";
+        },
+        (e) => {
+          wrap.className = "cm-lp-img-missing";
+          wrap.textContent = `写真を開けません${e instanceof Error && e.message ? `（${e.message}）` : ""}`;
+        },
+      );
+    } else img.src = this.url;
     img.addEventListener("error", () => {
       wrap.className = "cm-lp-img-missing";
       wrap.textContent = `写真を読み込めません${this.alt ? `: ${this.alt}` : ""}`;
@@ -263,7 +280,7 @@ class ImageWidget extends WidgetType {
     const menu = () => {
       clear();
       long = true;
-      openPhotoMenu({ src: this.url, name: this.alt || "photo" });
+      openPhotoMenu({ src: shown, name: this.alt || "photo" });
     };
     wrap.style.setProperty("-webkit-touch-callout", "none");
     wrap.addEventListener("mousedown", (e) => e.preventDefault());
@@ -561,7 +578,7 @@ function build(state: EditorState): DecorationSet {
           // カーソルの無い行では写真に。https の URL と、このアプリの添付（/api/attachments/…）だけ（http は画面の守りで止まる）
           const url = n.node.getChild("URL");
           const src = url ? doc.sliceString(url.from, url.to) : "";
-          if (isActive(from, to) || !/^(https:\/\/|\/api\/attachments\/[0-9a-f]{24}$)/i.test(src)) {
+          if (isActive(from, to) || !/^(https:\/\/|\/api\/attachments\/[0-9a-f]{24}$|vphoto:[0-9a-f]{24}$)/i.test(src)) {
             deco.push(mark("cm-lp-link-raw").range(from, to));
             return false;
           }
@@ -731,6 +748,7 @@ const theme = EditorView.theme({
   ".cm-lp-box-edit": { display: "block", marginLeft: "auto", minHeight: "26px", padding: "0 4px", border: "0", fontSize: "11.5px", color: "var(--color-mute)", background: "transparent", opacity: "0.45", transition: "opacity .15s" },
   ".cm-lp-box:hover .cm-lp-box-edit, .cm-lp-box-edit:focus-visible": { opacity: "1" },
   ".cm-lp-img": { display: "block", margin: "0.4em 0" },
+  ".cm-lp-img-wait": { minHeight: "3em", opacity: "0.5" },
   ".cm-lp-img img": { display: "block", maxWidth: "100%", maxHeight: "70vh", borderRadius: "8px" },
   ".cm-lp-img-missing": { display: "block", margin: "0.4em 0", padding: "0.6em 0.8em", borderRadius: "8px", fontSize: "0.85em", backgroundColor: "var(--color-chip)", color: "var(--color-mute)" },
   ".cm-lp-bullet": { display: "inline-block", width: "1em", color: "var(--color-mute)", textAlign: "center", fontWeight: "700" },

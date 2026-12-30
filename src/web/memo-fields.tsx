@@ -257,12 +257,12 @@ export function AliasField({ aliases, onChange, readOnly }: { aliases: string[];
 }
 
 /** 写真を縮めて入れ、カーソルの位置に Markdown を差し込む。失敗は知らせるだけ（本文は触らない） */
-export async function insertPhotos(view: EditorView, files: File[], kind: string, owner: string): Promise<void> {
+export async function insertPhotos(view: EditorView, files: File[], kind: string, owner: string, upload?: (f: File) => Promise<string>): Promise<void> {
   const list = imageFiles(files);
   for (const f of list) {
     const t = toast(list.length > 1 ? `写真を入れています（${f.name || "写真"}）…` : "写真を入れています…", "ok");
     try {
-      const md = await uploadImage(f, kind, owner);
+      const md = await (upload ? upload(f) : uploadImage(f, kind, owner));
       if (!view.dom.isConnected) return;
       const r = view.state.selection.main;
       const doc = view.state.doc;
@@ -301,7 +301,7 @@ export function BodyEditor({
   /** vault の中: [[VAULT-3]] で別の項目に繋げる */
   vaultLinks?: boolean;
   /** 写真を貼り付け・ドロップできるようにする（置き場所の種類と、いまの持ち主の番号） */
-  photo?: { kind: string; owner: () => string } | null;
+  photo?: { kind: string; owner: () => string; /** 入れ方を変える（vault は暗号化してから入れる） */ upload?: (f: File) => Promise<string> } | null;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const photoRef = useRef(photo);
@@ -320,7 +320,7 @@ export function BodyEditor({
           const files = imageFiles(e.clipboardData?.files);
           if (!p || readOnly || !files.length) return false;
           e.preventDefault();
-          void insertPhotos(v, files, p.kind, p.owner());
+          void insertPhotos(v, files, p.kind, p.owner(), p.upload);
           return true;
         },
         drop: (e, v) => {
@@ -328,7 +328,7 @@ export function BodyEditor({
           const files = imageFiles(e.dataTransfer?.files);
           if (!p || readOnly || !files.length) return false;
           e.preventDefault();
-          void insertPhotos(v, files, p.kind, p.owner());
+          void insertPhotos(v, files, p.kind, p.owner(), p.upload);
           return true;
         },
       })] }),
