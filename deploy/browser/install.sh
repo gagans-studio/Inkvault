@@ -6,12 +6,21 @@
 #   3. sudoers（inkvault → browserbroker は start / stop のみ）を、visudo で文法を確かめてから入れる
 #   4. /etc/inkvault/env に INKVAULT_BROWSER_CMD を足す（あれば書き換える）
 #   5. inkvault を再起動して、is-active を出す
-# Chromium（chromium / chromium-browser / google-chrome）は自分で入れておく。無ければ止まる。
+#   6. /etc/systemd/system/inkvault.service.d/browser.conf（ReadWritePaths など）を入れる
+# Chromium は deb 版の google-chrome を自分で入れておく（Ubuntu の chromium-browser は snap の殻なので不可）。無ければ止まる。
 set -euo pipefail
 [ "$(id -u)" = 0 ] || { echo "root で実行してください（sudo bash $0）" >&2; exit 1; }
 D=$(cd "$(dirname "$0")" && pwd)
-for b in chromium chromium-browser google-chrome google-chrome-stable; do command -v "$b" >/dev/null 2>&1 && FOUND=$b && break; done
-[ -n "${FOUND:-}" ] || { echo "Chromium が無い（apt install chromium などで入れてから）" >&2; exit 1; }
+# snap の殻（deb の chromium-browser / chromium は snap を呼ぶだけ）は「ある」と数えない
+is_real() {
+  local p; p=$(command -v "$1" 2>/dev/null) || return 1
+  p=$(readlink -f "$p")
+  case "$p" in /snap/*) return 0 ;; esac
+  case "$(basename "$p")" in chromium|chromium-browser) head -c 4096 "$p" | grep -aq snap && return 1 ;; esac
+  return 0
+}
+for b in google-chrome google-chrome-stable chromium chromium-browser; do is_real "$b" && FOUND=$b && break; done
+[ -n "${FOUND:-}" ] || { echo "本物の Chromium が無い（deb 版の google-chrome を入れてから。/usr/bin/chromium-browser は snap の殻で使えない）" >&2; exit 1; }
 
 id browserbroker >/dev/null 2>&1 || useradd --system --home-dir /var/lib/inkvault-browser --shell /usr/sbin/nologin browserbroker
 install -d -o browserbroker -g browserbroker -m 0700 /var/lib/inkvault-browser
@@ -37,6 +46,11 @@ else
   [ -z "$(tail -c1 "$ENV")" ] || echo >> "$ENV"
   echo "$LINE" >> "$ENV"
 fi
+
+# systemd の drop-in（ブラウザが書く /var/lib/inkvault-browser と /tmp を ProtectSystem=strict の下でも許す）
+install -d -o root -g root -m 0755 /etc/systemd/system/inkvault.service.d
+install -o root -g root -m 0644 "$D/../systemd/inkvault.service.d/browser.conf" /etc/systemd/system/inkvault.service.d/browser.conf
+systemctl daemon-reload
 
 systemctl restart inkvault
 sleep 2
