@@ -28,14 +28,21 @@ export interface IntakeResult {
   error?: string;
 }
 
+/** 題に出す発言の長さ（これを超えたら「…」で切る） */
+const TITLE_TEXT_MAX = 30;
+
 /** 未読のチャット1つを、タスクの題と本文にする */
 export function describeChat(c: UnreadChat): { title: string; body: string } | null {
   const l = c.last;
   if (!l) return null;
   const who = c.title.trim() || "（名前なし）";
-  const title = c.network ? `${who}（${c.network}）` : who;
   let text = plainText(l.text);
   if (!text) text = l.attachments > 0 || (l.type && l.type !== "TEXT") ? `（${l.type === "TEXT" || !l.type ? "添付" : l.type}）` : "";
+  // 題にも内容を出す: 「田中:そういえばだけど（LINE）」。グループは「旅行/Sora:集合は9時（LINE）」。長い文は切る
+  const one = text.replace(/\s+/g, " ").trim();
+  const speaker = c.kind === "group" && l.sender ? `${who}/${l.sender}` : who;
+  const snippet = one.length > TITLE_TEXT_MAX ? `${one.slice(0, TITLE_TEXT_MAX)}…` : one;
+  const title = `${snippet ? `${speaker}:${snippet}` : speaker}${c.network ? `（${c.network}）` : ""}`;
   const head = c.kind === "group" && l.sender ? `${l.sender}: ` : "";
   const more = c.unread > 1 ? `\n\n（未読 ${c.unread} 件）` : "";
   return { title, body: `${head}${text}`.slice(0, 1000) + more };

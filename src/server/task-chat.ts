@@ -29,6 +29,8 @@ export interface TaskChatConfig {
   onRun?: (taskId: number, agent: string, running: boolean) => void;
   /** 承認が必要になった（what あり）/ 答えた・終わった（what が null）。画面で見ている人がいれば呼ばない */
   onApproval?: (taskId: number, agent: string, requestId: string, what: string | null) => void;
+  /** 実行が最後まで届いた（ok）／失敗した。つなぎ先の様子を知らせるため（止めた・時間切れ以外） */
+  onOutcome?: (ok: boolean, detail: string) => void;
   /** 新規セッションの数の置き場（タスク × 相手ごとの、会話の数）。無ければ新規セッションは使えない（会話は1つだけ） */
   sessions?: { get(key: string): string | null; set(key: string, value: string): void };
 }
@@ -184,6 +186,13 @@ export class TaskChat {
 
   private emit(c: Conv, type: string, data: Record<string, unknown>) {
     const ev: ChatEvent = { seq: ++c.seq, type, data };
+    if (type === "run.completed" || type === "run.failed") {
+      try {
+        this.cfg.onOutcome?.(type === "run.completed", type === "run.completed" ? "さいごの実行は届いた" : `さいごの実行が失敗: ${String(data.error ?? "")}`);
+      } catch {
+        // 様子を残せなくても、会話は止めない
+      }
+    }
     c.events.push(ev);
     for (const l of c.listeners) {
       try {

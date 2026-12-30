@@ -22,12 +22,12 @@
       .gh-splash { display: flex; height: 100%; align-items: center; justify-content: center; }
       .gh-splash svg { width: 56px; height: 56px; }
       .gh-splash .t { stroke: rgb(23 23 26 / 0.12); }
-      .gh-splash .a { stroke: #fcee0a; }
-      .gh-splash path.a { stroke: none; fill: #fcee0a; }
-      .gh-splash .e { stroke: #0d0d0f; opacity: 0.85; }
-      .gh-splash path.e { stroke: none; fill: #0d0d0f; }
+      .gh-splash .a { stroke: #e3c700; }
+      .gh-splash path.a { stroke: none; fill: #e3c700; }
+      .gh-splash .e { display: none; }
+      html[data-theme="dark"] .gh-splash .a { stroke: #fcee0a; }
+      html[data-theme="dark"] .gh-splash path.a { stroke: none; fill: #fcee0a; }
       html[data-theme="dark"] .gh-splash .t { stroke: rgb(242 241 236 / 0.14); }
-      html[data-theme="dark"] .gh-splash .e { opacity: 0; }
       .gh-splash g.spin { transform-origin: 32px 32px; animation: gh-spin 1s linear infinite; }
       .gh-splash g.drop { transform-origin: 32px 32px; animation: gh-pulse 1.8s ease-in-out infinite; }
       @keyframes gh-spin { to { transform: rotate(360deg); } }

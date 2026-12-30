@@ -151,6 +151,18 @@ const icons: Record<string, ReactNode> = {
     </>
   ),
   bolt: <path d="M13 2L5 13h6l-1 9 8-11h-6z" />,
+  mail: (
+    <>
+      <rect x="3" y="5" width="18" height="14" rx="2" />
+      <path d="M3.5 7l8.5 6 8.5-6" />
+    </>
+  ),
+  wifi: (
+    <>
+      <path d="M3 9.5a14 14 0 0118 0M6 13a9.5 9.5 0 0112 0M9.2 16.4a5 5 0 015.6 0" />
+      <circle cx="12" cy="19.5" r="1" />
+    </>
+  ),
   calendar: (
     <>
       <rect x="3.5" y="5" width="17" height="15" rx="2" />
