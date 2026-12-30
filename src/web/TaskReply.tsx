@@ -122,7 +122,7 @@ export function TaskReply({ taskId, onSent }: { taskId: number; onSent: (r: { ta
     setError(null);
     setReacts((r) => [...r, { msgId, emoji, on }]);
     try {
-      const r = await fetch(`/api/apptasks/${taskId}/react`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ msgId, emoji, on }) });
+      const r = await fetch(`/api/apptasks/${taskId}/react`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ msgId, emoji, on, done }) });
       const j = (await r.json().catch(() => ({}))) as { error?: string };
       if (!r.ok) throw new Error(j.error ?? `リアクションを送れませんでした（${r.status}）`);
       await load();
@@ -330,7 +330,7 @@ function Attachment({ a, src, mine }: { a: ReplyAttachment; src: string; mine: b
 }
 
 /** ダブルタップで付けるリアクション（もう一度ダブルタップで外れる） */
-const DOUBLE_TAP = "🤩";
+const DOUBLE_TAP = "👍";
 /** 長押しとみなす時間（ms）／ダブルタップの間隔（ms）／動いたとみなす距離（px） */
 const LONG_MS = 450;
 const DOUBLE_MS = 320;
@@ -342,7 +342,7 @@ function Bubble({ row, taskId, canReact, onDouble, onReply, picking, onPick, onR
   const label = shownMedia ? "" : typeLabel(m.type);
   // スタンプだけの発言は、吹き出しの色をつけない
   const bare = shownMedia && !m.text && !m.replyTo && m.attachments.every((a) => a.sticker);
-  // 吹き出しのジェスチャ: ダブルタップ＝🤩を付ける／外す、長押し＝この発言に返信（仮の発言には効かない）。ボタン・リンクの上は除く
+  // 吹き出しのジェスチャ: ダブルタップ＝👍を付ける／外す、長押し＝この発言に返信（仮の発言には効かない）。ボタン・リンクの上は除く
   const usable = !m.id.startsWith("local-");
   const press = useRef<{ x: number; y: number; timer: ReturnType<typeof setTimeout>; long: boolean } | null>(null);
   const lastTap = useRef({ t: 0, x: 0, y: 0 });
