@@ -51,6 +51,18 @@ describe("タスクの登録（同じ元は1件）", () => {
     expect(s.upsert(mail({ key: "a:x-y", title: "山田工業 見積の確認" }), "hermes/default", 6000).action).toBe("created");
   });
 
+  test("Beeper は、チャットが違えば題名が近くても別の件（A（Instagram）と B（Instagram））", () => {
+    const s = fresh();
+    const up = (key: string, title: string, at: number) => s.upsert({ source: "beeper", key, title, kind: "reply" }, "beeper", at);
+    const a = up("1455:24904", "田中（Instagram）", 1000);
+    const b = up("414:24927", "小林（Instagram）", 2000);
+    expect(b.action).toBe("created");
+    expect(b.task.id).not.toBe(a.task.id);
+    expect(s.get(a.task.id)).toMatchObject({ title: "田中（Instagram）", sourceKey: "1455:24904" });
+    // 同じチャットの続きは、これまでどおり同じ件
+    expect(up("1455:24904", "田中（Instagram）", 3000).action).toBe("unchanged");
+  });
+
   test("キーが違っても題名がほぼ同じなら同じ件（本番の LIFF SDK・ドメイン・田中さん）", () => {
     const s = fresh();
     const up = (source: string, key: string, title: string, at: number, eventAt?: number) => s.upsert({ source, key, title, kind: "confirm", eventAt }, "hermes/default", at);
