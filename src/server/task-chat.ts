@@ -4,6 +4,7 @@
 // - Hermes は「受け取り側が切れたら実行を止める」。画面を閉じても続くよう、ストリームはこのサーバーが持ち、
 //   画面には別の SSE で中継する（切れても番号で続きから受け直せる）
 // - 鍵（INKVAULT_HERMES_KEY・INKVAULT_HERMES_KEY_<名前>）はこのサーバーの中だけ。名前つきのプロファイルは、自分の鍵でないと通らない。画面にもログにも出さない
+import { buildInput, type PhotoReader } from "./chat-photos";
 import { CHAT_AGENT_RE, CONTEXT_CLOSE, CONTEXT_OPEN, chatSessionId, hasContext, itemsFromMessages, type ChatEvent, type ChatItem } from "../shared/task-chat";
 
 export interface TaskChatConfig {
@@ -31,6 +32,8 @@ export interface TaskChatConfig {
   onApproval?: (taskId: number, agent: string, requestId: string, what: string | null) => void;
   /** 実行が最後まで届いた（ok）／失敗した。つなぎ先の様子を知らせるため（止めた・時間切れ以外） */
   onOutcome?: (ok: boolean, detail: string) => void;
+  /** 発言に付けた写真（/api/attachments/<id>）の中身を読む。無ければ写真は付けない */
+  photos?: PhotoReader;
   /** 新規セッションの数の置き場（タスク × 相手ごとの、会話の数）。無ければ新規セッションは使えない（会話は1つだけ） */
   sessions?: { get(key: string): string | null; set(key: string, value: string): void };
 }
@@ -329,11 +332,19 @@ export class TaskChat {
     c.runBase = c.seq;
     c.runId = "";
     c.abort = new AbortController();
+    const full = first ? `${CONTEXT_OPEN}\n${systemPrompt(task)}\n${CONTEXT_CLOSE}\n\n${input}` : input;
+    let body: Awaited<ReturnType<typeof buildInput>>;
+    try {
+      body = await buildInput(full, this.cfg.photos);
+    } catch (e) {
+      c.running = false;
+      throw new ChatError(e instanceof Error ? e.message : "写真を付けられません", 400);
+    }
     this.emit(c, "user.message", { text: input });
-    void this.pump(c, agent, sessionId, first ? `${CONTEXT_OPEN}\n${systemPrompt(task)}\n${CONTEXT_CLOSE}\n\n${input}` : input);
+    void this.pump(c, agent, sessionId, body);
   }
 
-  private async pump(c: Conv, agent: string, sessionId: string, input: string) {
+  private async pump(c: Conv, agent: string, sessionId: string, input: Awaited<ReturnType<typeof buildInput>>) {
     const abort = c.abort!;
     let ended = false;
     let completed = false;

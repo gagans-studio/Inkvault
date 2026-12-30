@@ -120,6 +120,7 @@ const KEY = "test-key";
 interface Sess { rows: Record<string, unknown>[]; system?: string; turns: string[] }
 const sessions = new Map<string, Sess>();
 const calls: string[] = [];
+let lastParts: { type: string; text?: string; image_url?: { url: string } }[] | null = null;
 const waiters = new Map<string, (v: string) => void>();
 let active = 0;
 const made: TaskChat[] = [];
@@ -150,8 +151,10 @@ beforeAll(() => {
       }
       if (m && req.method === "POST" && m[2] === "/chat/stream") {
         const s = sessions.get(m[1])!;
-        const { input: sent } = (await req.json()) as { input: string };
+        const { input: raw } = (await req.json()) as { input: string | { type: string; text?: string }[] };
+        const sent = typeof raw === "string" ? raw : (raw[0].text ?? "");
         s.turns.push(sent);
+        if (typeof raw !== "string") lastParts = raw;
         const input = stripContext(sent); // 動きの切り替えは、言った言葉で見る
         const runId = `run_${sessions.size}_${s.rows.length}`;
         const enc = new TextEncoder();
@@ -222,13 +225,13 @@ afterEach(async () => {
   while ((active > 0 || made.some((c) => [...(c as unknown as { convs: Map<string, { running: boolean }> }).convs.values()].some((v) => v.running))) && Date.now() < end) await Bun.sleep(10);
 });
 
-function setup(over: Partial<{ key: string; keys: Record<string, string>; maxRunMs: number; maxRuns: number; onReply: (taskId: number, agent: string, text: string, watched: boolean) => void; onRun: (taskId: number, agent: string, running: boolean) => void; onApproval: (taskId: number, agent: string, requestId: string, what: string | null) => void }> = {}) {
+function setup(over: Partial<{ photos: (id: string) => Promise<{ mime: string; data: Uint8Array } | null>; key: string; keys: Record<string, string>; maxRunMs: number; maxRuns: number; onReply: (taskId: number, agent: string, text: string, watched: boolean) => void; onRun: (taskId: number, agent: string, running: boolean) => void; onApproval: (taskId: number, agent: string, requestId: string, what: string | null) => void }> = {}) {
   sessions.clear();
   calls.length = 0;
   const store = new Store(":memory:");
   const tasks = new TaskStore(store.db, "TASK");
   const t = tasks.create({ title: "見積を出す", body: "金額は税込で", due: "2026-12-30" }, "owner");
-  const chat = new TaskChat({ url: `http://127.0.0.1:${mock.port}`, key: over.key ?? KEY, keys: over.keys ?? { reki: `${KEY}-reki` }, defaultAgent: "mica", sessions: new AppSettings(store.db), maxRunMs: over.maxRunMs ?? 5000, maxRuns: over.maxRuns ?? 4, onReply: over.onReply, onRun: over.onRun, onApproval: over.onApproval });
+  const chat = new TaskChat({ url: `http://127.0.0.1:${mock.port}`, key: over.key ?? KEY, keys: over.keys ?? { reki: `${KEY}-reki` }, defaultAgent: "mica", photos: over.photos, sessions: new AppSettings(store.db), maxRunMs: over.maxRunMs ?? 5000, maxRuns: over.maxRuns ?? 4, onReply: over.onReply, onRun: over.onRun, onApproval: over.onApproval });
   made.push(chat);
   const cfg = { ...base, devNoAuth: true };
   const app = createApp(cfg, new Hub(cfg, store, null), store, ".", { tasks, chat });
@@ -247,6 +250,24 @@ describe("タスクの会話（Hermes の API サーバーにつなぐ）", () =
     const j = (await (await app.request("/api/task-chat/agents")).json()) as { enabled: boolean; agents: unknown[] };
     expect(j).toEqual({ enabled: false, agents: [] });
     expect((await post("mica/send", { text: "hi" })).status).toBe(404);
+  });
+
+  test("写真つきの発言は、Hermes に text + image_url（data URL）で届く。多すぎれば送らない", async () => {
+    const A = "a".repeat(24);
+    const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 9]);
+    const { post, chat } = setup({ photos: async () => ({ mime: "image/jpeg", data: jpeg }) });
+    lastParts = null;
+    const r = await post("mica/send", { text: `これ見て\n![写真](/api/attachments/${A})` });
+    expect(r.status).toBe(200);
+    await until(() => lastParts !== null);
+    expect(lastParts![0].type).toBe("text");
+    expect(lastParts![0].text).toContain(`/api/attachments/${A}`);
+    expect(lastParts![1].image_url?.url).toStartWith("data:image/jpeg;base64,");
+    await until(() => chat.workingTaskIds().length === 0);
+    const many = Array.from({ length: 5 }, (_, i) => `![x](/api/attachments/${String(i).repeat(24)})`).join("\n");
+    const bad = await post("reki/send", { text: many });
+    expect(bad.status).toBe(400);
+    expect(chat.workingTaskIds()).toEqual([]); // 送れなかった発言で、実行中のままにならない
   });
 
   test("task_chat_get: 別のエージェントの会話も読める（自分の会話だけに閉じない）", async () => {
