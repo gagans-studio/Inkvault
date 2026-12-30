@@ -302,7 +302,14 @@ export class TaskStore {
       const exact = this.bySource(v.source, v.key);
       // 消したタスクは返すものが無い（呼び出し側は ignored なら task を見ない。inkvault-task には null で返る）
       if (!exact && this.wasDeleted(v.source, v.key)) return { action: "ignored", reason: "オーナーが削除済み", task: null as unknown as Task };
-      const cur = exact ?? this.byLooseKey(v.source, v.key) ?? this.byTitle(v.title, now);
+      let cur = exact ?? this.byLooseKey(v.source, v.key) ?? this.byTitle(v.title, now);
+      // 題名が近いだけで、チャットが違う Beeper のタスクはまとめない（「A（Instagram）」と「B（Instagram）」は別の人。
+      // まとめると題名・本文が別の人のものに書き換わり、返信欄は元のチャットのまま残る）
+      if (cur && !exact && cur.source === "beeper" && v.source === "beeper") {
+        const a = /^(?:beeper:)?(\d{1,9}):\d+$/.exec(cur.sourceKey ?? "")?.[1];
+        const b = /^(?:beeper:)?(\d{1,9}):\d+$/.exec(v.key)?.[1];
+        if (a && b && a !== b) cur = null;
+      }
       if (cur && !exact) {
         // 別のキーで来た同じ件
         const note = `同じ件が別の元からも来た（${v.source}: ${v.key}）`;
