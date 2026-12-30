@@ -77,8 +77,6 @@ check || die "前提が足りません"
 step "必要なものを入れる"
 need=()
 for c in python3 curl git rsync sudo unzip openssl; do command -v "$c" >/dev/null || need+=("$c"); done
-# 指紋での本人確認（inkvault-rootd が署名を確かめる）に python3-cryptography を使う
-/usr/bin/python3 -c 'import cryptography' 2>/dev/null || need+=(python3-cryptography)
 if [ "${#need[@]}" -gt 0 ]; then apt-get update -qq && apt-get install -y -qq "${need[@]}"; fi
 if ! command -v bun >/dev/null || [ "$(bun --version 2>/dev/null)" != "$BUN_VERSION" ]; then
   T=$(mktemp -d)
@@ -127,30 +125,9 @@ else
   echo "  $ETC/env はあるので、そのまま使います"
 fi
 
-step "root 作業の承認（inkvault-rootd）"
-install -m 755 -o root -g root "$OPT/rootd/inkvault-rootd" /usr/local/sbin/inkvault-rootd
-install -m 755 -o root -g root "$OPT/rootd/rootreq" /usr/local/bin/rootreq
-install -m 644 -o root -g root "$OPT/deploy/rootd/inkvault-rootd.service" /etc/systemd/system/inkvault-rootd.service
-install -d -m 700 /etc/inkvault-rootd
-if [ ! -e /etc/inkvault-rootd/config ]; then
-  req=$HERMES_USER
-  id cc >/dev/null 2>&1 && req="cc $req"
-  printf 'REQUESTERS=%s\nAPPROVER=%s\nHERMES_USER=%s\nHERMES_HOME=%s\nHERMES_BIN=%s\n' "$req" "$APP" "$HERMES_USER" "$HERMES_HOME" "$USER_HOME/.local/bin/hermes" >/etc/inkvault-rootd/config
-  chmod 600 /etc/inkvault-rootd/config
-fi
-if [ ! -e /etc/inkvault-rootd/passwd ]; then
-  if [ -t 0 ]; then
-    echo "  root 作業を承認するときのパスワードを決めてください（ほかと使い回さない）"
-    /usr/local/sbin/inkvault-rootd set-password
-  else
-    echo "  あとで設定してください: sudo /usr/local/sbin/inkvault-rootd set-password"
-  fi
-fi
-
 step "サービス"
 install -m 644 -o root -g root "$OPT/deploy/systemd/inkvault.service" /etc/systemd/system/inkvault.service
 systemctl daemon-reload
-systemctl enable --now inkvault-rootd
 systemctl enable inkvault
 systemctl restart inkvault
 # 待つポートは env の INKVAULT_PORT（無ければ 8790）。並べて動かすときは変えてある

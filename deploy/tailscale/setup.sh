@@ -1,5 +1,5 @@
 #!/bin/bash
-# Tailscale の入口を設置する（TASK-247 段1）。root で 1 回だけ（rootreq で依頼する。INSTALL.md 34）。
+# Tailscale の入口を設置する（TASK-247 段1）。root で 1 回だけ（setup.sh が呼ぶ）。
 # tailscale serve --https=8443 → unix ソケット /run/inkvault/ts.sock → アプリ。
 # ソケットは tailscaled（root）とアプリ（inkvault）しか開けないので、VPS の中の他のユーザーは本人を名乗れない。
 set -euo pipefail

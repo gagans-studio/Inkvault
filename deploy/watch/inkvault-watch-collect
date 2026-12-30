@@ -273,7 +273,7 @@ def its_deploy():
         lines.append(f"- ビルドの時間（最近 {len(built[-10:])} 回）: {', '.join(built[-10:]) or '?'} 秒")
     notified = glob.glob(os.path.join(DEPLOY_DIR, "notified-*"))
     recent = [p for p in notified if os.path.getmtime(p) >= SINCE]
-    lines.append(f"- 手作業（apply-held）が要った反映: {len(recent)} 回")
+    lines.append(f"- 手作業が要った反映: {len(recent)} 回")
     return lines
 
 

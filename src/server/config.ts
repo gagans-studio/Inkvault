@@ -36,7 +36,7 @@ export const config = {
   tailscaleSelfIps: ["*"] as string[],
   /** 開発用: 認証を切る（127.0.0.1 からのアクセスだけ） */
   devNoAuth: env("INKVAULT_DEV_NO_AUTH") === "1",
-  /** 外の送り手（自動デプロイ・inkvault-rootd）が知らせの受け口（/notify-relay）に付けるトークン */
+  /** 外の送り手（自動デプロイ）が知らせの受け口（/notify-relay）に付けるトークン */
   relayToken: env("INKVAULT_NOTIFY_TOKEN"),
   /** 既読にならないときの再通知の間隔（分）と回数 */
   renotifyMin: Number(env("INKVAULT_RENOTIFY_MIN", "15")),

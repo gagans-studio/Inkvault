@@ -118,8 +118,6 @@ cd inkvault
 ./setup.sh
 ```
 
-途中で **root 作業の承認用のパスワード** を聞かれます。エージェントが root の権限を頼んできたときに、これで承認します。ほかと使い回さないでください。
-
 最後にアプリの住所が出ます。**これを控えてください。**
 
 ```
@@ -157,7 +155,7 @@ cd inkvault
 |---|---|
 | <img src="images/welcome-name.png" width="240" alt="呼び名と言語を決める画面"> | **呼び名と言語**を決めます |
 | <img src="images/welcome-agents.png" width="240" alt="つながっているエージェントの一覧"> | Hermes の**エージェント**が並びます。出ないときは下の「困ったとき」へ |
-| <img src="images/welcome-apps.png" width="240" alt="住所、root 作業の承認、GitHub の状態"> | **住所や承認の準備**を確かめます。GitHub は任意です |
+| <img src="images/welcome-apps.png" width="240" alt="住所、GitHub の状態"> | **住所の準備**を確かめます。GitHub は任意です |
 
 終わるとチャットの画面になります。エージェントに話しかけてみてください。
 
