@@ -165,6 +165,37 @@ describe("メモのオフライン", () => {
     expect([...memos.values()].filter((m) => m.title.endsWith(CONFLICT_SUFFIX))).toHaveLength(1);
   });
 
+  test("copy が渡されていれば、衝突したコピーはそれで作る（vault は暗号化し直す）。鍵が閉じて失敗しても、次の同期でやり直し、何も失わない", async () => {
+    const { sync, write, api, memos, state } = setup();
+    write(7, F("元", "暗号文-7"), 1);
+    await sync.run();
+    state.online = false;
+    await sync.save(7, F("元", "暗号文-7-端末"));
+    state.online = true;
+    write(7, F("元", "暗号文-7-別"), 1);
+    let locked = true;
+    api.copy = async (from, f) => {
+      if (locked) throw Object.assign(new Error("ロックされている"), { status: undefined });
+      return api.create({ ...f, body: `再暗号化(${from.body})` });
+    };
+    await sync.run();
+    expect(sync.status.pending).toBe(1); // コピーを作れていないので、端末の変更は残る
+    expect([...memos.values()].some((m) => m.title.endsWith(CONFLICT_SUFFIX))).toBe(false);
+    locked = false;
+    await sync.run();
+    const copy = [...memos.values()].find((m) => m.title.endsWith(CONFLICT_SUFFIX))!;
+    expect(copy.body).toBe("再暗号化(暗号文-7-端末)");
+    expect(sync.status.pending).toBe(0);
+  });
+
+  test("kind（vault のテンプレート）を保存しても失わない", async () => {
+    const { sync, write } = setup();
+    write(3, { ...F("テンプレート", ""), kind: "template" }, 1);
+    await sync.run();
+    const m = await sync.save(3, F("テンプレート", "本文"));
+    expect(m.kind).toBe("template");
+  });
+
   test("コピーを作る途中で切れても失わない（次に作り直す）", async () => {
     const { sync, write, api, memos } = setup();
     write(7, F("元"), 1);

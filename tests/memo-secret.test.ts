@@ -224,6 +224,21 @@ describe("サーバーの vault", () => {
     expect(vault.create({ title: "新" }, "app", 7000).id).toBeGreaterThan(sec.id);
   }, 20_000);
 
+  test("vault も端末の同期に載る: 変わった項目（暗号文のまま）と消した項目の番号が取れ、メモとは混ざらない", async () => {
+    const { memos, vault: v } = both();
+    const m = memos.create({ title: "メモ", body: "平文" }, "app", 1000);
+    const a = v.create({ title: "項目", kind: "item" }, "app", 1000);
+    const cipher = await encryptBody((await createKeyring(PW)).master, a.id, "秘密");
+    v.update(a.id, { title: "項目", body: cipher }, "app", 2000);
+    const t = v.create({ title: "雛形", kind: "template" }, "app", 3000);
+    expect(v.changedSince(0).map((x) => [x.id, x.body, x.kind])).toEqual([[a.id, cipher, "item"], [t.id, "", "template"]]);
+    expect(v.changedSince(2500).map((x) => x.id)).toEqual([t.id]);
+    expect(memos.changedSince(0).map((x) => x.id)).toEqual([m.id]);
+    v.delete(a.id, 4000);
+    expect(v.deletedSince(0)).toEqual([a.id]);
+    expect(memos.deletedSince(0)).toEqual([]);
+  });
+
   test("鍵束: 最初は無い・置ける・替えるには今の更新時刻が要る・形が違えば断る", async () => {
     const s = fresh();
     expect(s.keyring()).toBeNull();

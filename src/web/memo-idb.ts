@@ -10,6 +10,8 @@ import type { LocalListOptions, MemoDb, PendingChange } from "./memo-sync";
 
 export const LIST_LIMIT = 200;
 const DB_NAME = "plasmod-memos";
+/** vault の端末側の保存（本文は暗号文のまま）。メモとは別のデータベース */
+export const VAULT_DB_NAME = "inkvault-vault";
 const VERSION = 3;
 
 /** summaries の行。a は索引用（IndexedDB は真偽値を鍵にできない） */
@@ -17,14 +19,14 @@ type Row = MemoSummary & { a: 0 | 1; p: 0 | 1 };
 
 export const excerptOf = (body: string) => body.replace(/^\s*```(?:html|json)\s*$[\s\S]*?^\s*```\s*$/gm, "").replace(/\s+/g, " ").trim().slice(0, 120);
 
-export const summaryOf = (m: Memo): MemoSummary => ({ id: m.id, title: m.title, excerpt: m.secret ? "" : excerptOf(m.body), project: m.project, tags: m.tags, aliases: m.aliases ?? [], parentId: m.parentId ?? null, updatedAt: m.updatedAt, archived: !!m.archivedAt, pinned: !!m.pinnedAt, headerImage: m.headerImage ?? null, author: m.author, ...(m.secret ? { secret: true } : {}) });
+export const summaryOf = (m: Memo): MemoSummary => ({ id: m.id, title: m.title, excerpt: m.secret ? "" : excerptOf(m.body), project: m.project, tags: m.tags, aliases: m.aliases ?? [], parentId: m.parentId ?? null, updatedAt: m.updatedAt, archived: !!m.archivedAt, pinned: !!m.pinnedAt, headerImage: m.headerImage ?? null, author: m.author, ...(m.secret ? { secret: true } : {}), ...(m.kind ? { kind: m.kind } : {}) });
 
 export const rowOf = (m: Memo): Row => ({ ...summaryOf(m), a: m.archivedAt ? 1 : 0, p: m.pinnedAt ? 1 : 0 });
 const plain = ({ a: _a, p: _p, ...s }: Row): MemoSummary => s;
 
 /** 絞り込み。本文を見ない部分（一覧の行だけで決まる） */
-export function matchesFilter(m: { project: string | null; tags: string[]; parentId?: number | null; archived: boolean }, o: LocalListOptions): boolean {
-  return (o.parent ? true : m.archived === !!o.archived) && (o.project === "" ? !m.project : o.project ? m.project === o.project : true) && (!o.tag || m.tags.some((t) => tagMatches(t, o.tag!))) && facetMatches(m, o) && (!o.parent || m.parentId === o.parent);
+export function matchesFilter(m: { project: string | null; tags: string[]; parentId?: number | null; archived: boolean; kind?: "item" | "template" }, o: LocalListOptions): boolean {
+  return (!o.kind || (m.kind ?? "item") === o.kind) && (o.parent ? true : m.archived === !!o.archived) && (o.project === "" ? !m.project : o.project ? m.project === o.project : true) && (!o.tag || m.tags.some((t) => tagMatches(t, o.tag!))) && facetMatches(m, o) && (!o.parent || m.parentId === o.parent);
 }
 
 export function count(names: string[]) {
@@ -45,9 +47,9 @@ const facetList = (r: Record<string, number>) => Object.entries(r).map(([name, c
 
 const done = <T>(r: IDBRequest<T>) => new Promise<T>((ok, ng) => ((r.onsuccess = () => ok(r.result)), (r.onerror = () => ng(r.error))));
 
-function open(f: IDBFactory): Promise<IDBDatabase> {
+function open(f: IDBFactory, name: string): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const r = f.open(DB_NAME, VERSION);
+    const r = f.open(name, VERSION);
     r.onupgradeneeded = (ev) => {
       const db = r.result;
       const t = r.transaction!;
@@ -93,9 +95,9 @@ function open(f: IDBFactory): Promise<IDBDatabase> {
   });
 }
 
-export function createIdb(factory: IDBFactory): MemoDb {
+export function createIdb(factory: IDBFactory, name: string = DB_NAME): MemoDb {
   let opened: Promise<IDBDatabase> | null = null;
-  const db = () => (opened ??= open(factory));
+  const db = () => (opened ??= open(factory, name));
 
   /** 1つの取引の中で fn を動かし、終わったら結果を返す */
   async function run<T>(stores: string[], mode: IDBTransactionMode, fn: (t: IDBTransaction) => Promise<T> | T): Promise<T> {

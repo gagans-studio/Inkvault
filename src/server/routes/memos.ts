@@ -52,6 +52,15 @@ export function memosRoutes({ app, memos, vault }: RouteContext) {
     if (!memos) return c.json({ ok: false, error: "メモは使えない" }, 404);
     return c.json(memos.deletedSince(Number(c.req.query("since") ?? 0) || 0));
   });
+  // vault の端末側の保存（オフライン）用。本文は暗号文のまま返す
+  app.get("/api/vault-sync", (c) => {
+    if (!vault) return c.json({ ok: false, error: "vault は使えない" }, 404);
+    return c.json(vault.changedSince(Number(c.req.query("since") ?? 0) || 0));
+  });
+  app.get("/api/vault-deleted", (c) => {
+    if (!vault) return c.json({ ok: false, error: "vault は使えない" }, 404);
+    return c.json(vault.deletedSince(Number(c.req.query("since") ?? 0) || 0));
+  });
   for (const [base, store] of [["/api/memos", memos], ["/api/vault", vault]] as const) {
   app.get(`${base}`, (c) => {
       if (!store) return c.json({ ok: false, error: "メモは使えない" }, 404);
