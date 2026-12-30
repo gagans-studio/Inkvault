@@ -102,6 +102,42 @@ export function browserRoutes({ app, tasks, browser }: RouteContext) {
     }
   });
 
+  // タブ: 足す（上限 5）・見るタブを替える・閉じる
+  const tabOf = (v: string) => {
+    const n = Number(v);
+    if (!Number.isSafeInteger(n) || n <= 0) throw new TaskError("不正なタブ", 400);
+    return n;
+  };
+  app.post("/api/apptasks/:id/browser/tabs", async (c) => {
+    try {
+      const id = idOf(c.req.param("id"));
+      if (!browser) throw new TaskError("ブラウザカードは使えない", 404);
+      const b = await c.req.json<{ url?: unknown }>().catch(() => ({}) as { url?: unknown });
+      return c.json({ ok: true, session: await browser.newTab(id, typeof b.url === "string" ? b.url : "") });
+    } catch (e) {
+      return fail(e);
+    }
+  });
+  app.post("/api/apptasks/:id/browser/tabs/:tab/activate", async (c) => {
+    try {
+      const id = idOf(c.req.param("id"));
+      if (!browser) throw new TaskError("ブラウザカードは使えない", 404);
+      return c.json({ ok: true, session: await browser.activate(id, tabOf(c.req.param("tab"))) });
+    } catch (e) {
+      return fail(e);
+    }
+  });
+  app.delete("/api/apptasks/:id/browser/tabs/:tab", async (c) => {
+    try {
+      const id = idOf(c.req.param("id"));
+      if (!browser) throw new TaskError("ブラウザカードは使えない", 404);
+      await browser.closeTab(id, tabOf(c.req.param("tab")));
+      return c.json({ ok: true });
+    } catch (e) {
+      return fail(e);
+    }
+  });
+
   app.delete("/api/apptasks/:id/browser", async (c) => {
     try {
       const id = idOf(c.req.param("id"));
