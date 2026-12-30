@@ -10,7 +10,7 @@ import { loadReplyInput, saveReplyInput } from "./draft-store";
 import { useAutoGrow } from "./autogrow";
 import { toast } from "./touch";
 import { usePhotoPress } from "./photo-menu";
-import { imageFiles, photoName, shrinkImage } from "./attach";
+import { imageFiles, photoName, postAttachment, shrinkImage } from "./attach";
 import { QUICK_REACTIONS, applyReaction, buildRows, hm, initialOf, mailDate, parseAddress, pieces } from "./reply-view";
 
 interface Draft {
@@ -34,6 +34,14 @@ interface View {
 
 const DONE_KEY = "inkvault-reply-done";
 const POLL_MS = 15_000;
+
+/** メールの返信に付けた写真（入れておいた写真の id と、見せる URL） */
+interface MailPhoto {
+  id: string;
+  url: string;
+  name: string;
+}
+const MAIL_PHOTOS = 3;
 
 export function TaskReply({ taskId, onSent }: { taskId: number; onSent: (r: { task: AppTask; events: AppTaskEvent[] }) => void }) {
   const [view, setView] = useState<View | null>(null);
@@ -138,18 +146,18 @@ export function TaskReply({ taskId, onSent }: { taskId: number; onSent: (r: { ta
   };
 
   /** 送れなかった発言（再送か、入力欄に戻すかを選んでもらう） */
-  const [failed, setFailed] = useState<{ id: string; text: string; replyTo: string | null; done: boolean; error: string }[]>([]);
+  const [failed, setFailed] = useState<{ id: string; text: string; replyTo: string | null; done: boolean; error: string; photos?: MailPhoto[] }[]>([]);
   /** 送る順を守るための列（前の送信が終わってから次を送る） */
   const chain = useRef<Promise<void>>(Promise.resolve());
   const latestRef = useRef({ onSent, load });
   latestRef.current = { onSent, load };
 
   /** 裏で送る。入力欄はすぐ空け、仮の発言を出す。届かなかったときは通知して、完了にもしない（サーバーは送れたときだけ完了にする） */
-  const deliver = (item: { id: string; text: string; replyTo: string | null; done: boolean }) => {
+  const deliver = (item: { id: string; text: string; replyTo: string | null; done: boolean; photos?: MailPhoto[] }) => {
     chain.current = chain.current.then(async () => {
       try {
         const r = await json<{ task: AppTask; events: AppTaskEvent[] }>(
-          await fetch(`/api/apptasks/${taskId}/reply`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: item.text, done: item.done, ...(item.replyTo ? { replyTo: item.replyTo } : {}) }) }),
+          await fetch(`/api/apptasks/${taskId}/reply`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: item.text, done: item.done, ...(item.replyTo ? { replyTo: item.replyTo } : {}), ...(item.photos?.length ? { photos: item.photos.map((p) => p.id) } : {}) }) }),
         );
         latestRef.current.onSent(r);
         void latestRef.current.load();
@@ -165,6 +173,32 @@ export function TaskReply({ taskId, onSent }: { taskId: number; onSent: (r: { ta
 
   const fileRef = useRef<HTMLInputElement>(null);
   const [photoBusy, setPhotoBusy] = useState(false);
+  /** メールの返信に付ける写真（3枚まで。入れておいて、送るときに一緒に出る） */
+  const [mailPhotos, setMailPhotos] = useState<MailPhoto[]>([]);
+  const addMailPhotos = async (fs: File[]) => {
+    if (!fs.length || photoBusy) return;
+    const room = MAIL_PHOTOS - mailPhotos.length;
+    if (room <= 0) {
+      toast(`写真は ${MAIL_PHOTOS} 枚までです`, "error");
+      return;
+    }
+    setPhotoBusy(true);
+    setError(null);
+    try {
+      for (const f of fs.slice(0, room)) {
+        const blob = await shrinkImage(f);
+        const a = await postAttachment(blob, "mail", String(taskId), photoName(f));
+        setMailPhotos((p) => [...p, { id: a.id, url: a.url, name: photoName(f) }]);
+      }
+      if (fs.length > room) toast(`写真は ${MAIL_PHOTOS} 枚までなので、${room} 枚だけ付けました`);
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      setError(msg);
+      toast(`写真を付けられませんでした: ${msg}`, "error");
+    } finally {
+      setPhotoBusy(false);
+    }
+  };
   /** 写真を縮めて、そのまま Beeper に送る（入力欄の文があれば添える）。送れなければ通知して、文は入力欄に残す */
   const sendPhotos = async (fs: File[]) => {
     if (!fs.length || photoBusy) return;
@@ -206,22 +240,25 @@ export function TaskReply({ taskId, onSent }: { taskId: number; onSent: (r: { ta
     setError(null);
     const id = `local-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const rep = replying;
-    setPending((p) => [...p, { id, sender: "", mine: true, text: t, at: new Date().toISOString(), type: "TEXT", replyTo: rep, reactions: [], attachments: [] }]);
+    const photos = mailPhotos;
+    setPending((p) => [...p, { id, sender: "", mine: true, text: photos.length ? `${t}\n（写真 ${photos.length} 枚付き）` : t, at: new Date().toISOString(), type: "TEXT", replyTo: rep, reactions: [], attachments: [] }]);
+    setMailPhotos([]);
     setReplying(null);
     setText("");
     dirty.current = false;
     applied.current = Date.now();
     setFresh(null);
-    deliver({ id, text: t, replyTo: rep?.id ?? null, done });
+    deliver({ id, text: t, replyTo: rep?.id ?? null, done, photos });
   };
 
   const retry = (f: (typeof failed)[number]) => {
     setFailed((x) => x.filter((y) => y.id !== f.id));
-    setPending((p) => [...p, { id: f.id, sender: "", mine: true, text: f.text, at: new Date().toISOString(), type: "TEXT", replyTo: null, reactions: [], attachments: [] }]);
+    setPending((p) => [...p, { id: f.id, sender: "", mine: true, text: f.photos?.length ? `${f.text}\n（写真 ${f.photos.length} 枚付き）` : f.text, at: new Date().toISOString(), type: "TEXT", replyTo: null, reactions: [], attachments: [] }]);
     deliver(f);
   };
   const restore = (f: (typeof failed)[number]) => {
     setFailed((x) => x.filter((y) => y.id !== f.id));
+    if (f.photos?.length) setMailPhotos(f.photos);
     setText(text.trim() ? `${text}\n${f.text}` : f.text);
     dirty.current = true;
   };
@@ -330,11 +367,21 @@ export function TaskReply({ taskId, onSent }: { taskId: number; onSent: (r: { ta
           </button>
         </div>
       )}
+      {isMail && mailPhotos.length > 0 && (
+        <div className="flex flex-none items-center gap-2 overflow-x-auto pb-1" aria-label="付ける写真">
+          {mailPhotos.map((p) => (
+            <div key={p.id} className="relative flex-none">
+              <img src={p.url} alt={p.name} className="size-14 rounded-lg border border-line-2 object-cover" />
+              <button type="button" aria-label={`写真を外す: ${p.name}`} className="absolute -right-1.5 -top-1.5 flex size-5 items-center justify-center rounded-full bg-ink text-[12px] leading-none text-paper" onClick={() => setMailPhotos((x) => x.filter((y) => y.id !== p.id))}>×</button>
+            </div>
+          ))}
+        </div>
+      )}
       <div className="flex flex-none items-end gap-2">
-        {!isMail && (
+        {(
           <>
-            <input ref={fileRef} type="file" accept="image/*" multiple hidden onChange={(e) => { const fs = imageFiles(e.target.files); e.target.value = ""; void sendPhotos(fs); }} />
-            <button onClick={() => fileRef.current?.click()} disabled={photoBusy} aria-label="写真を送る" title="写真を送る（撮る・選ぶ。入力欄の文は添えます）" className="flex size-10 flex-none items-center justify-center rounded-full border border-line-2 text-ink-2 hover:border-ink disabled:opacity-50">
+            <input ref={fileRef} type="file" accept="image/*" multiple hidden onChange={(e) => { const fs = imageFiles(e.target.files); e.target.value = ""; void (isMail ? addMailPhotos(fs) : sendPhotos(fs)); }} />
+            <button onClick={() => fileRef.current?.click()} disabled={photoBusy || (isMail && mailPhotos.length >= MAIL_PHOTOS)} aria-label={isMail ? "写真を付ける" : "写真を送る"} title={isMail ? `写真を付ける（${MAIL_PHOTOS} 枚まで。送信のときに一緒に出ます）` : "写真を送る（撮る・選ぶ。入力欄の文は添えます）"} className="flex size-10 flex-none items-center justify-center rounded-full border border-line-2 text-ink-2 hover:border-ink disabled:opacity-50">
               {photoBusy ? <span className="size-4 animate-spin rounded-full border-2 border-line-2 border-t-ink" /> : (
                 <svg width={18} height={18} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <path d="M4 8h3l1.5-2h7L17 8h3v11H4z" />

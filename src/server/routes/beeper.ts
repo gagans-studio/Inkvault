@@ -2,7 +2,7 @@
 // 送る道はここにしかない。MCP（エージェント）が使えるのは「下書きを入れる」まで（agent-ops.ts の task.reply_draft）。
 // VPS の中から来たもの（エージェントなど）は、入口の本人確認（auth.ts）で 403 になるので、ここへは届かない。
 import { BeeperError, MAX_REPLY, MAX_SEND_PHOTO, beeperChatOf } from "../beeper";
-import { MAX_MAIL_REPLY, MailError, mailTargetOf } from "../mail";
+import { MAX_MAIL_PHOTOS, MAX_MAIL_REPLY, MailError, mailTargetOf } from "../mail";
 import { safeMedia, parseRange, sniff } from "../media";
 import { TaskError } from "../tasks";
 import type { RouteContext } from "./context";
@@ -14,7 +14,7 @@ const REACT_PER_MIN = 30;
 /** Uint8Array をそのまま返す（型の都合の変換のみ。コピーしない） */
 const body = (u: Uint8Array) => u as unknown as BodyInit;
 
-export function beeperRoutes({ app, hub, tasks, beeper, mail, replies }: RouteContext) {
+export function beeperRoutes({ app, hub, tasks, beeper, mail, replies, attachments }: RouteContext) {
   const sent: number[] = [];
   const target = (id: number) => {
     if (!tasks) throw new TaskError("タスクは使えない", 404);
@@ -177,7 +177,7 @@ export function beeperRoutes({ app, hub, tasks, beeper, mail, replies }: RouteCo
       const { task, chat, mailTo } = target(idOf(c.req.param("id")));
       if (mailTo && !mail) throw new TaskError("このタスクからは返信できない", 404);
       if (!mailTo && (!chat || !beeper)) throw new TaskError("このタスクからは返信できない", 404);
-      const b = await c.req.json<{ text?: unknown; done?: unknown; replyTo?: unknown }>().catch(() => ({}) as { text?: unknown; done?: unknown; replyTo?: unknown });
+      const b = await c.req.json<{ text?: unknown; done?: unknown; replyTo?: unknown; photos?: unknown }>().catch(() => ({}) as { text?: unknown; done?: unknown; replyTo?: unknown; photos?: unknown });
       const text = typeof b.text === "string" ? b.text.replace(/\r\n/g, "\n").trim() : "";
       if (!text) throw new TaskError("返信の文が空", 400);
       const max = mailTo ? MAX_MAIL_REPLY : MAX_REPLY;
@@ -189,9 +189,19 @@ export function beeperRoutes({ app, hub, tasks, beeper, mail, replies }: RouteCo
       if (b.replyTo !== undefined && b.replyTo !== null && typeof b.replyTo !== "string") throw new TaskError("replyTo の形が違う", 400);
       let note: string;
       if (mailTo) {
-        const r = await mail!.send(mailTo, text);
-        note = `メールに返信を送った（${r.from || mailTo.account} から）:\n${text}`;
+        // 付ける写真（入れておいた写真の id）。メールだけ。無い・読めない写真は断る（黙って落とさない）
+        const ids = b.photos === undefined ? [] : Array.isArray(b.photos) ? b.photos : null;
+        if (!ids || ids.length > MAX_MAIL_PHOTOS || ids.some((x) => typeof x !== "string" || !/^[0-9a-f]{24}$/.test(x))) throw new TaskError(`写真の指定が違う（${MAX_MAIL_PHOTOS} 枚まで）`, 400);
+        const photos: { name: string; data: Uint8Array }[] = [];
+        for (const pid of ids as string[]) {
+          const p = await attachments?.read(pid);
+          if (!p || p.meta.kind !== "mail") throw new TaskError("付けた写真が見つからない（入れ直してください）", 400);
+          photos.push({ name: p.meta.name, data: p.data });
+        }
+        const r = await mail!.send(mailTo, text, photos);
+        note = `メールに返信を送った（${r.from || mailTo.account} から${photos.length ? `・写真 ${photos.length} 枚付き` : ""}）:\n${text}`;
       } else {
+        if (Array.isArray(b.photos) && b.photos.length) throw new TaskError("Beeper への写真は、写真ボタンで直接送ってください", 400);
         const r = await beeper!.send(chat!, text, b.replyTo || null);
         note = `Beeper に返信を送った${r.title ? `（${r.title}）` : ""}:\n${text}`;
       }

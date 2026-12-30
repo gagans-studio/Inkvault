@@ -22,7 +22,7 @@ function fakeMail() {
   const calls: { args: string[]; stdin: string }[] = [];
   let fail: string | null = null;
   const client = new MailClient(["fake"], async (args, stdin) => {
-    calls.push({ args, stdin });
+    calls.push({ args, stdin: typeof stdin === "string" ? stdin : new TextDecoder().decode(stdin.slice(0, stdin.indexOf(10))) + "\n<files>" });
     if (fail) return { code: 1, out: "", err: fail };
     if (args[0] === "show") return { code: 0, out: JSON.stringify({ account: args[1], id: args[2], subject: "請求書の件", from: "田中 <t@example.jp>", to: "me@example.com", date: "Tue, 29 Dec 2026 04:13:13 +0000", text: "お世話になっております。\n<b>確認</b>お願いします" }), err: "" };
     return { code: 0, out: JSON.stringify({ account: args[1], id: args[2], from: "me@example.com" }), err: "" };

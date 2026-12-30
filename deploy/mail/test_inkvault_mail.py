@@ -16,6 +16,7 @@ import json, os, sys
 a = sys.argv[1:]
 d = os.path.dirname(os.path.abspath(__file__))
 rec = {"args": a}
+rec["attach"] = [{"name": os.path.basename(a[i + 1]), "size": os.path.getsize(a[i + 1]), "head": open(a[i + 1], "rb").read(4).hex()} for i, x in enumerate(a) if x == "--attach"]
 if "--body-file" in a:
     rec["body"] = open(a[a.index("--body-file") + 1]).read()
 open(os.path.join(d, "log"), "a").write(json.dumps(rec, ensure_ascii=False) + "\n")
@@ -60,6 +61,39 @@ class T(unittest.TestCase):
     def log(self):
         f = os.path.join(self.d.name, "log")
         return [json.loads(l) for l in open(f)] if os.path.exists(f) else []
+
+    def sendfiles(self, head, data=b"", *extra):
+        return subprocess.run(["python3", "-I", SCRIPT, "sendfiles", "personal", "11", *extra], input=json.dumps(head).encode() + b"\n" + data, capture_output=True, env=self.env)
+
+    def test_sendfiles_写真を添えて返信する_種類は中身で決め_一時ファイルは残らない(self):
+        jpeg = b"\xff\xd8\xff\xe0" + b"j" * 20
+        png = b"\x89PNG\r\n\x1a\n" + b"p" * 20
+        r = self.sendfiles({"body": "写真です", "files": [{"name": "../a b.html", "size": len(jpeg)}, {"name": "c.jpg", "size": len(png)}]}, jpeg + png)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(json.loads(r.stdout)["files"], 2)
+        rec = self.log()[0]
+        self.assertEqual(rec["args"][4:6], ["message", "reply"])
+        self.assertEqual(rec["args"][-2:], ["--send", "11"])
+        self.assertEqual(rec["body"], "写真です")
+        self.assertEqual([a["head"] for a in rec["attach"]], ["ffd8ffe0", "89504e47"])
+        self.assertEqual([a["size"] for a in rec["attach"]], [len(jpeg), len(png)])
+        self.assertTrue(rec["attach"][0]["name"].endswith(".jpg") and "/" not in rec["attach"][0]["name"] and " " not in rec["attach"][0]["name"])
+        self.assertTrue(rec["attach"][1]["name"].endswith(".png"))
+        self.assertEqual([x for x in os.listdir(self.d.name) if x.startswith("mail-")], [])
+
+    def test_sendfiles_写真でない・空・多すぎ・大きすぎ・長さが合わない・文が空は送らない(self):
+        jpeg = b"\xff\xd8\xff\xe0" + b"j" * 20
+        f = lambda n=jpeg: {"name": "a.jpg", "size": len(n)}
+        self.assertEqual(self.sendfiles({"body": "x", "files": [f(b"<html>")]}, b"<html>").returncode, 2)
+        self.assertEqual(self.sendfiles({"body": "x", "files": []}).returncode, 2)
+        self.assertEqual(self.sendfiles({"body": "x", "files": [f()] * 4}, jpeg * 4).returncode, 2)
+        big = jpeg + b"y" * (5 * 1024 * 1024)
+        self.assertEqual(self.sendfiles({"body": "x", "files": [f(big)]}, big).returncode, 2)
+        self.assertEqual(self.sendfiles({"body": "x", "files": [f()]}, jpeg + b"zz").returncode, 2)
+        self.assertEqual(self.sendfiles({"body": "  ", "files": [f()]}, jpeg).returncode, 2)
+        self.assertNotEqual(self.sendfiles({"body": "x", "files": [f()]}, jpeg, "--x").returncode, 0)
+        self.assertEqual(subprocess.run(["python3", "-I", SCRIPT, "sendfiles", "nope", "11"], input=b"{}\n", capture_output=True, env=self.env).returncode, 1)
+        self.assertEqual(self.log(), [])
 
     def test_show_parses_headers_and_body(self):
         r = self.run_cmd("show", "personal", "11045")

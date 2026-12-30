@@ -43,12 +43,16 @@ export interface UnreadMail {
 
 /** 返信の文の上限（文字。コマンド側と同じ） */
 export const MAX_MAIL_REPLY = 20000;
+/** 返信に付けられる写真（コマンド側と同じ） */
+export const MAX_MAIL_PHOTOS = 3;
+export const MAX_MAIL_PHOTO = 5 * 1024 * 1024;
+export const MAX_MAIL_PHOTOS_TOTAL = 12 * 1024 * 1024;
 
 type RunResult = { code: number; out: string; err: string };
-type Run = (args: string[], stdin: string) => Promise<RunResult>;
+type Run = (args: string[], stdin: string | Uint8Array) => Promise<RunResult>;
 
-async function spawnRun(cmd: string[], args: string[], stdin: string): Promise<RunResult> {
-  const p = Bun.spawn([...cmd, ...args], { stdin: new TextEncoder().encode(stdin), stdout: "pipe", stderr: "pipe" });
+async function spawnRun(cmd: string[], args: string[], stdin: string | Uint8Array): Promise<RunResult> {
+  const p = Bun.spawn([...cmd, ...args], { stdin: typeof stdin === "string" ? new TextEncoder().encode(stdin) : stdin, stdout: "pipe", stderr: "pipe" });
   const timer = setTimeout(() => p.kill(), 120_000);
   try {
     const [out, err] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()]);
@@ -65,7 +69,7 @@ export class MailClient {
     private run: Run = (args, stdin) => spawnRun(this.cmd, args, stdin),
   ) {}
 
-  private async call(args: string[], stdin = ""): Promise<Record<string, unknown>> {
+  private async call(args: string[], stdin: string | Uint8Array = ""): Promise<Record<string, unknown>> {
     let r;
     try {
       r = await this.run(args, stdin);
@@ -119,11 +123,25 @@ export class MailClient {
       .map((m) => ({ account, id: s(m, "id"), subject: s(m, "subject"), from: s(m, "from"), fromName: s(m, "fromName"), date: s(m, "date"), flags: Array.isArray(m.flags) ? (m.flags as unknown[]).map(String) : [] }));
   }
 
-  /** 返信を送る。受け取ったアカウントから、元の差出人へ */
-  async send(t: { account: string; id: string }, text: string): Promise<{ from: string }> {
+  /** 返信を送る。受け取ったアカウントから、元の差出人へ。写真があれば添える（3枚・1枚5MB・合計12MB まで。種類の検査はコマンド側でもする） */
+  async send(t: { account: string; id: string }, text: string, photos: { name: string; data: Uint8Array }[] = []): Promise<{ from: string }> {
     const body = text.replace(/\r\n/g, "\n").trim();
     if (!body) throw new MailError("返信の文が空", 400);
     if (body.length > MAX_MAIL_REPLY) throw new MailError(`返信は ${MAX_MAIL_REPLY} 字まで`, 400);
+    if (photos.length) {
+      if (photos.length > MAX_MAIL_PHOTOS) throw new MailError(`写真は ${MAX_MAIL_PHOTOS} 枚まで`, 400);
+      if (photos.some((p) => !p.data.length || p.data.length > MAX_MAIL_PHOTO) || photos.reduce((n, p) => n + p.data.length, 0) > MAX_MAIL_PHOTOS_TOTAL) throw new MailError("写真が大きすぎる（1枚 5MB・合計 12MB まで）", 400);
+      const head = new TextEncoder().encode(`${JSON.stringify({ body, files: photos.map((p) => ({ name: p.name.slice(0, 100), size: p.data.length })) })}\n`);
+      const input = new Uint8Array(head.length + photos.reduce((n, p) => n + p.data.length, 0));
+      input.set(head);
+      let at = head.length;
+      for (const p of photos) {
+        input.set(p.data, at);
+        at += p.data.length;
+      }
+      const v = await this.call(["sendfiles", t.account, t.id], input);
+      return { from: typeof v.from === "string" ? v.from : "" };
+    }
     const v = await this.call(["send", t.account, t.id], body);
     return { from: typeof v.from === "string" ? v.from : "" };
   }

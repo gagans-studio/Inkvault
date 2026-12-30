@@ -1,11 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { AgentOps } from "../src/server/agent-ops";
 import { AgentTokenStore } from "../src/server/agent-tokens";
 import { createApp } from "../src/server/app";
 import { tailscaleEnv } from "../src/server/auth";
 import { config as base } from "../src/server/config";
 import { Hub } from "../src/server/hub";
+import { AttachmentStore } from "../src/server/attachments";
 import { MailClient, mailTargetOf } from "../src/server/mail";
 import { MemoStore } from "../src/server/memos";
 import { ReplyDrafts } from "../src/server/replies";
@@ -19,7 +23,7 @@ function fakeMail() {
   const calls: { args: string[]; stdin: string }[] = [];
   let fail: string | null = null;
   const client = new MailClient(["fake"], async (args, stdin) => {
-    calls.push({ args, stdin });
+    calls.push({ args, stdin: typeof stdin === "string" ? stdin : new TextDecoder().decode(stdin.slice(0, stdin.indexOf(10))) + "\n<files>" });
     if (fail) return { code: 1, out: "", err: fail };
     if (args[0] === "show") return { code: 0, out: JSON.stringify({ account: args[1], id: args[2], subject: "請求書の件", from: "田中 <t@example.jp>", to: "me@example.com", date: "Tue, 29 Dec 2026 04:13:13 +0000", text: "お世話になっております。\n<b>確認</b>お願いします" }), err: "" };
     return { code: 0, out: JSON.stringify({ account: args[1], id: args[2], from: "me@example.com" }), err: "" };
@@ -40,8 +44,9 @@ function setup() {
   const tasks = new TaskStore(store.db, "TASK");
   const replies = new ReplyDrafts(store.db);
   const fm = fakeMail();
+  const att = new AttachmentStore(store.db, join(mkdtempSync(join(tmpdir(), "mr-")), "a"));
   const ops = new AgentOps(memos, tasks, () => {}, null, null, null, replies);
-  const app = createApp(config, new Hub(config, store, null), store, ".", { memos, tasks, replies, mail: fm.client, agentRun: (op, a, w) => ops.run(op, a, w) });
+  const app = createApp(config, new Hub(config, store, null), store, ".", { memos, tasks, replies, attachments: att, mail: fm.client, agentRun: (op, a, w) => ops.run(op, a, w) });
   const req = (path: string, init: RequestInit = {}, headers: Record<string, string> = { ...PHONE, ...ME }) =>
     app.request(path, { ...init, headers: { "Content-Type": "application/json", ...headers, ...(init.headers as object) } }, tailscaleEnv());
   const post = (path: string, body: unknown, headers?: Record<string, string>) => req(path, { method: "POST", body: JSON.stringify(body) }, headers);
@@ -50,7 +55,7 @@ function setup() {
     return (await r.json()) as { result?: { content: { text: string }[]; isError: boolean } };
   };
   const mailTask = (key = "personal:11045", source = "mail") => tasks.upsert({ source, key, title: "請求書の件", body: "" }, "hermes/default").task;
-  return { tasks, replies, fm, req, post, mcp, mailTask };
+  return { tasks, replies, fm, req, post, mcp, mailTask, att };
 }
 
 describe("メールの返信先の決め方", () => {
@@ -95,6 +100,29 @@ describe("メールの返信欄", () => {
     expect(replies.get(t.id)).toBeNull();
     expect(tasks.events(t.id).some((e) => e.text.includes("メールに返信を送った（me@example.com から）"))).toBe(true);
     expect(tasks.get(t.id)?.status).toBe("done");
+  });
+
+  test("写真つきの返信: 入れておいた写真（mail）だけ、本文と一緒にコマンドへ。記録に枚数を残す", async () => {
+    const { post, mailTask, fm, tasks, att } = setup();
+    const t = mailTask("gagans:77");
+    const jpeg = Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, ...Array.from({ length: 30 }, (_, i) => i)]);
+    const a = await att.save({ kind: "mail", owner: String(t.id), name: "a.jpg", data: jpeg, by: "app" });
+    const r = await post(`/api/apptasks/${t.id}/reply`, { text: "写真です", photos: [a.id] });
+    expect(r.status).toBe(200);
+    const c = fm.calls.at(-1)!;
+    expect(c.args).toEqual(["sendfiles", "gagans", "77"]);
+    expect(c.stdin.split("\n")[0]).toBe(JSON.stringify({ body: "写真です", files: [{ name: "a.jpg", size: jpeg.length }] }));
+    expect(tasks.events(t.id).some((e) => e.text.includes("写真 1 枚付き"))).toBe(true);
+    // 別の置き場所の写真・消えた写真・多すぎ・形の違う指定は、送らずに断る
+    const n = fm.calls.length;
+    const other = await att.save({ kind: "task", owner: "1", name: "b.jpg", data: jpeg, by: "app" });
+    for (const photos of [[other.id], ["0".repeat(24)], [a.id, a.id, a.id, a.id], ["../x"], "abc"]) {
+      expect((await post(`/api/apptasks/${t.id}/reply`, { text: "x", photos })).status).toBe(400);
+    }
+    expect(fm.calls.length).toBe(n);
+    // 写真なしは、従来どおり send
+    await post(`/api/apptasks/${t.id}/reply`, { text: "文だけ" });
+    expect(fm.calls.at(-1)!.args[0]).toBe("send");
   });
 
   test("送れない: 空・長すぎ・返信先不明・VPS の中（エージェント）から", async () => {
