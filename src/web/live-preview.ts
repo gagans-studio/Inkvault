@@ -1,5 +1,6 @@
 // メモのエディタ（CodeMirror 6）。Obsidian のライブプレビューのように、カーソルがある行だけ Markdown の記号を見せ、
 // ほかの行は見出し・太字・斜体・取り消し線・コード・リンク・箇条書き・チェック・引用・区切り線・表を整形して出す。
+import { openPhotoMenu } from "./photo-menu";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
 import { ensureSyntaxTree } from "@codemirror/language";
@@ -250,10 +251,43 @@ class ImageWidget extends WidgetType {
     // 読み込みで高さが変わるので、エディタに測り直してもらう
     img.addEventListener("load", () => view.requestMeasure());
     wrap.append(img);
-    wrap.addEventListener("mousedown", (e) => {
-      e.preventDefault();
+    // 押す＝Markdown に戻して編集（指を離したとき）。長押し・右クリック＝ダウンロードなどのメニュー（編集に入らない）
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let start: { x: number; y: number } | null = null;
+    let long = false;
+    const clear = () => {
+      if (timer) clearTimeout(timer);
+      timer = null;
+      start = null;
+    };
+    const menu = () => {
+      clear();
+      long = true;
+      openPhotoMenu({ src: this.url, name: this.alt || "photo" });
+    };
+    wrap.style.setProperty("-webkit-touch-callout", "none");
+    wrap.addEventListener("mousedown", (e) => e.preventDefault());
+    wrap.addEventListener("pointerdown", (e) => {
+      long = false;
+      if (e.button !== 0) return;
+      start = { x: e.clientX, y: e.clientY };
+      timer = setTimeout(menu, 500);
+    });
+    wrap.addEventListener("pointermove", (e) => {
+      if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) > 10) clear();
+    });
+    wrap.addEventListener("pointercancel", clear);
+    wrap.addEventListener("pointerleave", clear);
+    wrap.addEventListener("pointerup", () => {
+      const was = start !== null;
+      clear();
+      if (!was || long) return;
       view.dispatch({ selection: EditorSelection.cursor(view.posAtDOM(wrap)) });
       view.focus();
+    });
+    wrap.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+      if (!long) menu();
     });
     return wrap;
   }

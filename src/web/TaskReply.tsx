@@ -9,6 +9,7 @@ import { mediaKind, plainText, typeLabel, type ReplyAttachment, type ReplyMessag
 import { loadReplyInput, saveReplyInput } from "./draft-store";
 import { useAutoGrow } from "./autogrow";
 import { toast } from "./touch";
+import { usePhotoPress } from "./photo-menu";
 import { QUICK_REACTIONS, applyReaction, buildRows, hm, initialOf, mailDate, parseAddress, pieces } from "./reply-view";
 
 interface Draft {
@@ -382,6 +383,7 @@ const sizeLabel = (n: number) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)}MB`
 /** 添付1つ。画像・動画・音声はその場で、それ以外はファイルとして。読めなければ種類名に戻す */
 function Attachment({ a, src, mine }: { a: ReplyAttachment; src: string; mine: boolean }) {
   const [bad, setBad] = useState(false);
+  const press = usePhotoPress(src, a.name || "photo");
   const kind = mediaKind(a);
   const name = a.name || "ファイル";
   const file = (
@@ -398,8 +400,9 @@ function Attachment({ a, src, mine }: { a: ReplyAttachment; src: string; mine: b
   const box = a.width > 0 && a.height > 0 ? { aspectRatio: `${a.width} / ${a.height}` } : undefined;
   if (kind === "image")
     return (
-      <a href={src} target="_blank" rel="noopener noreferrer" className="block">
-        <img src={src} alt={a.name || "画像"} loading="lazy" decoding="async" onError={() => setBad(true)} style={box} className={`block rounded-lg object-contain ${a.sticker ? "max-h-[150px] max-w-[150px]" : "max-h-[320px] max-w-[240px]"}`} />
+      // 長押し（PC は右クリック）でダウンロードのメニュー。押すだけなら今までどおり大きく開く
+      <a href={src} target="_blank" rel="noopener noreferrer" className="block select-none [-webkit-touch-callout:none]" {...press}>
+        <img src={src} alt={a.name || "画像"} draggable={false} loading="lazy" decoding="async" onError={() => setBad(true)} style={box} className={`block rounded-lg object-contain ${a.sticker ? "max-h-[150px] max-w-[150px]" : "max-h-[320px] max-w-[240px]"}`} />
       </a>
     );
   if (kind === "video") return <video src={src} controls preload="metadata" playsInline onError={() => setBad(true)} style={box} className="block max-h-[320px] max-w-[240px] rounded-lg bg-ink" />;
