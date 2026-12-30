@@ -65,7 +65,7 @@ class T(unittest.TestCase):
     def sendfiles(self, head, data=b"", *extra):
         return subprocess.run(["python3", "-I", SCRIPT, "sendfiles", "personal", "11", *extra], input=json.dumps(head).encode() + b"\n" + data, capture_output=True, env=self.env)
 
-    def test_sendfiles_写真を添えて返信する_種類は中身で決め_一時ファイルは残らない(self):
+    def test_sendfiles_attaches_images(self):
         jpeg = b"\xff\xd8\xff\xe0" + b"j" * 20
         png = b"\x89PNG\r\n\x1a\n" + b"p" * 20
         r = self.sendfiles({"body": "写真です", "files": [{"name": "../a b.html", "size": len(jpeg)}, {"name": "c.jpg", "size": len(png)}]}, jpeg + png)
@@ -81,7 +81,7 @@ class T(unittest.TestCase):
         self.assertTrue(rec["attach"][1]["name"].endswith(".png"))
         self.assertEqual([x for x in os.listdir(self.d.name) if x.startswith("mail-")], [])
 
-    def test_sendfiles_写真でない・空・多すぎ・大きすぎ・長さが合わない・文が空は送らない(self):
+    def test_sendfiles_rejects_bad_input(self):
         jpeg = b"\xff\xd8\xff\xe0" + b"j" * 20
         f = lambda n=jpeg: {"name": "a.jpg", "size": len(n)}
         self.assertEqual(self.sendfiles({"body": "x", "files": [f(b"<html>")]}, b"<html>").returncode, 2)
