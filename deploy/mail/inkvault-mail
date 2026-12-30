@@ -6,6 +6,8 @@
 エージェント（hermes など）はこのコマンドを呼べない。送るのはアプリの画面から、オーナーが押したときだけ。
 
   inkvault-mail show ACCOUNT ID    そのメール1通を JSON で（subject・from・to・date・text）。既読にはしない
+  inkvault-mail unread ACCOUNT [LIMIT] [SINCE]
+                                    受信箱の未読を新しい順に（読み取りだけ。既読にしない）。SINCE は ISO 8601 の Z 付き。それより前のものは出さない
   inkvault-mail send ACCOUNT ID    標準入力の文を、そのメールへの返信として送る。返信は、受け取ったアカウント（ACCOUNT）から出る。
                                     宛先は元のメールの差出人だけ（全員に返信しない）。送った先を JSON で
 
@@ -18,6 +20,7 @@ import subprocess
 import sys
 import tempfile
 import tomllib
+from datetime import datetime, timedelta
 
 CONFIG = os.environ.get("INKVAULT_MAIL_CONFIG") or "/etc/hermes-mail/config.toml"  # sudo は環境を消すので、本番では上書きされない
 STATE = os.environ.get("INKVAULT_MAIL_STATE") or "/var/lib/hermes-mail"
@@ -71,10 +74,66 @@ def parse(raw):
     return h, text[:MAX_READ]
 
 
+SINCE_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,6})?Z")
+MAX_UNREAD = 50
+
+
+def when(iso):
+    try:
+        return datetime.fromisoformat(str(iso).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+
+
+def unread(acc, limit, since):
+    """受信箱の未読（読み取りだけ）。himalaya の検索は日付が日単位なので、前日から取り、時刻はここで絞る"""
+    if not ACC_RE.fullmatch(acc):
+        die(f"ACCOUNT の形が違う: {acc!r}", 2)
+    if acc not in accounts():
+        die(f"未登録のアカウント: {acc!r}")
+    q = "not flag seen"
+    if since:
+        q = f"after {(since - timedelta(days=1)).strftime('%Y-%m-%d')} and {q}"
+    raw = himalaya(acc, ["envelope", "search", "-s", str(limit), "--output", "json", "--", *q.split(" "), "order", "by", "date", "desc"])
+    try:
+        rows = json.loads(raw)
+    except ValueError:
+        die("himalaya の返事が読めない")
+    rows = rows.get("envelopes", []) if isinstance(rows, dict) else rows
+    out = []
+    for e in rows if isinstance(rows, list) else []:
+        if not isinstance(e, dict) or not ID_RE.fullmatch(str(e.get("id", ""))):
+            continue
+        d = when(e.get("date"))
+        if since and d and d <= since:
+            continue
+        frm = (e.get("from") or [{}])[0] if isinstance(e.get("from"), list) and e.get("from") else {}
+        out.append(
+            {
+                "id": str(e["id"]),
+                "subject": str(e.get("subject") or "")[:300],
+                "from": str(frm.get("email") or "")[:200],
+                "fromName": str(frm.get("name") or "")[:200],
+                "date": str(e.get("date") or ""),
+                "flags": [str(f) for f in e.get("flags") or []][:10],
+            }
+        )
+    print(json.dumps({"account": acc, "mails": out}, ensure_ascii=False))
+
+
 def main():
     a = sys.argv[1:]
+    if a[:1] == ["unread"] and 2 <= len(a) <= 4:
+        limit = int(a[2]) if len(a) >= 3 and a[2].isdigit() else 30
+        since = None
+        if len(a) == 4:
+            if not SINCE_RE.fullmatch(a[3]):
+                die(f"SINCE の形が違う: {a[3]!r}", 2)
+            since = when(a[3])
+        unread(a[1], min(max(limit, 1), MAX_UNREAD), since)
+        return
     if len(a) != 3 or a[0] not in ("show", "send"):
-        die("使い方: inkvault-mail show|send ACCOUNT ID", 2)
+        die("使い方: inkvault-mail show|send ACCOUNT ID / unread ACCOUNT [LIMIT] [SINCE]", 2)
     cmd, acc, mid = a
     check(acc, mid)
     if cmd == "show":

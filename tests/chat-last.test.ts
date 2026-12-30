@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { creatorAgent, lastAgent, rememberAgent } from "../src/web/chat-last";
+import { creatorAgent, lastAgent, lastSession, rememberAgent, rememberSession } from "../src/web/chat-last";
 
 const mem = () => {
   const m = new Map<string, string>();
@@ -53,5 +53,19 @@ describe("タスクを立ち上げたエージェントが、最初の相手", (
     expect(lastAgent(s, 1, ids, "reki")).toBe("ao");
     // 立ち上げた相手がいま話せなければ、全体の最後へ
     expect(lastAgent(s, 2, ["mica", "ao"], "reki")).toBe("ao");
+  });
+});
+
+describe("chat の会話（セッション）の番号", () => {
+  test("相手・タスクごとに最後に見ていた会話を開く。無い・範囲外なら最新", () => {
+    const s = mem();
+    expect(lastSession(s, 1, "reki", 3)).toBe(3);
+    rememberSession(s, 1, "reki", 2);
+    expect(lastSession(s, 1, "reki", 3)).toBe(2);
+    expect(lastSession(s, 1, "ao", 3)).toBe(3);
+    expect(lastSession(s, 2, "reki", 3)).toBe(3);
+    expect(lastSession(s, 1, "reki", 1)).toBe(1);
+    s.setItem("inkvault-chat-session:1:reki", "abc");
+    expect(lastSession(s, 1, "reki", 3)).toBe(3);
   });
 });

@@ -25,7 +25,12 @@ export interface TaskChatConfig {
   onRun?: (taskId: number, agent: string, running: boolean) => void;
   /** 承認が必要になった（what あり）/ 答えた・終わった（what が null）。画面で見ている人がいれば呼ばない */
   onApproval?: (taskId: number, agent: string, requestId: string, what: string | null) => void;
+  /** 新規セッションの数の置き場（タスク × 相手ごとの、会話の数）。無ければ新規セッションは使えない（会話は1つだけ） */
+  sessions?: { get(key: string): string | null; set(key: string, value: string): void };
 }
+
+/** 1つのタスク・1人の相手に作れる会話の数の上限 */
+export const MAX_SESSIONS = 20;
 
 export class ChatError extends Error {
   constructor(
@@ -51,6 +56,8 @@ type Listener = (ev: ChatEvent) => void;
 interface Conv {
   key: string;
   taskId: number;
+  /** 何番目の会話か（1＝最初。新規セッションで増える） */
+  n: number;
   /** 通し番号。実行をまたいで増える（画面が続きから受け直せるように） */
   seq: number;
   /** いまの（直近の）実行の出来事 */
@@ -137,14 +144,33 @@ export class TaskChat {
     });
   }
 
-  private conv(taskId: number, agent: string): Conv {
-    const key = `${taskId}:${agent}`;
+  private conv(taskId: number, agent: string, n = 1): Conv {
+    const key = n > 1 ? `${taskId}:${agent}~${n}` : `${taskId}:${agent}`;
     let c = this.convs.get(key);
     if (!c) {
-      c = { key, taskId, seq: 0, events: [], runBase: 0, baseRows: 0, running: false, runId: "", abort: null, listeners: new Set(), queue: [], task: null };
+      c = { key, taskId, n, seq: 0, events: [], runBase: 0, baseRows: 0, running: false, runId: "", abort: null, listeners: new Set(), queue: [], task: null };
       this.convs.set(key, c);
     }
     return c;
+  }
+
+  private sessionKey = (taskId: number, agent: string) => `chat_sessions:${taskId}:${agent}`;
+
+  /** このタスク・この相手の会話の数（最初の1つを含む） */
+  sessionCount(taskId: number, agent: string): number {
+    this.check(agent);
+    const n = Number(this.cfg.sessions?.get(this.sessionKey(taskId, agent)));
+    return Number.isSafeInteger(n) && n >= 1 ? Math.min(n, MAX_SESSIONS) : 1;
+  }
+
+  /** 新しい会話（新規セッション）を始める。番号を返す。いまの会話はそのまま残る */
+  newSession(taskId: number, agent: string): number {
+    this.check(agent);
+    if (!this.cfg.sessions) throw new ChatError("新規セッションは使えません", 503);
+    const n = this.sessionCount(taskId, agent) + 1;
+    if (n > MAX_SESSIONS) throw new ChatError(`会話は ${MAX_SESSIONS} 個までです。古い会話は、新しいタスクで続けてください`, 409);
+    this.cfg.sessions.set(this.sessionKey(taskId, agent), String(n));
+    return n;
   }
 
   private check(agent: string) {
@@ -165,10 +191,10 @@ export class TaskChat {
   }
 
   /** Hermes のセッションの履歴の行（無ければ null） */
-  private async rows(taskId: number, agent: string): Promise<Record<string, unknown>[] | null> {
+  private async rows(taskId: number, agent: string, n = 1): Promise<Record<string, unknown>[] | null> {
     let res: Response;
     try {
-      res = await this.call(agent, `/api/sessions/${encodeURIComponent(chatSessionId(taskId, agent))}/messages?limit=500`);
+      res = await this.call(agent, `/api/sessions/${encodeURIComponent(chatSessionId(taskId, agent, n))}/messages?limit=500`);
     } catch (e) {
       throw new ChatError(`Hermes につながりません: ${clip(String(e instanceof Error ? e.message : e), 120)}`, 502);
     }
@@ -180,10 +206,10 @@ export class TaskChat {
   }
 
   /** 履歴と、いま動いているか・画面が受け直す起点の番号 */
-  async history(taskId: number, agent: string): Promise<{ items: ChatItem[]; running: boolean; after: number; queue: string[] }> {
+  async history(taskId: number, agent: string, n = 1): Promise<{ items: ChatItem[]; running: boolean; after: number; queue: string[] }> {
     this.check(agent);
-    const c = this.conv(taskId, agent);
-    const rows = (await this.rows(taskId, agent)) ?? [];
+    const c = this.conv(taskId, agent, n);
+    const rows = (await this.rows(taskId, agent, n)) ?? [];
     if (c.running) return { items: itemsFromMessages(rows.slice(0, c.baseRows)), running: true, after: c.runBase, queue: [...c.queue] };
     return { items: itemsFromMessages(rows), running: false, after: c.seq, queue: [...c.queue] };
   }
@@ -201,18 +227,18 @@ export class TaskChat {
   }
 
   /** 順番待ちを空にする（預けた発言を取り消す） */
-  clearQueue(taskId: number, agent: string): void {
+  clearQueue(taskId: number, agent: string, n = 1): void {
     this.check(agent);
-    const c = this.conv(taskId, agent);
+    const c = this.conv(taskId, agent, n);
     if (!c.queue.length) return;
     c.queue = [];
     this.emitQueue(c);
   }
 
   /** 出来事を受け取る。after より後のものを先に渡し、以降は届くたびに渡す */
-  subscribe(taskId: number, agent: string, after: number, cb: Listener): () => void {
+  subscribe(taskId: number, agent: string, after: number, cb: Listener, n = 1): () => void {
     this.check(agent);
-    const c = this.conv(taskId, agent);
+    const c = this.conv(taskId, agent, n);
     for (const ev of c.events) if (ev.seq > after) cb(ev);
     c.listeners.add(cb);
     return () => c.listeners.delete(cb);
@@ -230,12 +256,12 @@ export class TaskChat {
   }
 
   /** 発言を送る。返事の中身は subscribe の出来事で届く（ここでは始めるところまで） */
-  async send(task: ChatTaskInfo, agent: string, text: string, mode?: SendMode): Promise<void> {
+  async send(task: ChatTaskInfo, agent: string, text: string, mode?: SendMode, n = 1): Promise<void> {
     this.check(agent);
     const input = text.trim();
     if (!input) throw new ChatError("発言が空です", 400);
     if (input.length > 20_000) throw new ChatError("発言が長すぎます（2万字まで）", 400);
-    const c = this.conv(task.id, agent);
+    const c = this.conv(task.id, agent, n);
     c.task = task;
     if (c.running && mode === "queue") {
       if (c.queue.length >= MAX_QUEUE) throw new ChatError(`順番待ちは ${MAX_QUEUE} 件までです`, 429);
@@ -245,20 +271,20 @@ export class TaskChat {
     }
     if (c.running && mode === "interrupt") {
       // いまの返事を止めて、止まりきるのを待ってから送る（止めると、預けていた順番待ちは空になる）
-      await this.stop(task.id, agent);
+      await this.stop(task.id, agent, n);
       for (let i = 0; i < 100 && c.running; i++) await new Promise((r) => setTimeout(r, 50));
     }
     if (c.running) throw new ChatError("まだ返事の途中です。順番待ちに入れるか、止めてから送ってください", 409);
     if (this.activeRuns() >= this.cfg.maxRuns) throw new ChatError("同時に動かせる数に達しています。少し待ってください", 429);
-    const sessionId = chatSessionId(task.id, agent);
+    const sessionId = chatSessionId(task.id, agent, n);
     c.running = true; // 場所を先に取る（同時に2回送られても1つだけ通す）
     let first = true;
     try {
-      const rows = await this.rows(task.id, agent);
+      const rows = await this.rows(task.id, agent, n);
       if (rows === null) {
         const r = await this.call(agent, "/api/sessions", {
           method: "POST",
-          body: JSON.stringify({ id: sessionId, title: `Inkvault ${task.ref ?? `#${task.id}`} ${task.title}`.slice(0, 120) }),
+          body: JSON.stringify({ id: sessionId, title: `Inkvault ${task.ref ?? `#${task.id}`} ${task.title}${n > 1 ? `（会話 ${n}）` : ""}`.slice(0, 120) }),
         });
         if (!r.ok && r.status !== 409) throw new ChatError(`会話を作れませんでした（Hermes が ${r.status}）`, 502);
       }
@@ -362,7 +388,7 @@ export class TaskChat {
       if (had) this.emitQueue(c); // 順番待ちが無いときは何も流さない（通し番号を進めない）
       if (next !== undefined && c.task) {
         const task = c.task;
-        this.send(task, agent, next).catch((e) => this.emit(c, "run.failed", { error: `順番待ちの発言を送れませんでした: ${clip(String(e instanceof Error ? e.message : e), 120)}` }));
+        this.send(task, agent, next, undefined, c.n).catch((e) => this.emit(c, "run.failed", { error: `順番待ちの発言を送れませんでした: ${clip(String(e instanceof Error ? e.message : e), 120)}` }));
       }
       // 画面で見ている人がいなければ、新しい返事が来たことを未読で知らせる
       if (completed && c.listeners.size === 0) {
@@ -376,9 +402,9 @@ export class TaskChat {
   }
 
   /** 承認（コマンドの実行の許可）に答える */
-  async approve(taskId: number, agent: string, requestId: string, choice: string): Promise<void> {
+  async approve(taskId: number, agent: string, requestId: string, choice: string, n = 1): Promise<void> {
     this.check(agent);
-    const c = this.conv(taskId, agent);
+    const c = this.conv(taskId, agent, n);
     const req = [...c.events].reverse().find((e) => e.type === "approval.request" && e.data.request_id === requestId);
     if (!c.running || !req) throw new ChatError("この承認はもう受け付けていません", 409);
     const choices = Array.isArray(req.data.choices) ? (req.data.choices as unknown[]).map(String) : ["once", "deny"];
@@ -397,9 +423,9 @@ export class TaskChat {
   }
 
   /** 返事の途中で止める */
-  async stop(taskId: number, agent: string): Promise<void> {
+  async stop(taskId: number, agent: string, n = 1): Promise<void> {
     this.check(agent);
-    const c = this.conv(taskId, agent);
+    const c = this.conv(taskId, agent, n);
     if (!c.running) return;
     if (c.runId) {
       try {

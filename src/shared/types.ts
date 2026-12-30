@@ -137,7 +137,7 @@ export interface AgentProfile {
   role?: string;
   /** 動かす仕組み（省略は hermes） */
   runtime?: RuntimeKind;
-  /** このエージェントが動く OS のユーザー（root 作業の依頼に顔を出すため） */
+  /** このエージェントが動く OS のユーザー */
   osUser?: string;
 }
 

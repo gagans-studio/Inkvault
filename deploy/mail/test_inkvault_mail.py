@@ -19,7 +19,13 @@ rec = {"args": a}
 if "--body-file" in a:
     rec["body"] = open(a[a.index("--body-file") + 1]).read()
 open(os.path.join(d, "log"), "a").write(json.dumps(rec, ensure_ascii=False) + "\n")
-if a[4:6] == ["message", "read"]:
+if "envelope" in a:
+    sys.stdout.write(json.dumps({"envelopes": [
+        {"id": "12", "subject": "新しい件", "from": [{"name": "田中", "email": "t@example.jp"}], "date": "2026-12-29T05:00:00Z", "flags": []},
+        {"id": "11", "subject": "古い件", "from": [{"name": None, "email": "o@example.jp"}], "date": "2026-12-29T01:00:00Z", "flags": []},
+        {"id": "x1", "subject": "壊れたID", "from": [], "date": "2026-12-29T06:00:00Z"},
+    ]}))
+elif a[4:6] == ["message", "read"]:
     if a[-1] == "404":
         sys.stderr.write("not found"); sys.exit(1)
     sys.stdout.write("Date: Tue, 29 Dec 2026 04:13:13 +0000\nFrom: JCB <mail@example.jp>\nTo: me@example.com\nSubject: ご利用のお知らせ\n\n[1] text/plain (2.81 KiB)\n    Content-Type: text/plain; charset=utf-8\n\n本文です。\n2行目\n")
@@ -90,6 +96,21 @@ class T(unittest.TestCase):
             r = self.run_cmd(*args, stdin=stdin)
             self.assertNotEqual(r.returncode, 0, args)
         self.assertEqual(self.log(), [])
+
+    def test_unread_lists_read_only_and_filters_by_time(self):
+        r = self.run_cmd("unread", "personal", "20", "2026-12-29T03:00:00Z")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        v = json.loads(r.stdout)
+        self.assertEqual([m["id"] for m in v["mails"]], ["12"])
+        self.assertEqual(v["mails"][0]["from"], "t@example.jp")
+        a = self.log()[0]["args"]
+        self.assertIn("envelope", a)
+        self.assertNotIn("--seen", a)
+        self.assertIn("not", a)
+        self.assertIn("after", a)
+        self.assertIn("2026-12-28", a)
+        for bad in (("unread", "nobody"), ("unread", "../x"), ("unread", "personal", "5", "yesterday")):
+            self.assertNotEqual(self.run_cmd(*bad).returncode, 0, bad)
 
     def test_himalaya_failure_is_reported(self):
         r = self.run_cmd("show", "personal", "404")

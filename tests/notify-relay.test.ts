@@ -6,8 +6,8 @@ import { NotifyFeed } from "../src/server/notify-feed";
 import { clickToPath, decodeHeader, parseRelay, tokenOk } from "../src/server/notify-relay";
 import { Store } from "../src/server/store";
 
-describe("知らせの受け口（自動デプロイ・inkvault-rootd の知らせを APK へ）", () => {
-  test("2つの送り方を読む: JSON（inkvault-rootd）と、本文＋見出し（自動デプロイの curl）", () => {
+describe("知らせの受け口（自動デプロイの知らせを APK へ）", () => {
+  test("2つの送り方を読む: JSONと、本文＋見出し（自動デプロイの curl）", () => {
     const j = parseRelay(new Headers({ "content-type": "application/json" }), JSON.stringify({ topic: "inkvault", title: "root 作業の承認待ち", message: "Tailscale の入口", priority: 4, tags: ["lock"], click: "https://hermes.example/#/root" }));
     expect(j).toEqual({ title: "root 作業の承認待ち", message: "Tailscale の入口", priority: 4, tags: ["lock"], click: "https://hermes.example/#/root" });
     // curl -H "Title: 反映した" は UTF-8 のまま届き、latin1 として読まれている

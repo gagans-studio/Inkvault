@@ -1,3 +1,3 @@
 # Inkvault のアプリ（inkvault ユーザー）だけが、メールの返信用の窓口を mailbroker として呼べる。
-# 呼べるのは show・send のみ。エージェント（hermes など）には許さない（送れるのはアプリの画面からだけ）。
-inkvault ALL=(mailbroker) NOPASSWD: /usr/local/bin/inkvault-mail show *, /usr/local/bin/inkvault-mail send *
+# 呼べるのは show・send・unread のみ。エージェント（hermes など）には許さない（送れるのはアプリの画面からだけ）。
+inkvault ALL=(mailbroker) NOPASSWD: /usr/local/bin/inkvault-mail show *, /usr/local/bin/inkvault-mail send *, /usr/local/bin/inkvault-mail unread *

@@ -25,8 +25,6 @@ jobs:
         run: bunx tsc --noEmit
       - name: ビルド
         run: bun run build
-      - name: root の窓口のテスト
-        run: python3 -I rootd/test_inkvault_rootd.py
       - name: Beeper 返信の窓口のテスト
         run: python3 -I -m unittest discover -s deploy/beeper -p 'test_inkvault_beeper.py'
       - name: inkvault-browser（ブラウザカードの窓口）の試験

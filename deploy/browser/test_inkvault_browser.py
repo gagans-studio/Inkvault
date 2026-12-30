@@ -65,5 +65,47 @@ class T(unittest.TestCase):
             self.assertNotEqual(self.run_cmd(*a).returncode, 0, a)
 
 
+class FindBin(unittest.TestCase):
+    """PATH に偽の snap 殻 chromium-browser と偽の google-chrome を置いて find_bin() の選択を見る。"""
+
+    def load(self):
+        import importlib.machinery, importlib.util
+        l = importlib.machinery.SourceFileLoader("ivb", SCRIPT)
+        m = importlib.util.module_from_spec(importlib.util.spec_from_loader("ivb", l))
+        l.exec_module(m)
+        return m
+
+    def put(self, d, name, body):
+        p = os.path.join(d, name)
+        open(p, "w").write(body)
+        os.chmod(p, 0o755)
+        return p
+
+    def test_snap_stub_skipped_and_deb_chrome_preferred(self):
+        m = self.load()
+        with tempfile.TemporaryDirectory() as d:
+            stub = self.put(d, "chromium-browser", "#!/bin/sh\n# snap の殻\nexec /snap/bin/chromium \"$@\"\n")
+            self.assertTrue(m.is_snap_stub(stub))
+            chrome = self.put(d, "google-chrome", "#!/bin/sh\nexit 0\n")
+            self.assertFalse(m.is_snap_stub(chrome))
+            real = self.put(d, "chromium", "#!/bin/sh\nexit 0\n")
+            self.assertFalse(m.is_snap_stub(real))
+
+    def test_only_snap_stub_dies(self):
+        m = self.load()
+        with tempfile.TemporaryDirectory() as d:
+            stub = self.put(d, "chromium-browser", "#!/bin/sh\nexec /snap/bin/chromium \"$@\"\n")
+            orig = m.shutil.which
+            m.shutil.which = lambda n, path=None: stub if n == "chromium-browser" else None
+            os.environ.pop("INKVAULT_BROWSER_BIN", None)
+            try:
+                with self.assertRaises(SystemExit):
+                    m.find_bin()
+                m.shutil.which = lambda n, path=None: "/opt/x/google-chrome" if n == "google-chrome" else stub
+                self.assertEqual(m.find_bin(), "/opt/x/google-chrome")
+            finally:
+                m.shutil.which = orig
+
+
 if __name__ == "__main__":
     unittest.main()

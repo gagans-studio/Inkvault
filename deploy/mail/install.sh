@@ -2,7 +2,7 @@
 # メールの返信（タスクの返信欄）を本番に入れる。root で: sudo bash /opt/inkvault/deploy/mail/install.sh
 # 何度流しても同じ。やること:
 #   1. inkvault-mail を /usr/local/bin に置く（root 所有・0755）
-#   2. sudoers（inkvault → mailbroker は show / send のみ）を、visudo で文法を確かめてから入れる
+#   2. sudoers（inkvault → mailbroker は show / send / unread のみ）を、visudo で文法を確かめてから入れる
 #   3. /etc/inkvault/env に INKVAULT_MAIL_CMD を足す（あれば書き換える。末尾の改行が無くても壊さない）
 #   4. inkvault を再起動して、is-active を出す
 set -euo pipefail

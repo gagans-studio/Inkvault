@@ -27,7 +27,7 @@ export function reportsRoutes({ app, cfg, hub, store, tasks, memos, habits }: Ro
     return c.json(r);
   });
 
-  // 下のメニューの数字: ホーム＝未読のカード＋root の承認待ち、ウォッチング＝止まっているカード、システム＝root の承認待ち
+  // 下のメニューの数字: ホーム＝未読のカード、ウォッチング＝止まっているカード
   // 速さの記録（設定の VPS に出す）
   let perfLog: PerfLog | null = null;
   const perf = () => (perfLog ??= new PerfLog(store.db));

@@ -22,9 +22,7 @@ check() {
   [ "$(code http://127.0.0.1:8790/api/snapshot)" = 403 ] || ng "TCP から snapshot が開けてしまう"
   [ "$(code --unix-socket /run/inkvault/ts.sock http://x/api/snapshot)" = 403 ] || ng "ソケットからヘッダーなしで開けてしまう"
   systemctl is-active --quiet inkvault || ng "inkvault が動いていない"
-  systemctl is-active --quiet inkvault-rootd || ng "inkvault-rootd が動いていない"
   [ "$(stat -c '%U:%G %a' /etc/inkvault/env)" = "root:inkvault 640" ] || ng "env の権限: $(stat -c '%U:%G %a' /etc/inkvault/env)"
-  [ "$(stat -c '%a' /etc/inkvault-rootd)" = 700 ] || ng "rootd の設定の権限"
   sudo -u nobody test ! -r /etc/inkvault/env || ng "ほかのユーザーが env を読める"
   grep -q '^INKVAULT_ALLOWED_LOGINS=ci@example.com$' /etc/inkvault/env || ng "ログインの設定: $(grep ALLOWED /etc/inkvault/env)"
 }
