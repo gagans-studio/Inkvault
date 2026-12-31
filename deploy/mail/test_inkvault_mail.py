@@ -31,6 +31,9 @@ if "envelope" in a:
 elif a[4:6] == ["message", "read"]:
     if a[-1] == "404":
         sys.stderr.write("not found"); sys.exit(1)
+    if a[-1] == "500":
+        sys.stdout.write("Date: Thu, 31 Dec 2026 05:25:51 +0000\nFrom: Starlink <no-reply@starlink.com>\nTo: me@example.com\nSubject: 配送予定日が更新されました：\n\n[1] text/html (6.48 KiB)\n    Content-Type: text/html; charset=utf-8\n\n<!DOCTYPE html>\n<html><head><title>t</title><style>p{color:red}</style></head><body><!--[if mso]><b>x</b><![endif]--><p>1&#x6708;2&#x65E5;</p><table><tr><td>配送予定日</td><td>1月5日</td></tr></table><p>ご注文は<a href=\"https://example.com\">こちら</a>&amp;確認</p></body></html>\n")
+        sys.exit(0)
     sys.stdout.write("Date: Tue, 29 Dec 2026 04:13:13 +0000\nFrom: JCB <mail@example.jp>\nTo: me@example.com\nSubject: ご利用のお知らせ\n\n[1] text/plain (2.81 KiB)\n    Content-Type: text/plain; charset=utf-8\n\n本文です。\n2行目\n")
 elif a[4:6] == ["message", "reply"]:
     pass
@@ -106,6 +109,14 @@ class T(unittest.TestCase):
         a = self.log()[0]["args"]
         self.assertNotIn("--seen", a)
         self.assertEqual(a[2:4], ["-a", "personal"])
+
+    def test_show_converts_html_only_mail_to_text(self):
+        r = self.run_cmd("show", "personal", "500")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        text = json.loads(r.stdout)["text"]
+        self.assertEqual(text, "1月2日\n\n配送予定日 1月5日\n\nご注文はこちら&確認")
+        for bad in ("<", ">", "DOCTYPE", "color:red", "[if mso]"):
+            self.assertNotIn(bad, text)
 
     def test_send_replies_from_the_receiving_account_only_to_sender(self):
         r = self.run_cmd("send", "gagans", "77", stdin="ありがとうございます。\n")
