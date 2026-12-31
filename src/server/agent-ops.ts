@@ -298,8 +298,12 @@ export class AgentOps {
         this.onTasks();
         return { id: t.id, draft };
       }
-      case "comment":
-        return tasks.comment(id(), str("text") ?? "", author);
+      case "comment": {
+        // コメントは未読の印を立てるので、開いている画面にもすぐ届ける（status と同じ）
+        const c = tasks.comment(id(), str("text") ?? "", author);
+        this.onTasks();
+        return c;
+      }
       case "status": {
         const t = tasks.setStatusBy(ref("id"), str("status") ?? "", str("note") ?? "", author);
         this.onTasks();

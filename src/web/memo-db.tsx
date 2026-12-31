@@ -1,5 +1,4 @@
 // memo-sync.ts の端末側（IndexedDB）とサーバー側（API）。アプリに1つの memoSync を置く。
-import { ing } from "./dots";
 import { useSyncExternalStore } from "react";
 import type { Memo, MemoList } from "../shared/types";
 import { createIdb } from "./memo-idb";
@@ -55,16 +54,4 @@ export async function memoList(p: URLSearchParams): Promise<MemoList> {
 export function localMemoList(p: URLSearchParams): Promise<MemoList> {
   const o: LocalListOptions = { q: p.get("q") ?? "", project: p.get("project"), tag: p.get("tag"), projects: p.getAll("projects"), tags: p.getAll("tags").filter(Boolean), tagMode: p.get("tagMode") === "or" ? "or" : "and", archived: p.get("archived") === "1", parent: Number(p.get("parent")) || null };
   return memoSync.list(o);
-}
-
-/** 同期の様子。問題がなければ何も出さない */
-export function SyncBadge() {
-  const s = useMemoSyncStatus();
-  const text = s.offline ? (s.pending ? `オフライン · 未同期 ${s.pending} 件` : "オフライン") : s.error ? `同期できない · 未同期 ${s.pending} 件` : s.pending ? `未同期 ${s.pending} 件` : null;
-  if (!text) return null;
-  return (
-    <button onClick={() => void memoSync.run()} aria-label={`${text}。押して同期する`} className={`min-h-7 rounded-pill px-2.5 text-[11.5px] font-semibold ${s.error ? "bg-orange-soft text-orange-ink" : "bg-chip text-ink-2"}`}>
-      {s.syncing ? ing("同期中…") : text}
-    </button>
-  );
 }

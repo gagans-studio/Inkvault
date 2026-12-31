@@ -4,7 +4,6 @@
 // （暗号文が番号に結び付くため、番号が決まる前には暗号化できない）。
 import { useSyncExternalStore } from "react";
 import type { Memo, MemoList } from "../shared/types";
-import { ing } from "./dots";
 import { createIdb, VAULT_DB_NAME } from "./memo-idb";
 import { type LocalListOptions, type MemoApi, type MemoFields, MemoSync, type SyncStatus } from "./memo-sync";
 import * as vault from "./memo-vault";
@@ -86,16 +85,4 @@ export async function vaultGet(id: number): Promise<Memo> {
     if (local) return local;
     throw new Error("オフラインで、この端末にはまだ写しがありません");
   }
-}
-
-/** 同期の様子。問題がなければ何も出さない */
-export function VaultSyncBadge() {
-  const s = useVaultSyncStatus();
-  const text = s.offline ? (s.pending ? `オフライン · 未同期 ${s.pending} 件` : "オフライン") : s.error ? `同期できない · 未同期 ${s.pending} 件` : s.pending ? `未同期 ${s.pending} 件` : null;
-  if (!text) return null;
-  return (
-    <button onClick={() => void vaultSync.run()} aria-label={`${text}。押して同期する`} className={`min-h-7 rounded-pill px-2.5 text-[11.5px] font-semibold ${s.error ? "bg-orange-soft text-orange-ink" : "bg-chip text-ink-2"}`}>
-      {s.syncing ? ing("同期中…") : text}
-    </button>
-  );
 }
