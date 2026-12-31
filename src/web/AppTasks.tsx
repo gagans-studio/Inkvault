@@ -60,7 +60,7 @@ function ReviewActions({ t, onChanged }: { t: AppTask; onChanged: () => void }) 
 /** 一覧の区切り（文字だけ）。AI working は赤系の点滅、Unread は背景色で目立たせる（styles.css の gh-working / gh-unread） */
 function GroupHead({ g, n, list }: { g: HomeGroup; n: number; list: React.ReactNode }) {
   return (
-    <section className={`pt-1 ${g === "working" ? "gh-working" : g === "unread" ? "gh-unread" : ""}`} aria-label={HOME_GROUP_LABEL[g]} data-group={g}>
+    <section className={`pt-1 ${g === "working" ? "gh-working" : g === "unread" ? "gh-unread" : g === "unreply" ? "gh-unreply" : ""}`} aria-label={HOME_GROUP_LABEL[g]} data-group={g}>
       <div className="flex items-center gap-1.5 px-5 pb-1 pt-1.5 text-[11px] font-semibold tracking-wide pl-label">
         {g === "working" && <span className="size-1.5 flex-none animate-pulse rounded-full bg-approve" aria-hidden="true" />}
         {HOME_GROUP_LABEL[g]}
@@ -273,8 +273,9 @@ export function TasksScreen({ snap, id }: { snap: Snapshot | null; id: number | 
   const groupOf = (g: HomeGroup) => groups.find((x) => x.group === g)?.tasks ?? [];
   const aiWorking = groupOf("working");
   const unreadTasks = groupOf("unread");
+  const unreplyTasks = groupOf("unreply");
   const review = groupOf("review");
-  const dated = groups.filter((x) => x.group !== "working" && x.group !== "unread" && x.group !== "review");
+  const dated = groups.filter((x) => x.group !== "working" && x.group !== "unread" && x.group !== "unreply" && x.group !== "review");
   const names = (list?.projects ?? []).map((p) => p.name);
   const projectNames = project && !names.includes(project) ? [project, ...names] : names;
   const lp = hashParams();
@@ -288,6 +289,7 @@ export function TasksScreen({ snap, id }: { snap: Snapshot | null; id: number | 
         {/* 0. AI working（いまエージェントが動いているもの）→ Unread（まだ見ていない・AI の新しい動きがあるもの）。どちらも Done today より上。無ければ出さない */}
         {aiWorking.length > 0 && <GroupHead g="working" n={aiWorking.length} list={<ul className="m-0 list-none p-0">{aiWorking.map(node)}</ul>} />}
         {unreadTasks.length > 0 && <GroupHead g="unread" n={unreadTasks.length} list={<ul className="m-0 list-none p-0">{unreadTasks.map(node)}</ul>} />}
+        {unreplyTasks.length > 0 && <GroupHead g="unreply" n={unreplyTasks.length} list={<ul className="m-0 list-none p-0">{unreplyTasks.map(node)}</ul>} />}
         {/* 1. Done today（あれば。畳んでおく） */}
         {doneToday.length > 0 && (
           <details className="mx-2 mb-1 rounded-lg">

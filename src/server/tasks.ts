@@ -100,6 +100,9 @@ export class TaskStore {
     if (!cols.includes("unread")) db.exec("ALTER TABLE tasks ADD COLUMN unread INTEGER NOT NULL DEFAULT 0");
     if (!cols.includes("review_at")) db.exec("ALTER TABLE tasks ADD COLUMN review_at TEXT");
     if (!cols.includes("slept")) db.exec("ALTER TABLE tasks ADD COLUMN slept INTEGER NOT NULL DEFAULT 0");
+    // 2026-12-31: 返事待ち（Unreply）。開いても消えない印と、そのミュート
+    if (!cols.includes("needs_reply")) db.exec("ALTER TABLE tasks ADD COLUMN needs_reply INTEGER NOT NULL DEFAULT 0");
+    if (!cols.includes("reply_muted")) db.exec("ALTER TABLE tasks ADD COLUMN reply_muted INTEGER NOT NULL DEFAULT 0");
     // chat カードの宛先。元（source / source_key）とは別に持つ（あとから付けられる）
     if (!cols.includes("chat_ref")) db.exec("ALTER TABLE tasks ADD COLUMN chat_ref TEXT");
     db.exec(`UPDATE tasks SET status = 'todo' WHERE status IN (${LEGACY_OPEN.map((x) => `'${x}'`).join(",")})`);
@@ -318,10 +321,10 @@ export class TaskStore {
       if (!cur) {
         const r = this.db
           .query(
-            `INSERT INTO tasks (ref, title, body, kind, status, source, source_key, url, propose, choices, project_id, due, created_by, event_at, arrived_at, created_at, updated_at, unread, review_at)
-             VALUES (?, ?, ?, ?, 'todo', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            `INSERT INTO tasks (ref, title, body, kind, status, source, source_key, url, propose, choices, project_id, due, created_by, event_at, arrived_at, created_at, updated_at, unread, review_at, needs_reply)
+             VALUES (?, ?, ?, ?, 'todo', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           )
-          .run(this.refFor(v.source, v.key), v.title, v.body, v.kind, v.source, v.key, v.url, JSON.stringify(v.propose), JSON.stringify(v.choices), this.projectId(v.project, now), v.due, author, v.eventAt, now, now, now, v.unread ? 1 : 0, v.due ? null : this.reviewDay(now));
+          .run(this.refFor(v.source, v.key), v.title, v.body, v.kind, v.source, v.key, v.url, JSON.stringify(v.propose), JSON.stringify(v.choices), this.projectId(v.project, now), v.due, author, v.eventAt, now, now, now, v.unread ? 1 : 0, v.due ? null : this.reviewDay(now), v.unread && (v.source === "beeper" || v.source === "mail") ? 1 : 0);
         const id = Number(r.lastInsertRowid);
         this.event(id, "create", author, `${v.source}: ${v.key}${v.unread ? "" : "（既読の Todo で登録）"}`, now);
         return { action: "created", task: this.fresh(id) };
@@ -339,10 +342,10 @@ export class TaskStore {
       this.db
         .query(
           `UPDATE tasks SET title = ?, body = ?, url = ?, due = COALESCE(?, due), kind = ?, propose = ?, choices = CASE WHEN ? = '[]' THEN choices ELSE ? END,
-             event_at = MAX(COALESCE(event_at, 0), COALESCE(?, 0)), status = ?, arrived_at = ?, unread = CASE WHEN ? THEN 1 ELSE unread END,
+             event_at = MAX(COALESCE(event_at, 0), COALESCE(?, 0)), status = ?, arrived_at = ?, unread = CASE WHEN ? THEN 1 ELSE unread END, needs_reply = CASE WHEN ? AND reply_muted = 0 THEN 1 ELSE needs_reply END,
              review_at = CASE WHEN ? THEN NULL WHEN ? THEN ? ELSE review_at END, slept = CASE WHEN ? THEN 0 ELSE slept END, updated_at = ? WHERE id = ?`,
         )
-        .run(v.title, v.body, v.url, v.due, v.kind, JSON.stringify(v.propose), newChoices, newChoices, v.eventAt, reopen ? "todo" : cur.status, reopen ? at : cur.arrivedAt, reopen ? 1 : 0, v.due ? 1 : 0, reopen ? 1 : 0, this.reviewDay(at), reopen ? 1 : 0, at, cur.id);
+        .run(v.title, v.body, v.url, v.due, v.kind, JSON.stringify(v.propose), newChoices, newChoices, v.eventAt, reopen ? "todo" : cur.status, reopen ? at : cur.arrivedAt, reopen ? 1 : 0, reopen ? 1 : 0, v.due ? 1 : 0, reopen ? 1 : 0, this.reviewDay(at), reopen ? 1 : 0, at, cur.id);
       this.event(cur.id, reopen ? "reopen" : "update", author, reopen ? "元に新しい動きがあったので、未読の Todo に戻した" : "見回りが中身を更新した", at);
       return { action: reopen ? "reopened" : "updated", task: this.fresh(cur.id) };
     })();
@@ -365,7 +368,7 @@ export class TaskStore {
     return this.db.transaction(() => {
       const cur = this.must(id);
       const at = Math.max(now, cur.updatedAt + 1);
-      this.db.query("UPDATE tasks SET status = ?, decided_at = ?, updated_at = ?, unread = 0 WHERE id = ?").run(status, at, at, id);
+      this.db.query("UPDATE tasks SET status = ?, decided_at = ?, updated_at = ?, unread = 0, needs_reply = CASE WHEN ? = 'done' THEN 0 ELSE needs_reply END WHERE id = ?").run(status, at, at, status, id);
       this.event(id, "decide", author, [label || status, note.trim()].filter(Boolean).join(": "), at);
       return this.fresh(id);
     })();
@@ -485,9 +488,9 @@ export class TaskStore {
       this.db
         .query(
           `UPDATE tasks SET title = ?, body = ?, project_id = ?, due = ?, status = ?, updated_at = ?,
-             decided_at = CASE WHEN ? THEN ? ELSE decided_at END, unread = 0, review_at = ?, slept = ? WHERE id = ?`,
+             decided_at = CASE WHEN ? THEN ? ELSE decided_at END, unread = 0, needs_reply = CASE WHEN ? = 'done' THEN 0 ELSE needs_reply END, review_at = ?, slept = ? WHERE id = ?`,
         )
-        .run(title, body, this.projectId(project, at), due, status, at, statusChanged ? 1 : 0, at, reviewAt, slept ? 1 : 0, id);
+        .run(title, body, this.projectId(project, at), due, status, at, statusChanged ? 1 : 0, at, status, reviewAt, slept ? 1 : 0, id);
       if (patch.tags !== undefined) this.setTags(id, tags);
       if (patch.aliases !== undefined) this.db.query("UPDATE tasks SET aliases = ? WHERE id = ?").run(JSON.stringify(aliases), id);
       if (patch.chatRef !== undefined) this.db.query("UPDATE tasks SET chat_ref = ? WHERE id = ?").run(chatRef, id);
@@ -524,6 +527,22 @@ export class TaskStore {
   markUnread(id: number): Task {
     this.must(id);
     this.db.query("UPDATE tasks SET unread = 1 WHERE id = ? AND status = 'todo' AND unread = 0").run(id);
+    // 返事待ち（Unreply）にもする。ミュート中は付けない。開いても消えない
+    this.db.query("UPDATE tasks SET needs_reply = 1 WHERE id = ? AND status = 'todo' AND reply_muted = 0 AND needs_reply = 0").run(id);
+    return this.must(id);
+  }
+
+  /** 返した（返事待ちを消す）。メール・Beeper の返信を送ったとき、エージェントに話しかけたときに呼ぶ */
+  markReplied(id: number): Task {
+    this.must(id);
+    this.db.query("UPDATE tasks SET needs_reply = 0 WHERE id = ? AND needs_reply = 1").run(id);
+    return this.must(id);
+  }
+
+  /** 返事待ちのミュート（返事待ちの印を消し、新しい連絡でも付けない）。解除すると、また付くようになる */
+  setReplyMuted(id: number, muted: boolean): Task {
+    this.must(id);
+    this.db.query("UPDATE tasks SET reply_muted = ?, needs_reply = CASE WHEN ? THEN 0 ELSE needs_reply END WHERE id = ?").run(muted ? 1 : 0, muted ? 1 : 0, id);
     return this.must(id);
   }
 

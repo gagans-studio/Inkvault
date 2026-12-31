@@ -393,6 +393,10 @@ export interface AppTask {
   decidedAt: number | null;
   /** 未読: まだ開いていない（見回りやエージェントが入れたもの）。開くと既読になる */
   unread: boolean;
+  /** 返事待ち（Unreply）: 相手・エージェントから新しい連絡が来て、まだ返していない。開いても消えない（返す・完了・ミュートで消える） */
+  needsReply: boolean;
+  /** 返事待ちのミュート。付いている間は、新しい連絡が来ても返事待ちにしない（未読にはなる） */
+  replyMuted: boolean;
   /** 見直しの日（YYYY-MM-DD）。期日の無い Todo にだけある。この日が来たら一覧の先頭に「見直し」で出る */
   reviewAt: string | null;
   /** 寝かせている（見直しの日まで、期日なしと同じ列に薄く出す）。 */

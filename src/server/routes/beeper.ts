@@ -164,6 +164,7 @@ export function beeperRoutes({ app, hub, tasks, beeper, mail, replies, attachmen
       const r = await beeper.sendPhoto(chat, c.req.query("name") ?? "photo", data, caption, replyTo);
       replies?.clear(task.id);
       tasks!.comment(task.id, `Beeper に写真を送った${r.title ? `（${r.title}）` : ""}${caption.trim() ? `:\n${caption.trim()}` : ""}`, "app");
+      tasks!.markReplied(task.id);
       hub.changed();
       return c.json({ ok: true, task: tasks!.get(task.id), events: tasks!.events(task.id) });
     } catch (e) {
@@ -208,6 +209,7 @@ export function beeperRoutes({ app, hub, tasks, beeper, mail, replies, attachmen
       // 送れたら、記録に残して下書きを片づける（記録は消せない）
       replies?.clear(task.id);
       tasks!.comment(task.id, note, "app");
+      tasks!.markReplied(task.id);
       if (b.done === true && task.status !== "done") tasks!.update(task.id, { status: "done" }, "app");
       hub.changed();
       return c.json({ ok: true, task: tasks!.get(task.id), events: tasks!.events(task.id) });
