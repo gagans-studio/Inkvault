@@ -12,7 +12,7 @@ import { Glyph } from "./sheet";
 import { PopButton, ProjectPanel, ROW, TagPanel } from "./facet-ui";
 import { DEFAULT_SORT, filterCount, filterMemos, isMemoSort, type MemoFilter, type MemoSort, NO_FILTER, SORTS, sortMemos } from "./memo-order";
 import { MemoLink } from "./pjmenus";
-import { localMemoList, memoList, SyncBadge, useMemoSyncStatus } from "./memo-db";
+import { localMemoList, memoList, useMemoSyncStatus } from "./memo-db";
 import { CopyRef } from "./touch";
 import { Author } from "./author";
 import { MAX_FACET_VALUES, type TagMode } from "../shared/memo-filter";
@@ -257,7 +257,6 @@ export function MemoListPage({ open }: { open?: number | "new" }) {
         <div className="flex min-h-0 flex-1">
           <main className={`min-w-0 flex-col lg:w-[360px] lg:flex-none lg:border-r lg:border-line 2xl:w-[420px] ${route === undefined ? "flex flex-1" : "hidden lg:flex"}`}>
             <PageHead title="メモ" onPlus={() => (location.hash = newHref)} plusLabel="新しいメモ" settings />
-            <div className="flex justify-end px-4 empty:hidden"><SyncBadge /></div>
             {heading !== "すべてのメモ" && <div className="truncate px-5 pb-1 text-[12.5px] font-semibold text-ink-2">{heading}</div>}
             <div className="flex items-center gap-2 px-4 pb-2">
               <label className="relative flex h-9 min-w-0 flex-1 items-center gap-2 rounded-lg bg-chip px-3 text-mute">

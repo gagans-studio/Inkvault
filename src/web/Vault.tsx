@@ -13,7 +13,7 @@ import { uploadVaultPhoto } from "./vault-photo";
 import { json, AliasIcon, FolderIcon, TagIcon } from "./memo-light";
 import { LockIcon } from "./memo-badge";
 import * as vault from "./memo-vault";
-import { vaultGet, vaultList, vaultSync, VaultSyncBadge } from "./vault-db";
+import { vaultGet, vaultList, vaultSync } from "./vault-db";
 import { insertMarkdown } from "./live-preview";
 import { PageHead } from "./pagehead";
 import { VaultLink } from "./pjmenus";
@@ -439,7 +439,6 @@ export function VaultPage({ open, query }: { open?: number | "new"; query?: URLS
         <div className="flex min-h-0 flex-1">
           <main className={`min-w-0 flex-col lg:w-[360px] lg:flex-none lg:border-r lg:border-line 2xl:w-[420px] ${open === undefined ? "flex flex-1" : "hidden lg:flex"}`}>
             <PageHead title="vault" onPlus={onPlus} plusLabel={tab === "template" ? "新しいテンプレート" : "新しい項目"} settings />
-            <div className="flex justify-end px-4 empty:hidden"><VaultSyncBadge /></div>
             <div className="flex items-center gap-2 px-4 pb-2">
               <span className="flex overflow-hidden rounded-lg border border-line text-[12.5px]" role="tablist" aria-label="vault の種類">
                 {([["item", "アイテム"], ["template", "テンプレート"]] as const).map(([k, label]) => (

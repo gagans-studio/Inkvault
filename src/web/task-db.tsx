@@ -1,7 +1,6 @@
 // task-sync.ts の端末側（IndexedDB）とサーバー側（API）。画面はここを通してタスクを読み書きする。
 // つながっていれば今までどおりサーバーへ。通信で失敗したときだけ、端末に残して後で送る。
 import { isTaskSort } from "../shared/task-sort";
-import { ing } from "./dots";
 import { useSyncExternalStore } from "react";
 import type { AppTask, AppTaskEvent, AppTaskLinks, AppTaskList, AppTaskStatus, MemoSummary } from "../shared/types";
 import { emptyLinks, isNetworkError, OPEN_STATUSES, type TaskApi, type TaskDb, type TaskFields, type TaskNew, type TaskPending, TaskSync, type TaskSyncStatus } from "./task-sync";
@@ -185,16 +184,4 @@ export async function createTask(input: TaskNew): Promise<AppTask> {
 
 export function useTaskSyncStatus(): TaskSyncStatus {
   return useSyncExternalStore((fn) => taskSync.subscribe(fn), () => taskSync.status);
-}
-
-/** 同期の様子。問題がなければ何も出さない */
-export function TaskSyncBadge() {
-  const s = useTaskSyncStatus();
-  const text = s.offline ? (s.pending ? `オフライン · 未同期 ${s.pending} 件` : "オフライン") : s.error ? `同期できない · 未同期 ${s.pending} 件` : s.pending ? `未同期 ${s.pending} 件` : null;
-  if (!text) return null;
-  return (
-    <button onClick={() => void taskSync.run()} aria-label={`${text}。押して同期する`} className={`min-h-7 rounded-pill px-2.5 text-[11.5px] font-semibold ${s.error ? "bg-orange-soft text-orange-ink" : "bg-chip text-ink-2"}`}>
-      {s.syncing ? ing("同期中…") : text}
-    </button>
-  );
 }

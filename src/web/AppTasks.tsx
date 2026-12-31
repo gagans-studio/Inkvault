@@ -6,7 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { LoadError } from "./AutoRetry";
 import type { AppTask, AppTaskList, Snapshot } from "../shared/types";
 import { FolderIcon } from "./memo-light";
-import { createTask, fetchTaskList, patchTask, taskSync, TaskSyncBadge } from "./task-db";
+import { createTask, fetchTaskList, patchTask, taskSync } from "./task-db";
 import { Glyph, IconButton } from "./sheet";
 import { DueSheet, ProjectSheet } from "./QuickPickers";
 import { ProjectChips } from "./ProjectChips";
@@ -14,7 +14,7 @@ import { dueShort } from "../shared/due-presets";
 import { needsReview, setWaitingApproval, topLevel, TaskNode } from "./TaskRow";
 import { TaskDetail } from "./TaskDetail";
 import { Skeleton } from "./loading";
-import { localDay, tzOffsetMs } from "../shared/time";
+import { localDay, startOfDayAt } from "../shared/time";
 import { groupTasks, HOME_GROUP_LABEL, type HomeGroup } from "../shared/task-groups";
 
 function hashParams(): URLSearchParams {
@@ -26,10 +26,9 @@ function listHref(p: URLSearchParams, id?: number | null) {
   return `${id ? `#/todo/${id}` : "#/"}${s ? `${id ? "?" : "?"}${s}` : ""}`;
 }
 
-/** 今日の 0 時（ms。アプリのタイムゾーン）。「今日 Done にしたもの」の境目 */
+/** 「今日」の始まり（ms）。0 時ではなく朝 5 時（アプリのタイムゾーン。朝 5 時前は前日の朝 5 時）。「今日 Done にしたもの」の境目 */
 export function startOfToday(now = Date.now()): number {
-  const off = tzOffsetMs(now);
-  return Math.floor((now + off) / 86_400_000) * 86_400_000 - off;
+  return startOfDayAt(now);
 }
 
 /** 日付（YYYY-MM-DD）を n 日ずらす */
@@ -282,7 +281,6 @@ export function TasksScreen({ snap, id }: { snap: Snapshot | null; id: number | 
 
   const listPane = (
     <div className={`flex min-h-0 min-w-0 flex-col ${id ? "hidden lg:flex" : "flex"} lg:w-[440px] lg:flex-none lg:border-r lg:border-line 2xl:w-[520px]`}>
-      <div className="flex items-center gap-3 px-4 pb-1 empty:hidden"><TaskSyncBadge /></div>
       <div className="relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden pb-6">
         {error && <LoadError className="mx-4 mt-2" error={error} onRetry={reload} />}
         {/* 0. AI working（いまエージェントが動いているもの）→ Unread（まだ見ていない・AI の新しい動きがあるもの）。どちらも Done today より上。無ければ出さない */}
