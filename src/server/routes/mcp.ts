@@ -8,7 +8,7 @@ import type { RouteContext } from "./context";
 
 const PROTOCOL = "2025-03-26";
 const SUPPORTED = ["2025-06-18", "2025-03-26", "2024-11-05"];
-const MAX_BODY = 3_000_000; // 顔の画像（base64）が入るので
+const MAX_BODY = 7_200_000; // 顔の画像・image_upload の画像（base64。5MB の画像で約 6.7MB）が入るので
 
 type Schema = { type: "object"; properties: Record<string, unknown>; required?: string[] };
 const str = (description: string) => ({ type: "string", description });
@@ -60,6 +60,13 @@ export const TOOLS: Tool[] = [
     inputSchema: obj({ id: taskId, url: str("開く URL（http / https）") }, ["id", "url"]),
   },
   { name: "browser_close", op: "task.browser_close", description: "タスクのブラウザカードを閉じる", inputSchema: obj({ id: taskId }, ["id"]) },
+  {
+    name: "image_upload",
+    op: "task.image_upload",
+    description:
+      "画像を預けて、agent の発言に写真として出す。data に画像の base64 を渡すと、markdown（![名前](/api/attachments/<id>)）が返る。それを agent カードへの返事の本文にそのまま書くと、吹き出しの中に写真が出る（長押しで保存）。JPEG・PNG・WebP・GIF だけ・1枚 5MB まで。base64 は長いので、先に縮めてから渡す（目安 300KB 以下）。id はどのタスクの画面に出すか（置き場所の記録用）",
+    inputSchema: obj({ id: taskId, data: str("画像の base64（data:image/png;base64, が付いていてもよい）"), name: str("表示名・ファイル名（省略可）") }, ["id", "data"]),
+  },
   {
     name: "chat_attach",
     op: "task.chat_attach",
