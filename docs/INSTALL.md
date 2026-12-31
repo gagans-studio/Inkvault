@@ -139,3 +139,17 @@ sudo inkvault-update status                # 前回の結果（STATE/update-stat
 - 別の場所に展開し、サービスを止めて入れ替え、起動後に health・画面・認証なしの拒否を確かめます。だめなら前の版（`/opt/inkvault.prev`）に自動で戻します。設定とデータには触りません。DB は戻しません。
 - 本体は `deploy/update/inkvault-update`。`/usr/local/sbin/` に root で置きます（アプリのパッケージには入りません）。
 
+
+## Android アプリ（APK）の署名鍵を作る
+
+署名つきの APK をリリースに出すには、署名鍵を GitHub の secrets に入れる必要があります。`gh` でログインした PC で、このリポジトリの中から 1 回だけ実行します。
+
+```
+bash scripts/apk-keygen.sh
+```
+
+- 鍵とパスワードを自動で作り、`APK_KEYSTORE_B64`・`APK_KEYSTORE_PASSWORD`・`APK_KEY_ALIAS`・`APK_KEY_PASSWORD` を登録します（パスワードは画面にもコマンドにも出ません）。
+- 鍵とパスワードは `~/inkvault-apk-key/`（`inkvault-release.p12`・`password.txt`）に残ります。なくすと APK を上書き更新できなくなるので、必ずバックアップしてください。
+- すでに鍵の secrets があるときは、上書きせず止まります（作り直すなら `FORCE=1`）。
+- 鍵だけ試しに作るなら `bash scripts/apk-keygen.sh --dry-run`（secrets は書きません）。
+- 登録後、`apk-v0.1.0` のようなタグを打つと、署名つきの APK が GitHub Release に置かれます。
