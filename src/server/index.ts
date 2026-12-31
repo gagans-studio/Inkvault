@@ -153,7 +153,7 @@ const chat = new TaskChat({ url: config.hermesUrl, key: config.hermesKey, keys: 
     if (what === null) feed.clear(approvalKey(requestId));
     else if (t) feed.add(approvalNotice(config, t, agent, requestId, what));
   } });
-const ops = new AgentOps(memos, tasks, () => hub.changed(), habits, agentProfiles, projects, replies, browser ?? null, chat);
+const ops = new AgentOps(memos, tasks, () => hub.changed(), habits, agentProfiles, projects, replies, browser ?? null, chat, attachments);
 status.enable("mail", !!mail && config.mailIntakeAccounts.length > 0, "取り込みの設定が無い");
 status.enable("beeper", !!beeper && config.beeperIntake, "取り込みの設定が無い");
 status.enable("agent", chat.enabled, "エージェントの鍵が無い");

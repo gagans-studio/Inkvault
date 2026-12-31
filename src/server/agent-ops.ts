@@ -3,6 +3,7 @@
 //
 // できるのは 読む・探す・作る・書き換える・追記する まで。アーカイブ（消す）は画面から、オーナーだけ。
 import type { AgentProfiles } from "./agent-profiles";
+import { AttachmentError, type AttachmentStore } from "./attachments";
 import type { HabitStore } from "./habits";
 import { MemoError, type MemoStore } from "./memos";
 import type { ProjectStore } from "./projects";
@@ -28,6 +29,8 @@ export class AgentOps {
     private browser: BrowserSessions | null = null,
     /** タスクの agent カードの会話（読むだけ） */
     private chat: TaskChat | null = null,
+    /** 添付の写真（agent が画像を出すとき。MCP の image_upload） */
+    private attachments: AttachmentStore | null = null,
   ) {}
 
   run(op: string, a: Record<string, unknown>, author: string): unknown {
@@ -235,6 +238,25 @@ export class AgentOps {
           this.onTasks();
           return { id: t.id, closed: !!was };
         });
+      }
+      case "image_upload": {
+        // agent の発言に出す画像を預かる。返す markdown を発言の本文に書けば、agent カードに写真として出る。画像（JPEG・PNG・WebP・GIF）だけ・5MB まで
+        const store = this.attachments;
+        if (!store) throw new TaskError("画像の添付は使えない", 404);
+        const t = tasks.get(ref("id"));
+        if (!t) throw new TaskError("このタスクは無い", 404);
+        const raw = str("data");
+        if (!raw) throw new TaskError("data（画像の base64）が要る", 400);
+        const b64 = raw.replace(/^data:[^;,]*;base64,/, "").replace(/\s+/g, "");
+        if (!/^[A-Za-z0-9+/]*={0,2}$/.test(b64)) throw new TaskError("data は base64 で渡す", 400);
+        const data = new Uint8Array(Buffer.from(b64, "base64"));
+        const name = str("name") ?? "image";
+        return store
+          .save({ kind: "task", owner: String(t.id), name, data, by: author })
+          .then((att) => ({ id: att.id, url: `/api/attachments/${att.id}`, markdown: `![${att.name.replace(/[\[\]()]/g, "_")}](/api/attachments/${att.id})`, mime: att.mime, bytes: att.bytes }))
+          .catch((e) => {
+            throw e instanceof AttachmentError ? new TaskError(e.message, 400) : e;
+          });
       }
       case "chat_attach": {
         // chat カード（返信欄）の宛先を付ける・付け替える・外す（ref: null か空で外す）。元（source）は変えない。送る道は画面だけのまま
