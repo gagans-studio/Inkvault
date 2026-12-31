@@ -105,6 +105,8 @@ export function taskChatRoutes({ app, cfg, hub, tasks, chat }: RouteContext) {
       if (typeof b.text !== "string") throw new ChatError("text が要ります", 400);
       if (b.mode !== undefined && b.mode !== "queue" && b.mode !== "interrupt") throw new ChatError("mode は queue か interrupt です", 400);
       await chat.send({ id: task.id, ref: task.ref, title: task.title, body: task.body, project: task.project, due: task.due, status: task.status }, agent, b.text, b.mode, n);
+      tasks?.markReplied(task.id);
+      hub.changed();
       return c.json({ ok: true });
     } catch (e) {
       return fail(c, e);

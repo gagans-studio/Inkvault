@@ -67,6 +67,8 @@ export function TaskMenu() {
       setBusy(false);
     }
   };
+  const setMuted = (muted: boolean) =>
+    run(() => fetch(`/api/apptasks/${t.id}/reply-mute`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ muted }) }));
   const patch = (body: Record<string, unknown>) =>
     run(async () => {
       await patchTask(t.id, body);
@@ -100,6 +102,7 @@ export function TaskMenu() {
             <Tiles>
               <TileLink icon="open" label="開く" href={`#/todo/${t.id}`} />
               <TileButton icon={done ? "undo" : "check"} label={done ? "Todo に戻す" : "Done"} disabled={busy} onClick={() => void patch({ status: done ? "todo" : "done" })} />
+              {!done && <TileButton icon="mute" label={t.replyMuted ? "ミュート解除" : "ミュート"} on={t.replyMuted} disabled={busy} onClick={() => void setMuted(!t.replyMuted)} />}
               {t.ref && (
                 <TileButton
                   icon={copied ? "check" : "copy"}

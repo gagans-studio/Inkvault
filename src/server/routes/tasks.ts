@@ -118,6 +118,19 @@ export function tasksRoutes({ app, hub, memos, tasks }: RouteContext) {
       return taskFail(c, e);
     }
   });
+  // 返事待ちのミュート（長押しのメニュー）
+  app.post("/api/apptasks/:id/reply-mute", async (c) => {
+    try {
+      if (!tasks) throw new TaskError("タスクは使えない", 404);
+      const b = (await c.req.json().catch(() => ({}))) as { muted?: unknown };
+      if (typeof b.muted !== "boolean") throw new TaskError("muted は true か false", 400);
+      const t = tasks.setReplyMuted(taskId(c), b.muted);
+      hub.changed();
+      return c.json(t);
+    } catch (e) {
+      return taskFail(c, e);
+    }
+  });
   // 消す（長押しのメニュー）。未読のカードも一緒に消える
   app.delete("/api/apptasks/:id", (c) => {
     try {

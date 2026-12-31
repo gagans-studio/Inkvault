@@ -171,6 +171,8 @@ export class TaskSync {
       eventAt: null,
       decidedAt: null,
       unread: false,
+      needsReply: false,
+      replyMuted: false,
       reviewAt: input.due ? null : localDay(at + 7 * 86_400_000),
       slept: false,
       arrivedAt: at,

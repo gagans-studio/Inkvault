@@ -159,6 +159,8 @@ export interface Row {
   unread: number;
   review_at: string | null;
   slept: number;
+  needs_reply: number;
+  reply_muted: number;
   created_at: number;
   updated_at: number;
 }
@@ -189,6 +191,8 @@ export const toTask = (r: Row): Task => ({
   unread: !!r.unread,
   reviewAt: r.review_at ?? null,
   slept: !!r.slept,
+  needsReply: !!r.needs_reply,
+  replyMuted: !!r.reply_muted,
   arrivedAt: r.arrived_at,
   createdAt: r.created_at,
   updatedAt: r.updated_at,

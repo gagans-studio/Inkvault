@@ -5,6 +5,7 @@ import type { AppTask, AppTaskStatus, Snapshot } from "../shared/types";
 import { FolderIcon, json } from "./memo-light";
 import { fetchTask } from "./task-db";
 import { openTaskMenu } from "./taskmenu";
+import { Glyph } from "./sheet";
 import { CopyRef, useLongPress } from "./touch";
 import { Author } from "./author";
 import { localDay, tzOffsetMs } from "../shared/time";
@@ -135,8 +136,8 @@ export function TaskRow({ t, selected, href, onToggle, snap, expand, onChanged }
       <span className="pt-0.5"><CheckDot t={leaving ? { ...t, status: "done" } : t} onToggle={complete} pop={leaving} /></span>
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className={`flex items-baseline gap-1.5 text-[14px] leading-snug ${t.status === "done" ? "text-mute line-through" : t.unread ? "font-bold" : "font-medium"}`}>
-          {t.unread && <span className="size-2 flex-none translate-y-[-1px] self-center rounded-full bg-orange" role="img" aria-label="未読" />}
           {t.title}
+          {t.replyMuted && t.status === "todo" && <span className="flex-none self-center text-mute" role="img" aria-label="返事待ちをミュート中" title="返事待ちをミュート中"><Glyph name="mute" size={12} /></span>}
         </span>
         <span className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-mute">
           <Author a={t.createdBy} size={16} />
