@@ -280,6 +280,30 @@ export function TaskDetail({ id, snap, onChanged, onBack }: { id: number; snap: 
     void load();
   }, [load]);
 
+  // AI（MCP）が完了にした・コメントした・本文を直した、などをすぐ画面に出す。サーバーは変わるたびにスナップショットを流すので、
+  // それを合図に取り直す（既読にはしない）。手元で書いている途中（保存待ち・保存中）は上書きしない
+  const lastSnap = useRef(snap);
+  useEffect(() => {
+    if (lastSnap.current === snap) return;
+    lastSnap.current = snap;
+    if (offlineView || saving === "dirty" || saving === "saving" || Object.keys(pending.current).length) return;
+    let stale = false;
+    fetchTask(id, { markRead: false })
+      .then((r) => {
+        if (stale || r.local || r.task.updatedAt === base.current) return;
+        if (saving === "error" || pending.current.title !== undefined || pending.current.body !== undefined) return;
+        setTask(r.task);
+        setEvents(r.events);
+        setLinks(r.links);
+        setMentions(r.memos ?? []);
+        base.current = r.task.updatedAt;
+      })
+      .catch(() => {});
+    return () => {
+      stale = true;
+    };
+  }, [snap, id, offlineView, saving]);
+
   const patch = useCallback(
     async (body: Record<string, unknown>) => {
       setSaving("saving");
