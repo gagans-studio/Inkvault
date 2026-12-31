@@ -1,5 +1,5 @@
 // 画面の下に貼り付いた、重なったカード（agent / browser / chat / meta。browser は開いている間だけ、chat は返信先があるタスクだけ）。箱に入ったファイルの束を、付箋（見出し）で開くイメージ。
-// 奥から agent → browser → chat → meta の順に、少しずつ縦にずらして重なる（横は全幅）。見出しの文字は枠線の上に置いて、線を切る。見出しはタップで開閉、指で上下に動かすと好きな高さまで広がる。
+// 奥から agent → browser → chat → meta の順に、少しずつ縦にずらして重なる（横は全幅）。見出しの文字は枠線の上に置いて、線を切る。見出しはタップで一番上まで伸びる（一番上にいれば一番下まで下がる）、指で上下に動かすと好きな高さまで広がる。
 // 3枚は別々に動かせる。ただし手前のカードは、奥のカードより高くならない（奥は必ず見出し1枚ぶん高い）。
 // 手前を高くすると奥が一緒に上がり、奥を低くすると手前が一緒に下がる（奥より高いカードができないように）。
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -43,6 +43,9 @@ export const topHeight = (i: number, max: number) => max - i * HEAD;
 
 /** 開いていた高さの記憶（付箋の id → px）。タスクごとに、離れても次に開いたとき同じ付箋を開き直す */
 export const dockMemoryKey = (taskId: number) => `inkvault-dock:${taskId}`;
+
+/** 見出しをタップしたときの行き先の高さ。一番上でなければ一番上まで伸ばし、すでに一番上なら一番下（畳む）まで下げる */
+export const tapTarget = (h: number, i: number, n: number, max: number) => (h >= topHeight(i, max) - 1 ? closedHeight(i, n) : topHeight(i, max));
 
 /** 自動で開くときの高さ（タップで開くときと同じ） */
 export const autoOpenHeight = (rootH: number, i: number, ratio: number | undefined, min: number) => Math.max(Math.round(rootH * (ratio ?? 0.55)) - i * HEAD, min + 160);
@@ -185,7 +188,14 @@ export function FolderDock({ tabs, onOccupy, memoryKey, autoOpen }: { tabs: Dock
     setHs(settle(hs, i, to, max));
   };
   const close = (i: number) => setHs(settle(hs, i, mins[i], max));
-  const tap = (i: number) => (isOpen(i) ? close(i) : openTo(i, Math.max(Math.round(rootH * (tabs[i].open ?? 0.55)) - i * HEAD, mins[i] + 160)));
+  // 見出し（枠の上の線の全体）をタップ: 一番上まで、にゅっと伸びる。すでに一番上なら、一番下まで下がる（ゆっくりした動きで）
+  const tap = (i: number) => {
+    setEntering(true);
+    setTimeout(() => setEntering(false), 520);
+    const to = tapTarget(hs[i], i, n, max);
+    if (to <= mins[i]) close(i);
+    else openTo(i, to);
+  };
 
   // 左の矢印: そのカードを一番上まで伸ばす。すでに一番上なら、ふだん開く高さに戻す
   const atTop = (i: number) => hs[i] >= topHeight(i, max) - 1;
@@ -253,7 +263,7 @@ export function FolderDock({ tabs, onOccupy, memoryKey, autoOpen }: { tabs: Dock
             className={`${fresh.has(t.id) ? "gh-dock-in " : ""}pointer-events-auto absolute inset-x-0 bottom-0 flex flex-col rounded-t-2xl border border-b-0 border-ink bg-ground shadow-[0_-3px_10px_rgb(0_0_0/0.08)] ${dragging ? "" : entering ? "transition-[height] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none" : "transition-[height] duration-200 ease-out motion-reduce:transition-none"}`}
             style={{ height: hs[i], zIndex: i + 1 }}
           >
-            {/* 見出し（付箋）。ここを押すと開閉、上下に動かすと高さが変わる */}
+            {/* 見出し（付箋）。ここを押すと一番上へ伸びる・一番上なら一番下へ下がる、上下に動かすと高さが変わる */}
             <button
               type="button"
               aria-expanded={isOpen(i)}

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { autoOpenHeight, closedHeight, HEAD, restoreHeights, settle } from "../src/web/FolderDock";
+import { autoOpenHeight, closedHeight, HEAD, restoreHeights, settle, tapTarget, topHeight } from "../src/web/FolderDock";
 
 const closed = [closedHeight(0, 3), closedHeight(1, 3), closedHeight(2, 3)];
 
@@ -42,5 +42,22 @@ describe("連絡からできたタスクの chat を自動で開く", () => {
     expect(h[2]).toBe(mins[2]);
     // 小さい画面でも、見出しの上に最低限の高さは出す
     expect(autoOpenHeight(200, 1, 0.8, mins[1])).toBe(mins[1] + 160);
+  });
+});
+
+describe("見出しのタップ", () => {
+  test("一番上でなければ一番上まで伸ばし、一番上なら一番下（畳む）まで下げる。手前のカードの重なりも守る", () => {
+    const closed = [0, 1, 2].map((i) => closedHeight(i, 3));
+    for (const i of [0, 1, 2]) {
+      expect(tapTarget(closed[i], i, 3, 700)).toBe(topHeight(i, 700));
+      expect(tapTarget(300 - i * HEAD, i, 3, 700)).toBe(topHeight(i, 700));
+      expect(tapTarget(topHeight(i, 700), i, 3, 700)).toBe(closed[i]);
+    }
+    const up = settle(closed, 1, tapTarget(closed[1], 1, 3, 700), 700);
+    expect(up[1]).toBe(700 - HEAD);
+    expect(up[0]).toBeGreaterThanOrEqual(up[1] + HEAD);
+    expect(up[2]).toBe(closed[2]);
+    const down = settle(up, 1, tapTarget(up[1], 1, 3, 700), 700);
+    expect(down[1]).toBe(closed[1]);
   });
 });
