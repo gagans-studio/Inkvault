@@ -39,3 +39,13 @@ export const localDay = (ms: number = Date.now()) => new Date(ms + tzOffsetMs(ms
 
 /** 日付（YYYY-MM-DD）を n 日ずらす */
 export const shiftDay = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+
+/** 「その日」の区切りの時（朝 5 時）。夜更かしで 0 時を過ぎても、朝 5 時までは前の日として数える */
+export const DAY_START_HOUR = 5;
+
+/** `now` を含む「その日」の始まり（ms）。区切りは朝 `hour` 時（アプリのタイムゾーン）。朝 5 時前なら前日の朝 5 時 */
+export function startOfDayAt(now: number = Date.now(), hour: number = DAY_START_HOUR): number {
+  const off = tzOffsetMs(now);
+  const shift = hour * 3_600_000;
+  return Math.floor((now + off - shift) / 86_400_000) * 86_400_000 + shift - off;
+}
