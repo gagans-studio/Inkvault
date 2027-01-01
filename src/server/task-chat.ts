@@ -5,7 +5,7 @@
 //   画面には別の SSE で中継する（切れても番号で続きから受け直せる）
 // - 鍵（INKVAULT_HERMES_KEY・INKVAULT_HERMES_KEY_<名前>）はこのサーバーの中だけ。名前つきのプロファイルは、自分の鍵でないと通らない。画面にもログにも出さない
 import { buildInput, type PhotoReader } from "./chat-photos";
-import { CHAT_AGENT_RE, CONTEXT_CLOSE, FREE_CHAT_ID, CONTEXT_OPEN, chatSessionId, hasContext, itemsFromMessages, type ChatEvent, type ChatItem } from "../shared/task-chat";
+import { CHAT_AGENT_RE, CONTEXT_CLOSE, FREE_CHAT_ID, CONTEXT_OPEN, chatSessionId, hasContext, itemsFromMessages, parseChatSessionId, type ChatEvent, type ChatHistoryRow, type ChatItem } from "../shared/task-chat";
 
 export interface TaskChatConfig {
   /** 例: http://127.0.0.1:8642 */
@@ -180,6 +180,48 @@ export class TaskChat {
     if (n > MAX_SESSIONS) throw new ChatError(`会話は ${MAX_SESSIONS} 個までです。古い会話は、新しいタスクで続けてください`, 409);
     this.cfg.sessions.set(this.sessionKey(taskId, agent), String(n));
     return n;
+  }
+
+  /**
+   * Inkvault 経由で開いた会話の一覧（履歴）。Hermes のセッションの一覧から、Inkvault の決まった id のものだけを拾う。
+   * 相手ごとに取り、中身の無い会話は除く。新しい順。Hermes につながらない相手は飛ばす（1人の失敗で全体を止めない）
+   */
+  async listSessions(): Promise<{ rows: ChatHistoryRow[]; failed: string[] }> {
+    const rows: ChatHistoryRow[] = [];
+    const failed: string[] = [];
+    await Promise.all(
+      this.agentIds().map(async (agent) => {
+        try {
+          for (let offset = 0; offset < 1000; offset += 200) {
+            const res = await this.call(agent, `/api/sessions?limit=200&offset=${offset}`);
+            if (!res.ok) throw new Error(String(res.status));
+            const j = (await res.json()) as { data?: Record<string, unknown>[]; has_more?: boolean };
+            const list = Array.isArray(j.data) ? j.data : [];
+            for (const s of list) {
+              const sp = parseChatSessionId(String(s.id ?? ""), agent);
+              const messages = Number(s.message_count) || 0;
+              if (!sp || messages < 1) continue;
+              const at = Number(s.last_active ?? s.started_at) || 0;
+              rows.push({
+                taskId: sp.taskId,
+                agent,
+                n: sp.n,
+                title: clip(String(s.title ?? "").replace(/^Inkvault\s*/, ""), 80),
+                messages,
+                // Hermes は秒で返す。ミリ秒に直す（すでにミリ秒の大きさならそのまま）
+                at: at > 0 && at < 1e11 ? Math.round(at * 1000) : at,
+                preview: clip(String(s.preview ?? "").replace(/\s+/g, " "), 100),
+              });
+            }
+            if (!j.has_more || list.length === 0) break;
+          }
+        } catch {
+          failed.push(agent);
+        }
+      }),
+    );
+    rows.sort((a, b) => b.at - a.at || b.taskId - a.taskId || a.n - b.n);
+    return { rows, failed };
   }
 
   private check(agent: string) {
@@ -508,7 +550,7 @@ export function systemPrompt(t: ChatTaskInfo): string {
 export function freePrompt(): string {
   return [
     `## いまの状況`,
-    `とうまさんは Inkvault アプリの「チャット」の画面から話しかけています。特定のタスクの画面ではないので、「これ」「このタスク」と言われても、特定のタスクを指すとは限りません。話の流れで分からなければ聞き返してください。（この囲みは会話の最初にだけ付いています）`,
+    `とうまさんは Inkvault アプリの「Agent」の画面から話しかけています。特定のタスクの画面ではないので、「これ」「このタスク」と言われても、特定のタスクを指すとは限りません。話の流れで分からなければ聞き返してください。（この囲みは会話の最初にだけ付いています）`,
     ``,
     `## 使える道具`,
     `Inkvault の道具（MCP）が使えるなら、タスクの検索は task_find・task_list、タスクの中身は task_get、コメントは task_comment、メモは memo_list・memo_get が使えます。頼まれていない変更はしないでください。`,

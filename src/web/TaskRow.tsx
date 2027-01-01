@@ -174,7 +174,7 @@ export function topLevel(ts: AppTask[], all: AppTask[] = ts): AppTask[] {
 }
 
 /** 一覧の1件。サブタスクがあれば普段は畳んでおき、開いたときに取りに行く（孫も同じように開ける） */
-export function TaskNode({ t, snap, onToggle, onChanged, href = (x) => `#/todo/${x.id}`, selectedId = null, hideProject = false }: { t: AppTask; snap: Snapshot | null; onToggle: (t: AppTask) => Promise<unknown> | void; onChanged?: () => void; href?: (t: AppTask) => string; selectedId?: number | null; hideProject?: boolean }) {
+export function TaskNode({ t, snap, onToggle, onChanged, href = (x) => `#/todo/${x.id}`, selectedId = null, hideProject = false, flip = false }: { flip?: boolean; t: AppTask; snap: Snapshot | null; onToggle: (t: AppTask) => Promise<unknown> | void; onChanged?: () => void; href?: (t: AppTask) => string; selectedId?: number | null; hideProject?: boolean }) {
   const [open, setOpen] = useState(false);
   const [children, setChildren] = useState<AppTask[] | null>(null);
   const [bump, setBump] = useState(0);
@@ -187,7 +187,7 @@ export function TaskNode({ t, snap, onToggle, onChanged, href = (x) => `#/todo/$
   }, [open, t.id, t.openChildren, t.updatedAt, bump]);
   const row = hideProject ? { ...t, project: null } : t;
   return (
-    <li>
+    <li data-flip={flip ? t.id : undefined}>
       <TaskRow t={row} selected={t.id === selectedId} href={href(t)} onToggle={() => onToggle(t)} onChanged={onChanged} snap={snap} expand={has || open ? { open, onToggle: () => setOpen((x) => !x) } : undefined} />
       {open && (
         <ul className="m-0 ml-6 list-none border-l border-line p-0">

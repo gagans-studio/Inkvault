@@ -6,12 +6,12 @@
 //       完了でも、同じ元に判断より新しい動きがあれば、未読の Todo に戻る（不要は、キーがぴったり同じときだけ。言い換え・似た題名では戻さない）
 // 見直し（review_at・slept）: 期日の無い Todo は REVIEW_DAYS 日後に「見直し」で一覧の先頭に出る。寝かせる（slept）と、その日まで期日なしの列に薄く出る
 import type { Database } from "bun:sqlite";
-import type { AppTaskLinks, AppTaskList, TaskSummaryItem } from "../shared/types";
+import type { AppTaskLinks, AppTaskList, ChatThreads, TaskSummaryItem } from "../shared/types";
 import { normalizeTags } from "./memos";
 import { normalizeAliases } from "../shared/aliases";
 import { normalizeChoices } from "../shared/choices";
 import { SearchIndex } from "./search";
-import { chatRefLabel, normalizeChatRef } from "../shared/chat-ref";
+import { beeperNetwork, chatRefLabel, type ChatChannel, mailAccountOf, normalizeChatRef } from "../shared/chat-ref";
 import { type TaskStatus, TASK_STATUSES, LEGACY_DISMISSED, LEGACY_OPEN, normalizeStatus, REVIEW_DAYS, statusLabel, OPEN, type Task, type TaskEvent, TaskError, type TaskInput, GONE, type UpsertResult, NAME_RE, STATUS_LABEL, KINDS, clean, LOOSE_KEY_SOURCES, keyParts, sameLooseKey, titleScore, TITLE_WINDOW_MS, TAGS, OPEN_CHILDREN, type Row, toTask } from "./task-model";
 import { config } from "./config";
 import { localDay, tzOffsetMs } from "../shared/time";
@@ -760,5 +760,57 @@ export class TaskStore {
       .query(`SELECT x.tag AS name, COUNT(*) AS count FROM task_tags x JOIN tasks t ON t.id = x.task_id WHERE t.status = 'todo' GROUP BY x.tag ORDER BY count DESC, name LIMIT 100`)
       .all() as { name: string; count: number }[];
     return { tasks, counts, projects, tags };
+  }
+
+  /**
+   * Chat 画面の一覧: 連絡（Beeper・メール）のタスクを、媒体ごとに新しい順で。
+   * 媒体は返信先（chat_ref）が先、無ければ元（source）。ネットワーク（Beeper の題の終わり）・メールのアカウントで絞れる。
+   * 選び肢（networks・accounts）と件数は、返す上限（limit）に関係なく全件から数える
+   */
+  chatThreads(opts: { channel: ChatChannel; status?: "todo" | "done" | "all"; network?: string | null; account?: string | null; q?: string; limit?: number }): ChatThreads {
+    const limit = Math.min(Math.max(opts.limit ?? 300, 1), 500);
+    const other = opts.channel === "beeper" ? "mail" : "beeper";
+    // 返信先があればそれ、無ければ元。もう一方の媒体の返信先が付いたものは入れない
+    const rows = this.db
+      .query(
+        `SELECT t.id, t.title, t.status, t.source, t.source_key, t.chat_ref, COALESCE(t.event_at, t.arrived_at) AS ts FROM tasks t
+         WHERE (t.chat_ref LIKE '${opts.channel}:%' OR (COALESCE(t.chat_ref, '') = '' AND t.source = '${opts.channel}'))
+           AND NOT (COALESCE(t.chat_ref, '') LIKE '${other}:%')`,
+      )
+      .all() as { id: number; title: string; status: string; source: string; source_key: string | null; chat_ref: string | null; ts: number }[];
+    const counts = { todo: 0, done: 0 };
+    for (const r of rows) counts[r.status === "done" ? "done" : "todo"]++;
+    const status = opts.status ?? "todo";
+    const inStatus = rows.filter((r) => status === "all" || (status === "done" ? r.status === "done" : r.status !== "done"));
+    const net = (r: (typeof rows)[number]) => (opts.channel === "beeper" ? beeperNetwork(r.title) : null);
+    const acct = (r: (typeof rows)[number]) => (opts.channel === "mail" ? mailAccountOf({ source: r.source, sourceKey: r.source_key, chatRef: r.chat_ref }) : null);
+    const tally = (f: (r: (typeof rows)[number]) => string | null) => {
+      const m = new Map<string, number>();
+      for (const r of inStatus) {
+        const k = f(r);
+        if (k) m.set(k, (m.get(k) ?? 0) + 1);
+      }
+      return [...m].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+    };
+    const needle = (opts.q ?? "").trim().toLowerCase().slice(0, 200);
+    const hit = inStatus
+      .filter((r) => (!opts.network || net(r) === opts.network) && (!opts.account || acct(r) === opts.account) && (!needle || r.title.toLowerCase().includes(needle)))
+      .sort((a, b) => b.ts - a.ts || b.id - a.id);
+    const ids = hit.slice(0, limit).map((r) => r.id);
+    const full = new Map<number, Task>();
+    if (ids.length) {
+      const got = this.db
+        .query(`SELECT t.*, p.name AS project, ${TAGS}, ${OPEN_CHILDREN} FROM tasks t LEFT JOIN memo_projects p ON p.id = t.project_id WHERE t.id IN (${ids.map(() => "?").join(",")})`)
+        .all(...ids) as Row[];
+      for (const r of got) full.set(r.id, toTask(r));
+    }
+    return {
+      tasks: ids.map((id) => full.get(id)).filter((t): t is Task => !!t),
+      total: hit.length,
+      limit,
+      counts,
+      networks: tally(net),
+      accounts: tally(acct),
+    };
   }
 }

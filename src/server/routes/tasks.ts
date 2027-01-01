@@ -43,6 +43,15 @@ export function tasksRoutes({ app, hub, memos, tasks }: RouteContext) {
     const project = c.req.query("project");
     return c.json(tasks.view({ status: status.length ? status : undefined, q: (c.req.query("q") ?? "").slice(0, 200), project: project === undefined ? null : project, tag: c.req.query("tag") || null, projects: c.req.queries("projects"), tags: c.req.queries("tags")?.filter(Boolean), tagMode: c.req.query("tagMode") === "or" ? "or" : "and", sort: isTaskSort(c.req.query("sort")) ? (c.req.query("sort") as TaskSort) : undefined, hideDoneApprovals: c.req.query("approvals") !== "1", dueFrom: dayParam(c.req.query("dueFrom")), dueTo: dayParam(c.req.query("dueTo")), doneFrom: Number.isFinite(doneFrom) && doneFrom > 0 ? doneFrom : undefined }));
   });
+  // Chat 画面の一覧（Beeper・メールの連絡。媒体・状態・ネットワーク／アカウントで絞る）
+  app.get("/api/chat-threads", (c) => {
+    if (!tasks) return c.json({ ok: false, error: "タスクは使えない" }, 404);
+    const channel = c.req.query("channel");
+    if (channel !== "beeper" && channel !== "mail") return c.json({ ok: false, error: "channel は beeper か mail です" }, 400);
+    const st = c.req.query("status");
+    const status = st === "done" || st === "all" ? st : "todo";
+    return c.json(tasks.chatThreads({ channel, status, network: c.req.query("network") || null, account: c.req.query("account") || null, q: c.req.query("q") ?? "" }));
+  });
   app.get("/api/apptasks/:id", (c) => {
     try {
       if (!tasks) throw new TaskError("タスクは使えない", 404);

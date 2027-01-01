@@ -426,6 +426,20 @@ export interface AppTaskLinks {
   related: AppTask[];
 }
 
+/** Chat 画面（Beeper・メールの連絡の一覧）の返り値 */
+export interface ChatThreads {
+  /** 新しい順。limit を超えたぶんは含まない（total と比べる） */
+  tasks: AppTask[];
+  /** 絞り込みに合う件数（tasks は最大 limit 件） */
+  total: number;
+  limit: number;
+  /** 状態ごとの件数（媒体の中・ネットワーク／アカウントの絞り込み前） */
+  counts: { todo: number; done: number };
+  /** 絞り込みの選び肢（状態の絞り込み後・ネットワーク／アカウントの絞り込み前の件数） */
+  networks: { name: string; count: number }[];
+  accounts: { name: string; count: number }[];
+}
+
 export interface AppTaskList {
   tasks: AppTask[];
   /** 状態ごとの件数（絞り込み前・プロジェクトと語の絞り込みは反映） */

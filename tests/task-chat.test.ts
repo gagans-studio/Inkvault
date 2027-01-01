@@ -7,7 +7,7 @@ import { AppSettings } from "../src/server/settings";
 import { Store } from "../src/server/store";
 import { TaskStore } from "../src/server/tasks";
 import { TaskChat, createSseParser, freePrompt, systemPrompt } from "../src/server/task-chat";
-import { applyChatEvent, CONTEXT_CLOSE, CONTEXT_OPEN, hasContext, itemsFromMessages, stripContext, toolSummary, chatSessionId, joinChatAgent, splitChatAgent, type ChatItem, type ChatTool } from "../src/shared/task-chat";
+import { applyChatEvent, CONTEXT_CLOSE, CONTEXT_OPEN, hasContext, itemsFromMessages, stripContext, toolSummary, chatSessionId, joinChatAgent, parseChatSessionId, splitChatAgent, type ChatItem, type ChatTool } from "../src/shared/task-chat";
 
 // ---- 画面に出す項目の組み立て（Hermes の出来事の形は、Hermes の api_server.py のとおり） ----
 describe("出来事から項目を組み立てる", () => {
@@ -143,6 +143,14 @@ beforeAll(() => {
         if (sessions.has(b.id)) return Response.json({ error: { message: "exists" } }, { status: 409 });
         sessions.set(b.id, { rows: [], system: b.system_prompt, turns: [] });
         return Response.json({ object: "hermes.session" }, { status: 201 });
+      }
+      if (req.method === "GET" && path === "/api/sessions") {
+        // Hermes の一覧: このプロファイルのセッション（ここでは、どの相手の鍵でも全部返す。Inkvault 側が相手ごとの id で拾う）
+        const off = Number(u.searchParams.get("offset") ?? 0);
+        const all = [...sessions.entries()].map(([id, s]) => ({ id, title: `Inkvault ${id}`, message_count: s.rows.length, last_active: 1_700_000_000 + s.rows.length, preview: "こんにちは" }));
+        all.push({ id: "other-session", title: "別の用途", message_count: 3, last_active: 1, preview: "" });
+        const data = all.slice(off, off + 200);
+        return Response.json({ object: "list", data, has_more: off + 200 < all.length });
       }
       if (m && req.method === "GET" && m[2] === "/messages") {
         const s = sessions.get(m[1]);
@@ -675,7 +683,7 @@ describe("タスクの会話（Hermes の API サーバーにつなぐ）", () =
     expect((await free("reki/send", { text: "雑談です" })).status).toBe(200);
     await until(() => got.some((e) => e.type === "run.completed"));
     const s = sessions.get(chatSessionId(0, "reki"))!;
-    expect(s.turns[0]).toContain("チャット");
+    expect(s.turns[0]).toContain("Agent");
     expect(s.turns[0]).not.toContain("聞き返さず");
     expect(s.turns[0].endsWith("雑談です")).toBe(true);
     // 履歴には言った言葉だけが出る。タスクの会話とは別のセッション
@@ -694,5 +702,43 @@ describe("タスクの会話（Hermes の API サーバーにつなぐ）", () =
   test("タスクの会話の前提は、これまでどおりタスクの話（チャットの前提と混ざらない）", () => {
     expect(systemPrompt({ id: 7, ref: "TOH-7", title: "見積", body: "", status: "todo" })).toContain("TOH-7");
     expect(freePrompt()).not.toContain("TOH-");
+  });
+});
+
+describe("会話の履歴（Inkvault 経由で開いた会話の一覧）", () => {
+  test("セッション id から、タスク・会話の番号に戻せる。Inkvault のものでなければ null", () => {
+    expect(parseChatSessionId(chatSessionId(12, "reki", 1), "reki")).toEqual({ taskId: 12, n: 1 });
+    expect(parseChatSessionId(chatSessionId(12, "reki", 3), "reki")).toEqual({ taskId: 12, n: 3 });
+    expect(parseChatSessionId(chatSessionId(0, "mica", 2), "mica")).toEqual({ taskId: 0, n: 2 });
+    // 別の相手の id・形の違うもの・-s1（1つめは接尾辞なし）は拾わない
+    expect(parseChatSessionId(chatSessionId(12, "reki", 3), "mica")).toBeNull();
+    expect(parseChatSessionId("inkvault-task-12-reki-s1", "reki")).toBeNull();
+    expect(parseChatSessionId("other-session", "reki")).toBeNull();
+    expect(parseChatSessionId("inkvault-task-x-reki", "reki")).toBeNull();
+  });
+
+  test("タスクからも、チャットの画面からも開いた会話が、新しい順にまとめて出る。中身の無い会話・Inkvault 以外は出ない", async () => {
+    const { app, t, post } = setup();
+    await post("reki/send", { text: "こんにちは" });
+    await until(() => (sessions.get(chatSessionId(t.id, "reki"))?.rows.length ?? 0) > 0 || sessions.has(chatSessionId(t.id, "reki")));
+    // 画面から開いた会話（タスク 0）
+    sessions.set(chatSessionId(0, "reki"), { rows: [{ role: "user", content: "a" }, { role: "assistant", content: "b" }] as never, system: undefined, turns: [] });
+    // 中身の無い会話
+    sessions.set(chatSessionId(0, "reki", 2), { rows: [], system: undefined, turns: [] });
+    const j = (await (await app.request("/api/task-chat/history")).json()) as { rows: { taskId: number; agent: string; n: number; title: string }[]; failed: string[] };
+    const mine = j.rows.filter((r) => r.agent === "reki");
+    expect(mine.map((r) => [r.taskId, r.n]).sort()).toEqual([[0, 1], [t.id, 1]].sort());
+    expect(mine.find((r) => r.taskId === t.id)?.title).toBe("見積を出す"); // タスクの今の題に置き換わる
+    expect(mine.find((r) => r.taskId === 0)?.title).toBe("Agent");
+    expect(j.rows.some((r) => r.title === "別の用途")).toBe(false);
+    expect(j.failed).toEqual([]);
+  });
+
+  test("鍵が合わない相手は飛ばし、ほかの相手の一覧は返す", async () => {
+    const { app } = setup({ keys: { reki: "wrong" } });
+    sessions.set(chatSessionId(0, "mica"), { rows: [{ role: "user", content: "a" }] as never, system: undefined, turns: [] });
+    const j = (await (await app.request("/api/task-chat/history")).json()) as { rows: { agent: string }[]; failed: string[] };
+    expect(j.failed).toEqual(["reki"]);
+    expect(j.rows.map((r) => r.agent)).toEqual(["mica"]);
   });
 });

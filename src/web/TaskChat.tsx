@@ -11,6 +11,8 @@ import { AgentFace, AgentRole, Author } from "./author";
 import { ChoiceContext, RichText } from "./markdown";
 import { json } from "./memo-light";
 import { toast } from "./touch";
+import { Sheet, SheetCard } from "./sheet";
+import { ago } from "./ui";
 import { imageFiles, uploadImage } from "./attach";
 import { WithPhotos, plainPhotos } from "./chat-photos";
 
@@ -23,7 +25,21 @@ const pretty = (v: unknown, max = 4000) => {
   return s.length > max ? `${s.slice(0, max)}\n…（${s.length - max} 字省略）` : s;
 };
 
-export function TaskChat({ taskId, creator }: { taskId: number; creator?: string }) {
+/** 履歴（過去の会話の一覧）から開く会話の場所 */
+export interface ChatOpen {
+  taskId: number;
+  agent: string;
+  n: number;
+}
+
+/**
+ * onOpenHistory を渡すと「Agent の画面」の形になる: 会話の番号（#1 #2…）は出さず、リストのボタンで
+ * 過去の会話（タスクの agent 付箋で開いたものも含む）の一覧を開き、選んで続きを話せる。
+ * initial は、履歴から開いた会話（相手と番号）。
+ */
+export function TaskChat({ taskId, creator, onOpenHistory, initial }: { taskId: number; creator?: string; onOpenHistory?: (o: ChatOpen) => void; initial?: { agent: string; n: number } }) {
+  const agentScreen = !!onOpenHistory;
+  const [history, setHistory] = useState(false);
   const [agents, setAgents] = useState<Agent[] | null>(null);
   const [enabled, setEnabled] = useState(true);
   const [agent, setAgent] = useState<string | null>(null);
@@ -41,7 +57,8 @@ export function TaskChat({ taskId, creator }: { taskId: number; creator?: string
       .then((x) => {
         if (dead) return;
         setCount(x.count);
-        setSession(lastSession(localStorage, taskId, agent, x.count));
+        // 履歴から開いた会話はその番号で。そうでなければ前回の番号
+        setSession(initial && initial.agent === agent && initial.n <= x.count ? initial.n : lastSession(localStorage, taskId, agent, x.count));
       })
       .catch(() => {
         if (dead) return;
@@ -72,7 +89,7 @@ export function TaskChat({ taskId, creator }: { taskId: number; creator?: string
       .then((x) => {
         setEnabled(x.enabled);
         setAgents(x.agents);
-        const pick = lastAgent(localStorage, taskId, x.agents.map((a) => a.id), creator);
+        const pick = initial && x.agents.some((a) => a.id === initial.agent) ? initial.agent : lastAgent(localStorage, taskId, x.agents.map((a) => a.id), creator);
         setAgent(pick ?? null);
         // このタスクでも全体でも前回の相手が無ければ、選んでもらう
         setPicking(!pick);
@@ -116,25 +133,21 @@ export function TaskChat({ taskId, creator }: { taskId: number; creator?: string
           </span>
         </button>
       {!picking && current && (
-      <div className="flex min-w-0 flex-1 items-center justify-end gap-1.5 overflow-x-auto" role="group" aria-label="会話（セッション）">
-        {Array.from({ length: count }, (_, i) => i + 1).map((n) => (
-          <button
-            key={n}
-            type="button"
-            aria-pressed={n === session}
-            aria-label={`会話 ${n}${n === count ? "（最新）" : ""}`}
-            onClick={() => {
-              setSession(n);
-              rememberSession(localStorage, taskId, current.id, n);
-            }}
-            className={`h-7 min-w-7 flex-none rounded-full border px-2 text-[12px] ${n === session ? "border-ink bg-ink font-semibold text-paper" : "border-line text-ink-2 hover:bg-chip"}`}
-          >
-            {n}
-          </button>
-        ))}
-        <button type="button" aria-label="新規セッション（新しい会話を始める）" onClick={() => void startNew()} className="h-7 flex-none whitespace-nowrap rounded-full border border-dashed border-line-2 px-2.5 text-[12px] text-ink-2 hover:bg-chip">
-          ＋ 新規セッション
-        </button>
+      <div className="flex min-w-0 flex-1 items-center justify-end gap-1.5">
+        {agentScreen ? (
+          <>
+            <button type="button" aria-label="新規セッション（新しい会話を始める）" onClick={() => void startNew()} className="h-7 flex-none whitespace-nowrap rounded-full border border-dashed border-line-2 px-2.5 text-[12px] text-ink-2 hover:bg-chip">
+              ＋ 新規
+            </button>
+            <button type="button" aria-label="過去の会話の一覧" aria-haspopup="dialog" onClick={() => setHistory(true)} className="flex size-8 flex-none items-center justify-center rounded-full border border-line text-ink-2 hover:bg-chip">
+              <svg width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" />
+              </svg>
+            </button>
+          </>
+        ) : (
+          <SessionChips count={count} session={session} onPick={(n) => { setSession(n); rememberSession(localStorage, taskId, current.id, n); }} onNew={() => void startNew()} />
+        )}
         {newErr && <span role="alert" className="text-[12px] text-orange">{newErr}</span>}
       </div>
       )}
@@ -162,7 +175,95 @@ export function TaskChat({ taskId, creator }: { taskId: number; creator?: string
           <Conversation key={`${taskId}:${current.id}:${session}`} taskId={taskId} agent={current.id} session={session} />
         </>
       )}
+      {history && onOpenHistory && <HistorySheet current={{ taskId, agent: current?.id ?? "", n: session }} onClose={() => setHistory(false)} onOpen={(o) => { setHistory(false); onOpenHistory(o); }} />}
     </div>
+  );
+}
+
+/** 会話の番号（#1 #2…）。増えても、横になぞって古いものを選べる。選んだ番号が見えるところまで自動で動く */
+function SessionChips({ count, session, onPick, onNew }: { count: number; session: number; onPick: (n: number) => void; onNew: () => void }) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = box.current?.querySelector<HTMLElement>('[aria-pressed="true"]');
+    // scrollIntoView はページ全体も動かすので、この帯の中だけ動かす
+    const b = box.current;
+    if (el && b) b.scrollTo({ left: el.offsetLeft - b.clientWidth / 2 + el.clientWidth / 2, behavior: "smooth" });
+  }, [session, count]);
+  return (
+    <div ref={box} className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto overscroll-x-contain py-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" role="group" aria-label="会話（セッション）">
+      {Array.from({ length: count }, (_, i) => i + 1).map((n) => (
+        <button
+          key={n}
+          type="button"
+          aria-pressed={n === session}
+          aria-label={`会話 ${n}${n === count ? "（最新）" : ""}`}
+          onClick={() => onPick(n)}
+          className={`h-7 min-w-7 flex-none rounded-full border px-2 text-[12px] ${n === session ? "border-ink bg-ink font-semibold text-paper" : "border-line text-ink-2 hover:bg-chip"}`}
+        >
+          #{n}
+        </button>
+      ))}
+      <button type="button" aria-label="新規セッション（新しい会話を始める）" onClick={onNew} className="h-7 flex-none whitespace-nowrap rounded-full border border-dashed border-line-2 px-2.5 text-[12px] text-ink-2 hover:bg-chip">
+        ＋ 新規セッション
+      </button>
+    </div>
+  );
+}
+
+type HistoryRow = { taskId: number; agent: string; n: number; title: string; messages: number; at: number; preview: string };
+
+/** 過去の会話の一覧。Inkvault 経由で開いた会話すべて（タスクの agent 付箋・Agent の画面）。新しい順 */
+function HistorySheet({ current, onClose, onOpen }: { current: ChatOpen; onClose: () => void; onOpen: (o: ChatOpen) => void }) {
+  const [rows, setRows] = useState<HistoryRow[] | null>(null);
+  const [failed, setFailed] = useState<string[]>([]);
+  const [err, setErr] = useState("");
+  useEffect(() => {
+    let dead = false;
+    fetch("/api/task-chat/history")
+      .then((r) => json<{ rows: HistoryRow[]; failed: string[] }>(r))
+      .then((x) => {
+        if (dead) return;
+        setRows(x.rows);
+        setFailed(x.failed ?? []);
+      })
+      .catch((e) => !dead && setErr(e instanceof Error ? e.message : "一覧を読めませんでした"));
+    return () => {
+      dead = true;
+    };
+  }, []);
+  return (
+    <Sheet label="過去の会話" onClose={onClose}>
+      <SheetCard className="max-h-[70dvh]">
+        <div className="flex items-center justify-between px-4 pb-1 pt-3">
+          <h2 className="m-0 text-[15px] font-bold">過去の会話</h2>
+          <button onClick={onClose} aria-label="閉じる" className="flex size-8 items-center justify-center rounded-full text-mute hover:bg-chip">×</button>
+        </div>
+        <div className="max-h-[calc(70dvh-48px)] overflow-y-auto px-2 pb-3">
+          {err && <div role="alert" className="px-2 py-3 text-[12.5px] text-orange">{err}</div>}
+          {!rows && !err && <div className="px-2 py-6 text-center text-[12.5px] text-mute">読み込み中…</div>}
+          {rows && rows.length === 0 && <div className="px-2 py-6 text-center text-[12.5px] text-mute">まだ会話がありません</div>}
+          {failed.length > 0 && <div className="px-2 pb-1 text-[11.5px] text-mute">{failed.join("・")} の履歴は読めませんでした</div>}
+          <ul className="m-0 flex list-none flex-col gap-1 p-0">
+            {rows?.map((r) => {
+              const on = r.taskId === current.taskId && r.agent === current.agent && r.n === current.n;
+              return (
+                <li key={`${r.taskId}:${r.agent}:${r.n}`}>
+                  <button onClick={() => onOpen({ taskId: r.taskId, agent: r.agent, n: r.n })} aria-current={on} className={`flex w-full min-w-0 flex-col gap-0.5 rounded-xl border px-3 py-2 text-left ${on ? "border-ink" : "border-line hover:border-ink"}`}>
+                    <span className="flex min-w-0 items-center gap-1.5 text-[11.5px] text-mute">
+                      <span className="flex-none font-semibold text-ink-2">{r.agent}</span>
+                      <span className="flex-none">{r.n > 1 ? `#${r.n}` : "#1"}</span>
+                      <span className="ml-auto flex-none">{r.at ? ago(r.at) : ""}</span>
+                    </span>
+                    <span className="truncate text-[13.5px] font-medium text-ink">{r.taskId === FREE_CHAT_ID ? "Agent" : r.title || `タスク ${r.taskId}`}</span>
+                    {r.preview && <span className="truncate text-[12px] text-ink-2">{r.preview}</span>}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      </SheetCard>
+    </Sheet>
   );
 }
 

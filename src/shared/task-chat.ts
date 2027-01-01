@@ -56,6 +56,27 @@ export function chatSessionId(taskId: number, agent: string, n = 1): string {
   return n > 1 ? `inkvault-task-${taskId}-${agent}-s${n}` : `inkvault-task-${taskId}-${agent}`;
 }
 
+/** Hermes のセッション id から、タスク・会話の番号に戻す（相手は分かっている）。Inkvault のものでなければ null */
+export function parseChatSessionId(id: string, agent: string): { taskId: number; n: number } | null {
+  const esc = agent.replace(/[^A-Za-z0-9_-]/g, "");
+  if (esc !== agent) return null;
+  const m = new RegExp(`^inkvault-task-(\\d{1,9})-${esc}(?:-s([2-9]|[1-9]\\d{1,2}))?$`).exec(id);
+  return m ? { taskId: Number(m[1]), n: m[2] ? Number(m[2]) : 1 } : null;
+}
+
+/** 会話の一覧（履歴）の1行 */
+export interface ChatHistoryRow {
+  taskId: number;
+  agent: string;
+  n: number;
+  /** タスクの題（タスクに結び付かない会話は「チャット」）。Hermes の題から Inkvault の接頭辞を除いたもの */
+  title: string;
+  messages: number;
+  /** 最後に動いた時刻（ミリ秒）。分からなければ 0 */
+  at: number;
+  preview: string;
+}
+
 /** 画面・API での会話の呼び名。1つめは相手の名前だけ（`reki`）、2つめ以降は `reki~2`。同じタスク・同じ相手で、新しい会話（新規セッション）を始められる */
 export function splitChatAgent(v: string): { agent: string; n: number } | null {
   const m = /^([A-Za-z0-9_-]{1,32})(?:~([2-9]|[1-9]\d{1,2}))?$/.exec(v);

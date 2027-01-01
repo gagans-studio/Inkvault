@@ -1,20 +1,183 @@
-// チャットの画面。タスクに結び付けず、エージェントを選んで話す。
-// 中身はタスクの agent 付箋と同じ部品（TaskChat）。会話の場所だけが違う（タスク番号 0）
-import { FREE_CHAT_ID } from "../shared/task-chat";
-import { COL } from "./ui";
-import { TaskChat } from "./TaskChat";
+// Chat の画面。Beeper とメールの連絡（返信の付箋 chat がつくタスク）を、媒体ごとに一覧して、そのまま返せる。
+// 大きく Beeper / メールに分け、Beeper はネットワーク（Instagram・LINE…）、メールはアカウントで絞れる。
+// 返信の部品は、タスク画面の chat カード（TaskReply）をそのまま使う
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { json } from "./memo-light";
+import { COL, ago } from "./ui";
+import { TaskReply } from "./TaskReply";
+import { beeperNetwork, mailAccountOf } from "../shared/chat-ref";
+import type { AppTask, ChatThreads } from "../shared/types";
+
+type Channel = "beeper" | "mail";
+type Status = "todo" | "done" | "all";
+const CHANNELS: { id: Channel; label: string }[] = [
+  { id: "beeper", label: "Beeper" },
+  { id: "mail", label: "メール" },
+];
+const STATUSES: { id: Status; label: string }[] = [
+  { id: "todo", label: "未完了" },
+  { id: "done", label: "完了" },
+  { id: "all", label: "すべて" },
+];
+
+const load = <T,>(k: string, ok: (v: string) => boolean, d: T): T => {
+  try {
+    const v = localStorage.getItem(k);
+    return v && ok(v) ? (v as unknown as T) : d;
+  } catch {
+    return d;
+  }
+};
+const save = (k: string, v: string) => {
+  try {
+    localStorage.setItem(k, v);
+  } catch {
+    // 覚えられなくても、画面は動く
+  }
+};
 
 export function ChatPage() {
+  const [channel, setChannelRaw] = useState<Channel>(() => load("inkvault-chat-channel", (v) => v === "beeper" || v === "mail", "beeper" as Channel));
+  const [status, setStatus] = useState<Status>("todo");
+  const [network, setNetwork] = useState<string | null>(null);
+  const [account, setAccount] = useState<string | null>(null);
+  const [q, setQ] = useState("");
+  const [data, setData] = useState<ChatThreads | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [openId, setOpenId] = useState<number | null>(null);
+  const seq = useRef(0);
+
+  const setChannel = (c: Channel) => {
+    setChannelRaw(c);
+    save("inkvault-chat-channel", c);
+    // 媒体を替えたら、絞り込みは外す（別の媒体のネットワーク名・アカウント名は無い）
+    setNetwork(null);
+    setAccount(null);
+    setOpenId(null);
+  };
+
+  const reload = useCallback(() => {
+    const my = ++seq.current;
+    const p = new URLSearchParams({ channel, status });
+    if (network) p.set("network", network);
+    if (account) p.set("account", account);
+    if (q.trim()) p.set("q", q.trim());
+    fetch(`/api/chat-threads?${p}`)
+      .then((r) => json<ChatThreads>(r))
+      .then((x) => {
+        if (my !== seq.current) return;
+        setData(x);
+        setError(null);
+      })
+      .catch((e) => my === seq.current && setError(e instanceof Error ? e.message : "読み込めませんでした"));
+  }, [channel, status, network, account, q]);
+
+  // 語は打ち終わってから探す。そのほかの絞り込みはすぐ
+  useEffect(() => {
+    const t = setTimeout(reload, q ? 250 : 0);
+    return () => clearTimeout(t);
+  }, [reload, q]);
+  // 返信を送った・新しい連絡が来たときに取り直す（タスクの画面と同じ知らせ）
+  useEffect(() => {
+    const on = () => reload();
+    addEventListener("inkvault-task-read", on);
+    const iv = setInterval(reload, 30_000);
+    return () => {
+      removeEventListener("inkvault-task-read", on);
+      clearInterval(iv);
+    };
+  }, [reload]);
+
+  const open = useMemo(() => data?.tasks.find((t) => t.id === openId) ?? null, [data, openId]);
+  const filters = channel === "beeper" ? data?.networks ?? [] : data?.accounts ?? [];
+  const current = channel === "beeper" ? network : account;
+  const setCurrent = channel === "beeper" ? setNetwork : setAccount;
+  const chip = (on: boolean) => `h-8 flex-none whitespace-nowrap rounded-full border px-3 text-[12.5px] transition-colors ${on ? "border-ink bg-ink font-semibold text-paper" : "border-line text-ink-2 hover:bg-chip"}`;
+
   return (
     <div className="h-full overflow-hidden">
       <div className={`${COL} flex h-full flex-col`}>
-        <header className="flex flex-none items-center px-5 pb-1 pt-3">
-          <h1 className="m-0 text-[22px] font-bold">チャット</h1>
+        <header className="flex flex-none items-center gap-3 px-5 pb-1 pt-3">
+          <h1 className="m-0 text-[22px] font-bold">Chat</h1>
+          <div role="tablist" aria-label="媒体" className="ml-auto flex rounded-full border border-line p-0.5">
+            {CHANNELS.map((c) => (
+              <button key={c.id} role="tab" aria-selected={channel === c.id} onClick={() => setChannel(c.id)} className={`h-8 rounded-full px-4 text-[13px] transition-colors ${channel === c.id ? "bg-ink font-semibold text-paper" : "text-ink-2"}`}>
+                {c.label}
+              </button>
+            ))}
+          </div>
         </header>
-        <main className="min-h-0 flex-1 px-3 pb-3 pt-1">
-          <TaskChat taskId={FREE_CHAT_ID} />
-        </main>
+        <div className="flex min-h-0 flex-1 gap-3 px-3 pb-3 pt-1">
+          {/* 一覧。狭い画面では、会話を開いたら一覧は隠す */}
+          <section className={`flex min-h-0 min-w-0 flex-1 flex-col md:max-w-[420px] md:flex-none md:basis-[380px] ${open ? "hidden md:flex" : ""}`} aria-label="連絡の一覧">
+            <div className="flex flex-none flex-col gap-2 pb-2">
+              <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={channel === "beeper" ? "Beeper を探す" : "メールを探す"} aria-label="探す" className="h-9 w-full rounded-xl border border-line bg-paper px-3 text-[14px] outline-none focus:border-ink" />
+              <div className="flex gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" role="group" aria-label="状態">
+                {STATUSES.map((s) => (
+                  <button key={s.id} aria-pressed={status === s.id} onClick={() => setStatus(s.id)} className={chip(status === s.id)}>
+                    {s.label}
+                    {data && s.id !== "all" ? <span className="ml-1 text-[11px] opacity-70">{data.counts[s.id]}</span> : null}
+                  </button>
+                ))}
+              </div>
+              {filters.length > 0 && (
+                <div className="flex gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" role="group" aria-label={channel === "beeper" ? "ネットワーク" : "アカウント"}>
+                  <button aria-pressed={current === null} onClick={() => setCurrent(null)} className={chip(current === null)}>すべて</button>
+                  {filters.map((f) => (
+                    <button key={f.name} aria-pressed={current === f.name} onClick={() => setCurrent(current === f.name ? null : f.name)} className={chip(current === f.name)}>
+                      {f.name}
+                      <span className="ml-1 text-[11px] opacity-70">{f.count}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto">
+              {error && <div role="alert" className="py-3 text-[12.5px] text-orange">{error}</div>}
+              {!data && !error && <div className="py-6 text-center text-[12.5px] text-mute">読み込み中…</div>}
+              {data && data.tasks.length === 0 && <div className="py-8 text-center text-[13px] text-mute">該当する連絡はありません</div>}
+              <ul className="m-0 flex list-none flex-col gap-1 p-0">
+                {data?.tasks.map((t) => (
+                  <Row key={t.id} t={t} channel={channel} on={t.id === openId} onOpen={() => setOpenId(t.id)} />
+                ))}
+              </ul>
+              {data && data.total > data.tasks.length && <div className="py-3 text-center text-[11.5px] text-mute">新しい順に {data.tasks.length} 件まで（全 {data.total} 件。絞り込みで探せます）</div>}
+            </div>
+          </section>
+          {/* 返信（タスク画面の chat カードと同じ部品） */}
+          <section className={`min-h-0 min-w-0 flex-1 flex-col ${open ? "flex" : "hidden md:flex"}`} aria-label="返信">
+            {open ? (
+              <>
+                <div className="flex flex-none items-center gap-2 pb-2">
+                  <button onClick={() => setOpenId(null)} aria-label="一覧へ戻る" className="flex h-8 items-center rounded-full border border-line px-3 text-[12.5px] text-ink-2 md:hidden">← 一覧</button>
+                  <a href={`#/todo/${open.id}`} className="min-w-0 flex-1 truncate text-[13px] font-semibold text-ink no-underline" title="タスクとして開く">{open.title}</a>
+                </div>
+                <div className="min-h-0 flex-1 rounded-2xl border border-line bg-panel p-3">
+                  <TaskReply key={open.id} taskId={open.id} onSent={() => reload()} />
+                </div>
+              </>
+            ) : (
+              <div className="m-auto text-[13px] text-mute">連絡を選ぶと、ここで返せます</div>
+            )}
+          </section>
+        </div>
       </div>
     </div>
+  );
+}
+
+function Row({ t, channel, on, onOpen }: { t: AppTask; channel: Channel; on: boolean; onOpen: () => void }) {
+  const done = t.status === "done";
+  return (
+    <li>
+      <button onClick={onOpen} aria-current={on} className={`flex w-full min-w-0 flex-col gap-0.5 rounded-xl border px-3 py-2 text-left transition-colors ${on ? "border-ink bg-chip/50" : "border-line hover:border-ink"} ${done ? "opacity-60" : ""}`}>
+        <span className="flex min-w-0 items-center gap-1.5 text-[11.5px] text-mute">
+          {(t.unread || t.needsReply) && !done && <span aria-label={t.unread ? "未読" : "返事待ち"} className={`size-2 flex-none rounded-full ${t.unread ? "bg-lime-ink" : "bg-orange"}`} />}
+          <span className="min-w-0 truncate">{channel === "beeper" ? beeperNetwork(t.title) ?? "Beeper" : mailAccountOf(t) ?? "メール"}</span>
+          <span className="ml-auto flex-none">{ago(t.eventAt ?? t.arrivedAt)}</span>
+        </span>
+        <span className={`truncate text-[13.5px] ${t.unread && !done ? "font-bold" : "font-medium"} text-ink`}>{t.title}</span>
+      </button>
+    </li>
   );
 }
