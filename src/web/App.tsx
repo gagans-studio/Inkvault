@@ -30,6 +30,7 @@ const MemoListPage = lazy(() => import("./Memos").then((m) => ({ default: m.Memo
 const PjSettings = lazy(() => import("./Projects").then((m) => ({ default: m.PjSettings })));
 const Calendar = lazy(() => import("./Calendar").then((m) => ({ default: m.Calendar })));
 const Habits = lazy(() => import("./Habits").then((m) => ({ default: m.Habits })));
+const ChatPage = lazy(() => import("./Chat").then((m) => ({ default: m.ChatPage })));
 const Stats = lazy(() => import("./Stats").then((m) => ({ default: m.Stats })));
 const ProjectPage = lazy(() => import("./Projects").then((m) => ({ default: m.ProjectPage })));
 const loading = <Loader />;
@@ -151,6 +152,7 @@ function Page({ hash, snap, online }: { hash: string; snap: Snapshot | null; onl
   if (vaultRoute) return <Suspense fallback={loading}><VaultPage open={vaultRoute[1] === undefined ? undefined : vaultRoute[1] === "new" ? "new" : Number(vaultRoute[1])} query={new URLSearchParams(vaultRoute[2] ?? "")} /></Suspense>;
   if (hash === "#/calendar") return <Suspense fallback={loading}><Calendar /></Suspense>;
   if (hash === "#/habits") return <Suspense fallback={loading}><Habits /></Suspense>;
+  if (hash === "#/chat") return <Suspense fallback={loading}><ChatPage /></Suspense>;
   if (hash === "#/stats") return <Suspense fallback={loading}><Stats /></Suspense>;
   // システムは「設定」になった（#/system は古いリンク用）
   if (hash === "#/settings" || hash.startsWith("#/settings?") || hash === "#/system") return <System snap={snap} />;

@@ -1,9 +1,12 @@
 // タスクごとのエージェントとの会話（画面 ⇄ このサーバー ⇄ Hermes の API サーバー）
 import { type Context } from "hono";
 import { streamSSE } from "hono/streaming";
-import { CHAT_AGENT_RE, splitChatAgent } from "../../shared/task-chat";
+import { CHAT_AGENT_RE, FREE_CHAT_ID, splitChatAgent } from "../../shared/task-chat";
 import { ChatError } from "../task-chat";
 import type { RouteContext } from "./context";
+
+/** タスクに結び付けない会話の入れ物（Hermes のセッションの題に使う） */
+const FREE_TASK = { id: FREE_CHAT_ID, ref: null, title: "チャット", body: "", project: null, due: null, status: "todo" };
 
 export function taskChatRoutes({ app, cfg, hub, tasks, chat }: RouteContext) {
   /** 会話できる相手 = 鍵が入っているプロファイル（名前なしの相手が先）。名前は MCP で付けたものがあればそれ */
@@ -19,8 +22,9 @@ export function taskChatRoutes({ app, cfg, hub, tasks, chat }: RouteContext) {
   const target = (c: Context) => {
     if (!chat || !tasks) throw new ChatError("会話は使えません", 503);
     const id = Number(c.req.param("id"));
-    if (!Number.isSafeInteger(id) || id <= 0) throw new ChatError("不正なタスクID", 400);
-    const task = tasks.get(id);
+    if (!Number.isSafeInteger(id) || id < 0) throw new ChatError("不正なタスクID", 400);
+    // 0 は、タスクに結び付けない会話（チャットの画面）。タスクの実物は無いので、題だけの仮の入れ物にする
+    const task = id === FREE_CHAT_ID ? FREE_TASK : tasks.get(id);
     if (!task) throw new ChatError("タスクが見つかりません", 404);
     // `reki`（最初の会話）か `reki~2`（2つめ以降の会話）
     const sp = splitChatAgent((c.req.param("agent") ?? "").toLowerCase());
@@ -105,7 +109,7 @@ export function taskChatRoutes({ app, cfg, hub, tasks, chat }: RouteContext) {
       if (typeof b.text !== "string") throw new ChatError("text が要ります", 400);
       if (b.mode !== undefined && b.mode !== "queue" && b.mode !== "interrupt") throw new ChatError("mode は queue か interrupt です", 400);
       await chat.send({ id: task.id, ref: task.ref, title: task.title, body: task.body, project: task.project, due: task.due, status: task.status }, agent, b.text, b.mode, n);
-      tasks?.markReplied(task.id);
+      if (task.id !== FREE_CHAT_ID) tasks?.markReplied(task.id);
       hub.changed();
       return c.json({ ok: true });
     } catch (e) {

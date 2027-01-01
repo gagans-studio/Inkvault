@@ -63,6 +63,9 @@ export function splitChatAgent(v: string): { agent: string; n: number } | null {
 }
 export const joinChatAgent = (agent: string, n: number) => (n > 1 ? `${agent}~${n}` : agent);
 
+/** タスクに結び付けない会話（チャットの画面）の場所。タスクの番号は 1 から始まるので 0 は実在しない */
+export const FREE_CHAT_ID = 0;
+
 export const CHAT_AGENT_RE = /^[A-Za-z0-9_-]{1,32}$/;
 
 const str = (v: unknown): string => (typeof v === "string" ? v : v == null ? "" : String(v));

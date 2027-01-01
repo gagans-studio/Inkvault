@@ -5,7 +5,7 @@ import { lastAgent, lastSession, rememberAgent, rememberSession } from "./chat-l
 import { loadChatInput, saveChatInput } from "./draft-store";
 import { useAutoGrow } from "./autogrow";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { joinChatAgent } from "../shared/task-chat";
+import { FREE_CHAT_ID, joinChatAgent } from "../shared/task-chat";
 import { applyChatEvent, isRunning, markApproval, toolSummary, type ChatApproval, type ChatEvent, type ChatItem, type ChatTool } from "../shared/task-chat";
 import { AgentFace, AgentRole, Author } from "./author";
 import { ChoiceContext, RichText } from "./markdown";
@@ -242,7 +242,7 @@ function Conversation({ taskId, agent, session }: { taskId: number; agent: strin
           if (refetch) clearTimeout(refetch);
           const g = gen.current;
           // 見ているなら既読にする（サーバーは返事が終わると未読にするので、それより後に送る）。見ていない（裏・別の画面）なら未読のまま
-          if (ev.type === "run.completed") {
+          if (ev.type === "run.completed" && taskId !== FREE_CHAT_ID) {
             setTimeout(() => {
               if (dead || document.visibilityState !== "visible") return;
               void fetch(`/api/apptasks/${taskId}/read`, { method: "POST" }).then(() => dispatchEvent(new Event("inkvault-task-read"))).catch(() => {});
@@ -372,7 +372,7 @@ function Conversation({ taskId, agent, session }: { taskId: number; agent: strin
           <div className="m-auto text-center text-[12.5px] leading-relaxed text-mute">
             まだ会話はありません。
             <br />
-            このタスクのことを話しかけてみましょう。
+            {taskId === FREE_CHAT_ID ? "なんでも話しかけてみましょう。" : "このタスクのことを話しかけてみましょう。"}
           </div>
         )}
         {items.map((it, i) => {
