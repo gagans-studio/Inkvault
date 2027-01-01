@@ -15,18 +15,18 @@ describe("扇形メニューの並び（右端・縦中央の半円）", () => {
     expect(c.x).toBeLessThan(412);
     const p = layout(c.x, c.y);
     expect(p.slice(0, 2).map((x) => x.m.label)).toEqual(["Vault", "Memos"]);
-    expect(p.slice(2).map((x) => x.m.label)).toEqual(["Chat", "Habits", "Stats", "Report", "Settings"]);
+    expect(p.slice(2).map((x) => x.m.label)).toEqual(["Agent", "Chat", "Habits", "Stats", "Report", "Settings"]);
     // 内側の輪の外縁＝外側の輪の内縁（間が空かない）
     expect(new Set(p.slice(0, 2).map((x) => x.r1))).toEqual(new Set([p[2].r0]));
     // 各輪は真下（90°）から真上（270°）までの半円を均等に分ける
     expect(p[0].a0).toBe(90);
     expect(p[1].a1).toBe(270);
     expect(p[2].a0).toBe(90);
-    expect(p[6].a1).toBe(270);
+    expect(p[7].a1).toBe(270);
     for (let i = 1; i < 2; i++) expect(p[i].a0).toBe(p[i - 1].a1);
-    for (let i = 3; i < 7; i++) expect(p[i].a0).toBe(p[i - 1].a1);
+    for (let i = 3; i < 8; i++) expect(p[i].a0).toBe(p[i - 1].a1);
     expect(p[0].a1 - p[0].a0).toBe(90);
-    expect(p[2].a1 - p[2].a0).toBe(36);
+    expect(p[2].a1 - p[2].a0).toBe(30);
     // アイコンを置く点は、画面の中に収まる（上にも下にも左にも）
     for (const x of p) {
       expect(x.x).toBeGreaterThan(0);

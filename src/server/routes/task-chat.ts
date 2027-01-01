@@ -6,7 +6,7 @@ import { ChatError } from "../task-chat";
 import type { RouteContext } from "./context";
 
 /** タスクに結び付けない会話の入れ物（Hermes のセッションの題に使う） */
-const FREE_TASK = { id: FREE_CHAT_ID, ref: null, title: "チャット", body: "", project: null, due: null, status: "todo" };
+const FREE_TASK = { id: FREE_CHAT_ID, ref: null, title: "Agent", body: "", project: null, due: null, status: "todo" };
 
 export function taskChatRoutes({ app, cfg, hub, tasks, chat }: RouteContext) {
   /** 会話できる相手 = 鍵が入っているプロファイル（名前なしの相手が先）。名前は MCP で付けたものがあればそれ */
@@ -49,6 +49,24 @@ export function taskChatRoutes({ app, cfg, hub, tasks, chat }: RouteContext) {
       const { task, agent, chat } = target(c);
       const n = chat.newSession(task.id, agent);
       return c.json({ ok: true, count: n, n });
+    } catch (e) {
+      return fail(c, e);
+    }
+  });
+
+  // Inkvault 経由で開いた会話の履歴（タスクの agent 付箋・/agent の画面のすべて）。タスクの題はここで最新のものに置き換える
+  app.get("/api/task-chat/history", async (c) => {
+    if (!chat?.enabled) return c.json({ ok: true, rows: [], failed: [] });
+    try {
+      const { rows, failed } = await chat.listSessions();
+      return c.json({
+        ok: true,
+        failed,
+        rows: rows.map((r) => {
+          const t = r.taskId === FREE_CHAT_ID ? null : tasks?.get(r.taskId);
+          return { ...r, title: r.taskId === FREE_CHAT_ID ? "Agent" : t?.title ?? r.title };
+        }),
+      });
     } catch (e) {
       return fail(c, e);
     }

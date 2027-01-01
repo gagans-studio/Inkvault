@@ -36,3 +36,33 @@ export function chatRefLabel(ref: string | null | undefined): string {
   if (!t) return "なし";
   return t.kind === "beeper" ? `Beeper チャット ${t.chat}` : `メール ${t.account}:${t.id}`;
 }
+
+export type ChatChannel = "beeper" | "mail";
+interface Threaded {
+  source: string;
+  sourceKey?: string | null;
+  chatRef?: string | null;
+  title?: string;
+}
+
+/** どの媒体の連絡か。返信先（chatRef）が先、無ければ元（source）。連絡でなければ null */
+export function channelOf(t: Threaded): ChatChannel | null {
+  const ref = parseChatRef(t.chatRef);
+  if (ref) return ref.kind;
+  return t.source === "beeper" || t.source === "mail" ? t.source : null;
+}
+
+/** Beeper のタスクの題の終わりの（ネットワーク名）。無ければ null（例: 「田中:こんにちは（Instagram）」→ Instagram） */
+export function beeperNetwork(title: string | null | undefined): string | null {
+  const m = /（([^（）]{1,30})）\s*$/.exec((title ?? "").trim());
+  return m ? m[1].trim() : null;
+}
+
+/** メールのアカウント名。返信先（mail:<アカウント>:<番号>）が先、無ければ元の source_key（<アカウント>:<番号>）。メールでなければ null */
+export function mailAccountOf(t: Threaded): string | null {
+  const ref = parseChatRef(t.chatRef);
+  if (ref) return ref.kind === "mail" ? ref.account : null;
+  if (t.source !== "mail") return null;
+  const m = /^([a-z][a-z0-9_-]{0,31}):/.exec(t.sourceKey ?? "");
+  return m ? m[1] : null;
+}

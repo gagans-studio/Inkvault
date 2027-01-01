@@ -13,6 +13,7 @@ import { ProjectChips } from "./ProjectChips";
 import { dueShort } from "../shared/due-presets";
 import { needsReview, setWaitingApproval, topLevel, TaskNode } from "./TaskRow";
 import { TaskDetail } from "./TaskDetail";
+import { FlipRoot } from "./flip";
 import { Skeleton } from "./loading";
 import { localDay, startOfDayAt } from "../shared/time";
 import { groupTasks, HOME_GROUP_LABEL, type HomeGroup } from "../shared/task-groups";
@@ -278,11 +279,11 @@ export function TasksScreen({ snap, id }: { snap: Snapshot | null; id: number | 
   const names = (list?.projects ?? []).map((p) => p.name);
   const projectNames = project && !names.includes(project) ? [project, ...names] : names;
   const lp = hashParams();
-  const node = (t: AppTask) => <TaskNode key={t.id} t={t} selectedId={id} href={(x) => listHref(lp, x.id)} onToggle={toggle} onChanged={reload} snap={snap} />;
+  const node = (t: AppTask) => <TaskNode key={t.id} flip t={t} selectedId={id} href={(x) => listHref(lp, x.id)} onToggle={toggle} onChanged={reload} snap={snap} />;
 
   const listPane = (
     <div className={`flex min-h-0 min-w-0 flex-col ${id ? "hidden lg:flex" : "flex"} lg:w-[440px] lg:flex-none lg:border-r lg:border-line 2xl:w-[520px]`}>
-      <div className="relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden pb-6">
+      <FlipRoot className="relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden pb-6">
         {error && <LoadError className="mx-4 mt-2" error={error} onRetry={reload} />}
         {/* 0. AI working（いまエージェントが動いているもの）→ Unread（まだ見ていない・AI の新しい動きがあるもの）。どちらも Done today より上。無ければ出さない */}
         {aiWorking.length > 0 && <GroupHead g="working" n={aiWorking.length} list={<ul className="m-0 list-none p-0">{aiWorking.map(node)}</ul>} />}
@@ -323,7 +324,7 @@ export function TasksScreen({ snap, id }: { snap: Snapshot | null; id: number | 
         {dated.map(({ group, tasks: ts }) => (
           <GroupHead key={group} g={group} n={ts.length} list={<ul className="m-0 list-none p-0">{ts.map(node)}</ul>} />
         ))}
-      </div>
+      </FlipRoot>
       {/* 4. いつも下に出る、すぐ追加の欄 */}
       <Composer projects={[...new Set([...allProjects, ...projectNames])]} project={addProject} setProject={setAddProject} due={addDue} setDue={setAddDue} value={adding} onChange={setAdding} onAdd={() => void add()} inputRef={addRef} />
     </div>

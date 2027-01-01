@@ -666,6 +666,8 @@ html[data-kbd] .pl-switch {
 .gh-unreply a:not([aria-current]) { background: #fdf0d8; }
 :root[data-theme="dark"] .gh-unreply a:not([aria-current]) { background: #33291a; }
 :root[data-theme="dark"] .gh-unread a:not([aria-current]) { background: #1a2e1c; }
+/* 区切りを移ったとき、背景色がぱっと変わらず、じわっと替わる（行の移動そのものは flip.tsx） */
+.gh-unread a, .gh-unreply a { transition: background-color 420ms ease; }
 @keyframes gh-working-blink {
   0%, 100% { background-color: var(--color-red-soft); }
   50% { background-color: color-mix(in srgb, var(--color-red-line) 70%, var(--color-red-soft)); }
