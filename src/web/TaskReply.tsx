@@ -422,30 +422,30 @@ export function TaskReply({ taskId, onSent }: { taskId: number; onSent: (r: { ta
 function MailPane({ subject, from, to, rows }: { subject: string; from: string; to: string; rows: ReplyMessage[] }) {
   const [more, setMore] = useState(false);
   return (
-    <article className="flex flex-col gap-3 pb-1" aria-label="メール">
-      {subject && <h3 className="m-0 text-[17px] font-bold leading-snug text-ink">{subject}</h3>}
+    <article className="gh-mail flex flex-col gap-2 pb-1" aria-label="メール">
+      {subject && <h3 className="m-0 text-[15px] font-bold leading-snug text-ink">{subject}</h3>}
       {rows.map((m, i) => {
         const who = m.mine ? { name: "自分", addr: "" } : parseAddress(m.sender || from);
         const first = i === 0;
         return (
-          <section key={m.id} className={`rounded-xl border ${m.mine ? "border-line-2 bg-chip/50" : "border-line bg-paper"}`}>
-            <header className="flex items-start gap-3 px-3.5 pb-2 pt-3">
-              <span aria-hidden="true" className={`flex size-9 flex-none items-center justify-center rounded-full text-[14px] font-bold ${m.mine ? "bg-ink text-paper" : "bg-chip text-ink-2"}`}>
+          <section key={m.id} className={`rounded-lg border ${m.mine ? "border-line-2 bg-chip/50" : "border-line bg-paper"}`}>
+            <header className="flex items-start gap-2.5 px-3 pb-1.5 pt-2.5">
+              <span aria-hidden="true" className={`flex size-7 flex-none items-center justify-center rounded-full text-[12px] font-bold ${m.mine ? "bg-ink text-paper" : "bg-chip text-ink-2"}`}>
                 {m.mine ? "自" : initialOf(m.sender || from)}
               </span>
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-[13.5px] font-semibold text-ink">{who.name || who.addr || "（差出人なし）"}</span>
-                {who.name && who.addr && <span className="block truncate text-[11.5px] text-mute">{who.addr}</span>}
+                <span className="block truncate text-[12.5px] font-semibold text-ink">{who.name || who.addr || "（差出人なし）"}</span>
+                {who.name && who.addr && <span className="block truncate text-[11px] text-mute">{who.addr}</span>}
                 {first && to && (
-                  <button type="button" onClick={() => setMore((x) => !x)} aria-expanded={more} className="mt-0.5 flex max-w-full items-center gap-1 text-[11.5px] text-mute hover:text-ink">
+                  <button type="button" onClick={() => setMore((x) => !x)} aria-expanded={more} className="mt-0.5 flex max-w-full items-center gap-1 text-[11px] text-mute hover:text-ink">
                     <span className="truncate">宛先: {more ? to : parseAddress(to.split(",")[0]).name || parseAddress(to.split(",")[0]).addr}</span>
                     <span aria-hidden="true">{more ? "▴" : "▾"}</span>
                   </button>
                 )}
               </span>
-              {m.at && <time dateTime={m.at} className="flex-none pt-0.5 text-[11px] text-mute">{mailDate(m.at)}</time>}
+              {m.at && <time dateTime={m.at} className="flex-none pt-0.5 text-[10.5px] text-mute">{mailDate(m.at)}</time>}
             </header>
-            <div className="whitespace-pre-wrap break-words border-t border-line px-3.5 py-3 text-[14px] leading-[1.75] text-ink">
+            <div className="whitespace-pre-wrap break-words gh-mail-body border-t border-line px-3 py-2.5 text-[12.5px] leading-[1.6] text-ink">
               <Body text={m.text || "（本文なし）"} mine={false} />
             </div>
           </section>

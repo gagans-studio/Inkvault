@@ -707,3 +707,7 @@ html[data-kbd] .pl-switch {
   .gh-await-dot { animation: none; }
   .gh-await::after { animation: none; opacity: 0.5; transform: scale(1.25); }
 }
+
+/* メールの表示: 本文はメールらしく、アプリの書体ではなく一般的なメールソフトの書体（日本語は游ゴシック・メイリオ系）で小さめ・詰め気味に */
+.gh-mail { font-family: "Hiragino Kaku Gothic ProN", "Hiragino Sans", "Yu Gothic UI", "Yu Gothic", Meiryo, "Noto Sans CJK JP", Arial, sans-serif; }
+.gh-mail-body { letter-spacing: 0; word-break: break-word; }
