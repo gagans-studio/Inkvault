@@ -244,6 +244,7 @@ export const MENU: { href: string; to?: string; label: string; icon: string; mai
   },
   { href: "#/vault", main: true, label: "Vault", icon: "vault" },
   { href: "#/memos", main: true, label: "Memos", icon: "memo", match: ["#/memo/"] },
+  { href: "#/chat", label: "Chat", icon: "chat" },
   { href: "#/habits", label: "Habits", icon: "habit" },
   { href: "#/stats", label: "Stats", icon: "insights" },
   { href: "#/report", label: "Report", icon: "watch" },

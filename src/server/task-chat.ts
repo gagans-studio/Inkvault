@@ -5,7 +5,7 @@
 //   画面には別の SSE で中継する（切れても番号で続きから受け直せる）
 // - 鍵（INKVAULT_HERMES_KEY・INKVAULT_HERMES_KEY_<名前>）はこのサーバーの中だけ。名前つきのプロファイルは、自分の鍵でないと通らない。画面にもログにも出さない
 import { buildInput, type PhotoReader } from "./chat-photos";
-import { CHAT_AGENT_RE, CONTEXT_CLOSE, CONTEXT_OPEN, chatSessionId, hasContext, itemsFromMessages, type ChatEvent, type ChatItem } from "../shared/task-chat";
+import { CHAT_AGENT_RE, CONTEXT_CLOSE, FREE_CHAT_ID, CONTEXT_OPEN, chatSessionId, hasContext, itemsFromMessages, type ChatEvent, type ChatItem } from "../shared/task-chat";
 
 export interface TaskChatConfig {
   /** 例: http://127.0.0.1:8642 */
@@ -268,14 +268,14 @@ export class TaskChat {
 
   /** いまエージェントが返事をしている（動いている）タスクの id */
   workingTaskIds(): number[] {
-    return [...new Set([...this.convs.values()].filter((c) => c.running).map((c) => c.taskId))].sort((a, b) => a - b);
+    return [...new Set([...this.convs.values()].filter((c) => c.running && c.taskId !== FREE_CHAT_ID).map((c) => c.taskId))].sort((a, b) => a - b);
   }
 
   /** 実行中で、承認（コマンドの許可）の返事を待っているタスク。丸のアイコンで知らせる */
   waitingTaskIds(): number[] {
     const out = new Set<number>();
     for (const c of this.convs.values()) {
-      if (!c.running) continue;
+      if (!c.running || c.taskId === FREE_CHAT_ID) continue;
       const answered = new Set(c.events.filter((e) => e.type === "approval.answered").map((e) => e.data.request_id));
       if (c.events.some((e) => e.type === "approval.request" && !answered.has(e.data.request_id))) out.add(c.taskId);
     }
@@ -317,7 +317,7 @@ export class TaskChat {
       if (rows === null) {
         const r = await this.call(agent, "/api/sessions", {
           method: "POST",
-          body: JSON.stringify({ id: sessionId, title: `Inkvault ${task.ref ?? `#${task.id}`} ${task.title}${n > 1 ? `（会話 ${n}）` : ""}`.slice(0, 120) }),
+          body: JSON.stringify({ id: sessionId, title: `Inkvault ${task.id === FREE_CHAT_ID ? "" : `${task.ref ?? `#${task.id}`} `}${task.title}${n > 1 ? `（会話 ${n}）` : ""}`.slice(0, 120) }),
         });
         if (!r.ok && r.status !== 409) throw new ChatError(`会話を作れませんでした（Hermes が ${r.status}）`, 502);
       }
@@ -486,6 +486,7 @@ export class TaskChat {
  * これが無いと、エージェントは「どのタスクの話か」を毎回聞き返すことになる。
  */
 export function systemPrompt(t: ChatTaskInfo): string {
+  if (t.id === FREE_CHAT_ID) return freePrompt();
   const ref = t.ref ?? `#${t.id}`;
   const meta = [`状態: ${t.status}`, t.project ? `プロジェクト: ${t.project}` : "", t.due ? `期日: ${t.due}` : ""].filter(Boolean).join(" / ");
   return [
@@ -500,5 +501,16 @@ export function systemPrompt(t: ChatTaskInfo): string {
     ``,
     `## 使える道具`,
     `Inkvault の道具（MCP）が使えるなら、記録（コメント・履歴）まで読むには task_get（id: ${t.id}）、ほかのエージェントや別の会話（セッション）とこのタスクで話した内容は task_chat_get（id: ${t.id}）、コメントは task_comment、状態の変更は task_status、メモは memo_get が使えます。頼まれていない変更はしないでください。`,
+  ].join("\n");
+}
+
+/** タスクに結び付けない会話（チャットの画面）の前提。どのタスクの話かは決まっていない */
+export function freePrompt(): string {
+  return [
+    `## いまの状況`,
+    `とうまさんは Inkvault アプリの「チャット」の画面から話しかけています。特定のタスクの画面ではないので、「これ」「このタスク」と言われても、特定のタスクを指すとは限りません。話の流れで分からなければ聞き返してください。（この囲みは会話の最初にだけ付いています）`,
+    ``,
+    `## 使える道具`,
+    `Inkvault の道具（MCP）が使えるなら、タスクの検索は task_find・task_list、タスクの中身は task_get、コメントは task_comment、メモは memo_list・memo_get が使えます。頼まれていない変更はしないでください。`,
   ].join("\n");
 }

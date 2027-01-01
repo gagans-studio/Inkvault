@@ -25,6 +25,7 @@ import { AgentProfiles } from "./agent-profiles";
 import { chmodSync, readFileSync, rmSync } from "node:fs";
 import { Store } from "./store";
 import { TaskChat } from "./task-chat";
+import { FREE_CHAT_ID } from "../shared/task-chat";
 
 const store = new Store(join(config.dataDir, "inkvault.db"));
 const feed = new NotifyFeed(store.db);
@@ -137,6 +138,8 @@ const assignRefs = () => {
 setTimeout(assignRefs, 15_000);
 setInterval(assignRefs, 10 * 60_000);
 const chat = new TaskChat({ url: config.hermesUrl, key: config.hermesKey, keys: config.hermesKeys, defaultAgent: config.hermesDefaultAgent, maxRunMs: config.chatMaxMin * 60_000, maxRuns: config.chatMaxRuns, sessions: new AppSettings(store.db), photos: async (id) => { const r = await attachments.read(id); return r ? { mime: r.meta.mime, data: r.data } : null; }, onOutcome: (ok, detail) => (ok ? status.ok("agent", detail) : status.fail("agent", detail)), onReply: (taskId, agent, text, watched) => {
+    // タスクに結び付けない会話（チャットの画面）は、未読・通知の相手になるタスクが無い
+    if (taskId === FREE_CHAT_ID) return;
     tasks.markUnread(taskId);
     const t = tasks.get(taskId);
     if (t && !watched) feed.add(replyNotice(config, t, agent, text));

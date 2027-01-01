@@ -6,7 +6,7 @@ import { Hub } from "../src/server/hub";
 import { AppSettings } from "../src/server/settings";
 import { Store } from "../src/server/store";
 import { TaskStore } from "../src/server/tasks";
-import { TaskChat, createSseParser } from "../src/server/task-chat";
+import { TaskChat, createSseParser, freePrompt, systemPrompt } from "../src/server/task-chat";
 import { applyChatEvent, CONTEXT_CLOSE, CONTEXT_OPEN, hasContext, itemsFromMessages, stripContext, toolSummary, chatSessionId, joinChatAgent, splitChatAgent, type ChatItem, type ChatTool } from "../src/shared/task-chat";
 
 // ---- 画面に出す項目の組み立て（Hermes の出来事の形は、Hermes の api_server.py のとおり） ----
@@ -664,5 +664,35 @@ describe("タスクの会話（Hermes の API サーバーにつなぐ）", () =
     expect(over.status).toBe(409);
     expect(((await (await app.request(`/api/task-chat/${t.id}/reki/sessions`)).json()) as { count: number }).count).toBe(20);
     expect((await app.request(`/api/task-chat/${t.id}/reki~21`)).status).toBe(404);
+  });
+
+  test("タスクに結び付けない会話（番号 0）: 送れて、前提はタスクの話でなく、working・未読には出ない。履歴は別々", async () => {
+    const replies: number[] = [];
+    const { app, chat, t, post } = setup({ onReply: (id) => replies.push(id) });
+    const free = (path: string, body?: unknown) => app.request(`/api/task-chat/0/${path}`, body === undefined ? undefined : { method: "POST", body: JSON.stringify(body), headers: { "Content-Type": "application/json" } });
+    const got: { type: string }[] = [];
+    chat.subscribe(0, "reki", 0, (e) => got.push(e));
+    expect((await free("reki/send", { text: "雑談です" })).status).toBe(200);
+    await until(() => got.some((e) => e.type === "run.completed"));
+    const s = sessions.get(chatSessionId(0, "reki"))!;
+    expect(s.turns[0]).toContain("チャット");
+    expect(s.turns[0]).not.toContain("聞き返さず");
+    expect(s.turns[0].endsWith("雑談です")).toBe(true);
+    // 履歴には言った言葉だけが出る。タスクの会話とは別のセッション
+    const h = (await (await free("reki")).json()) as { items: ChatItem[] };
+    expect(h.items.filter((i) => i.kind === "user").map((i) => (i as { text: string }).text)).toEqual(["雑談です"]);
+    expect(sessions.has(chatSessionId(t.id, "reki"))).toBe(false);
+    // 新規セッションも使える
+    expect(((await (await app.request("/api/task-chat/0/reki/sessions", { method: "POST" })).json()) as { n: number }).n).toBe(2);
+    // 返事の最中でも、working（タスクの丸）には出ない。負の番号は断る
+    expect((await free("reki/send", { text: "slow" })).status).toBe(200);
+    await until(() => waiters.size > 0);
+    expect(((await (await app.request("/api/task-chat/working")).json()) as { ids: number[]; waiting: number[] })).toEqual({ ids: [], waiting: [] });
+    expect((await app.request("/api/task-chat/-1/reki")).status).toBe(400);
+  });
+
+  test("タスクの会話の前提は、これまでどおりタスクの話（チャットの前提と混ざらない）", () => {
+    expect(systemPrompt({ id: 7, ref: "TOH-7", title: "見積", body: "", status: "todo" })).toContain("TOH-7");
+    expect(freePrompt()).not.toContain("TOH-");
   });
 });
