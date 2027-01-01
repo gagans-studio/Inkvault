@@ -3,7 +3,7 @@ import { AttachmentStore } from "./attachments";
 import { join, relative } from "node:path";
 import { createApp } from "./app";
 import { tailscaleEnv } from "./auth";
-import { config } from "./config";
+import { config, intervalLabel } from "./config";
 import { Hub } from "./hub";
 import { Notifier, approvalKey, approvalNotice, replyNotice, runKey, runNotice } from "./notify";
 import { NotifyFeed } from "./notify-feed";
@@ -114,7 +114,7 @@ if (beeper && config.beeperIntake) {
       if (r.error) {
         console.warn(`beeper-intake: ${r.error}`);
         status.fail("beeper", r.error);
-      } else status.ok("beeper", `${config.beeperIntakeMin} 分おきに取り込み中`);
+      } else status.ok("beeper", `${intervalLabel(config.beeperIntakeSec)}おきに取り込み中`);
       if (r.error) {
         // 失敗は上で記録した
       } else if (r.created + r.reopened > 0) {
@@ -129,7 +129,7 @@ if (beeper && config.beeperIntake) {
     }
   };
   setTimeout(pollBeeper, 20_000);
-  setInterval(pollBeeper, config.beeperIntakeMin * 60_000);
+  setInterval(pollBeeper, config.beeperIntakeSec * 1000);
 }
 // 番号の無いタスク（番号を付ける仕組みの前に作られたもの）に番号を付ける
 const assignRefs = () => {

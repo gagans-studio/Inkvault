@@ -5,6 +5,19 @@ import { DEFAULT_TEAMS, type Team } from "../shared/types";
 const env = (k: string, d = "") => process.env[k] ?? d;
 
 /** INKVAULT_HERMES_KEY_REKI=… → { reki: "…" }（名前は小文字。空の値は入れない） */
+/** 取り込みの間隔（秒）。秒の指定（INKVAULT_BEEPER_INTAKE_SEC）が先、無ければ分の指定（_MIN）、どちらも無ければ 300 秒。10〜3600 に収める */
+export function intakeIntervalSec(sec: string | undefined, min: string | undefined): number {
+  const s = Number(sec);
+  const m = Number(min);
+  const v = s > 0 ? s : m > 0 ? m * 60 : 300;
+  return Math.min(Math.max(Math.round(v), 10), 3600);
+}
+
+/** 間隔の表示（「15 秒」「5 分」） */
+export function intervalLabel(sec: number): string {
+  return sec % 60 === 0 ? `${sec / 60} 分` : `${sec} 秒`;
+}
+
 export function hermesKeysFrom(e: Record<string, string | undefined>): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries(e)) {
@@ -58,8 +71,8 @@ export const config = {
   beeperCmd: env("INKVAULT_BEEPER_CMD"),
   /** Beeper の未読を、見回りを待たずにタスクにする（beeperCmd が要る）。1/on/true で有効。既定は無効 */
   beeperIntake: ["1", "on", "true"].includes(env("INKVAULT_BEEPER_INTAKE").trim().toLowerCase()),
-  /** 取り込みの間隔（分）。1〜60 */
-  beeperIntakeMin: Math.min(Math.max(Number(env("INKVAULT_BEEPER_INTAKE_MIN", "5")) || 5, 1), 60),
+  /** 取り込みの間隔（秒）。10〜3600、既定300。INKVAULT_BEEPER_INTAKE_SEC が先、無ければ従来の INKVAULT_BEEPER_INTAKE_MIN（分） */
+  beeperIntakeSec: intakeIntervalSec(process.env.INKVAULT_BEEPER_INTAKE_SEC, process.env.INKVAULT_BEEPER_INTAKE_MIN),
   /** メールに返信するコマンド（例: `sudo -n -u mailbroker /usr/local/bin/inkvault-mail`）。空なら、メールの返信欄は使えない */
   mailCmd: env("INKVAULT_MAIL_CMD"),
   /** メールの未読を、見回りを待たずにタスクにする（mailCmd が要る）。取り込むアカウント名をカンマ区切りで（例 `personal`）。空なら無効。業務のアカウントを入れるかは運用で決める */
