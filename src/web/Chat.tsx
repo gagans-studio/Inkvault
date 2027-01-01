@@ -1,8 +1,9 @@
 // Chat の画面。Beeper とメールの連絡（返信の付箋 chat がつくタスク）を、媒体ごとに一覧して、そのまま返せる。
 // 大きく Beeper / メールに分け、Beeper はネットワーク（Instagram・LINE…）、メールはアカウントで絞れる。
 // 返信の部品は、タスク画面の chat カード（TaskReply）をそのまま使う
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { json } from "./memo-light";
+import { Glyph } from "./sheet";
 import { COL, ago } from "./ui";
 import { TaskReply } from "./TaskReply";
 import { beeperNetwork, mailAccountOf } from "../shared/chat-ref";
@@ -14,11 +15,36 @@ const CHANNELS: { id: Channel; label: string }[] = [
   { id: "beeper", label: "Beeper" },
   { id: "mail", label: "メール" },
 ];
-const STATUSES: { id: Status; label: string }[] = [
-  { id: "todo", label: "未完了" },
-  { id: "done", label: "完了" },
-  { id: "all", label: "すべて" },
+const STATUSES: { id: Status; label: string; icon: "list" | "select" | "check" }[] = [
+  { id: "all", label: "すべて", icon: "list" },
+  { id: "todo", label: "未完了", icon: "select" },
+  { id: "done", label: "完了", icon: "check" },
 ];
+
+/** 小さなアイコンのボタン。押すと選び肢が下に開く（外を押すか選ぶと閉じる）。既定以外を選んでいると点が付く */
+function IconMenu({ icon, label, active, children }: { icon: "list" | "select" | "check" | "filter"; label: string; active: boolean; children: (close: () => void) => ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const off = (e: PointerEvent) => !box.current?.contains(e.target as Node) && setOpen(false);
+    addEventListener("pointerdown", off);
+    return () => removeEventListener("pointerdown", off);
+  }, [open]);
+  return (
+    <div ref={box} className="relative flex-none">
+      <button type="button" aria-label={label} title={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)} className={`relative flex size-9 items-center justify-center rounded-xl border ${active ? "border-ink text-ink" : "border-line text-ink-2"} hover:border-ink`}>
+        <Glyph name={icon} size={16} />
+        {active && <span aria-hidden="true" className="absolute right-1 top-1 size-1.5 rounded-full bg-ink" />}
+      </button>
+      {open && (
+        <div role="menu" aria-label={label} className="absolute right-0 top-10 z-20 flex max-h-72 min-w-36 flex-col gap-0.5 overflow-y-auto rounded-xl border border-line bg-panel p-1 shadow-[0_8px_24px_rgba(0,0,0,0.15)]">
+          {children(() => setOpen(false))}
+        </div>
+      )}
+    </div>
+  );
+}
 
 const load = <T,>(k: string, ok: (v: string) => boolean, d: T): T => {
   try {
@@ -38,7 +64,7 @@ const save = (k: string, v: string) => {
 
 export function ChatPage() {
   const [channel, setChannelRaw] = useState<Channel>(() => load("inkvault-chat-channel", (v) => v === "beeper" || v === "mail", "beeper" as Channel));
-  const [status, setStatus] = useState<Status>("todo");
+  const [status, setStatus] = useState<Status>("all");
   const [network, setNetwork] = useState<string | null>(null);
   const [account, setAccount] = useState<string | null>(null);
   const [q, setQ] = useState("");
@@ -92,7 +118,6 @@ export function ChatPage() {
   const filters = channel === "beeper" ? data?.networks ?? [] : data?.accounts ?? [];
   const current = channel === "beeper" ? network : account;
   const setCurrent = channel === "beeper" ? setNetwork : setAccount;
-  const chip = (on: boolean) => `h-8 flex-none whitespace-nowrap rounded-full border px-3 text-[12.5px] transition-colors ${on ? "border-ink bg-ink font-semibold text-paper" : "border-line text-ink-2 hover:bg-chip"}`;
 
   return (
     <div className="h-full overflow-hidden">
@@ -111,26 +136,33 @@ export function ChatPage() {
           {/* 一覧。狭い画面では、会話を開いたら一覧は隠す */}
           <section className={`flex min-h-0 min-w-0 flex-1 flex-col md:max-w-[420px] md:flex-none md:basis-[380px] ${open ? "hidden md:flex" : ""}`} aria-label="連絡の一覧">
             <div className="flex flex-none flex-col gap-2 pb-2">
-              <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={channel === "beeper" ? "Beeper を探す" : "メールを探す"} aria-label="探す" className="h-9 w-full rounded-xl border border-line bg-paper px-3 text-[14px] outline-none focus:border-ink" />
-              <div className="flex gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" role="group" aria-label="状態">
-                {STATUSES.map((s) => (
-                  <button key={s.id} aria-pressed={status === s.id} onClick={() => setStatus(s.id)} className={chip(status === s.id)}>
-                    {s.label}
-                    {data && s.id !== "all" ? <span className="ml-1 text-[11px] opacity-70">{data.counts[s.id]}</span> : null}
-                  </button>
-                ))}
+              <div className="flex items-center gap-1.5">
+                <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={channel === "beeper" ? "Beeper を探す" : "メールを探す"} aria-label="探す" className="h-9 min-w-0 flex-1 rounded-xl border border-line bg-paper px-3 text-[14px] outline-none focus:border-ink" />
+                <IconMenu icon={STATUSES.find((x) => x.id === status)!.icon} label={`状態: ${STATUSES.find((x) => x.id === status)!.label}`} active={status !== "all"}>
+                  {(close) =>
+                    STATUSES.map((st) => (
+                      <button key={st.id} role="menuitemradio" aria-checked={status === st.id} onClick={() => { setStatus(st.id); close(); }} className={`flex h-9 items-center gap-2 whitespace-nowrap rounded-lg px-2.5 text-left text-[13px] ${status === st.id ? "bg-chip font-semibold text-ink" : "text-ink-2 hover:bg-chip/60"}`}>
+                        <Glyph name={st.icon} size={15} />
+                        {st.label}
+                        {st.id !== "all" && data ? <span className="ml-auto pl-3 text-[11px] opacity-70">{data.counts[st.id]}</span> : null}
+                      </button>
+                    ))
+                  }
+                </IconMenu>
+                <IconMenu icon="filter" label={`${channel === "beeper" ? "ネットワーク" : "アカウント"}: ${current ?? "すべて"}`} active={current !== null}>
+                  {(close) => (
+                    <>
+                      <button role="menuitemradio" aria-checked={current === null} onClick={() => { setCurrent(null); close(); }} className={`flex h-9 items-center whitespace-nowrap rounded-lg px-2.5 text-left text-[13px] ${current === null ? "bg-chip font-semibold text-ink" : "text-ink-2 hover:bg-chip/60"}`}>すべて</button>
+                      {filters.map((f) => (
+                        <button key={f.name} role="menuitemradio" aria-checked={current === f.name} onClick={() => { setCurrent(f.name); close(); }} className={`flex h-9 items-center whitespace-nowrap rounded-lg px-2.5 text-left text-[13px] ${current === f.name ? "bg-chip font-semibold text-ink" : "text-ink-2 hover:bg-chip/60"}`}>
+                          {f.name}
+                          <span className="ml-auto pl-3 text-[11px] opacity-70">{f.count}</span>
+                        </button>
+                      ))}
+                    </>
+                  )}
+                </IconMenu>
               </div>
-              {filters.length > 0 && (
-                <div className="flex gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" role="group" aria-label={channel === "beeper" ? "ネットワーク" : "アカウント"}>
-                  <button aria-pressed={current === null} onClick={() => setCurrent(null)} className={chip(current === null)}>すべて</button>
-                  {filters.map((f) => (
-                    <button key={f.name} aria-pressed={current === f.name} onClick={() => setCurrent(current === f.name ? null : f.name)} className={chip(current === f.name)}>
-                      {f.name}
-                      <span className="ml-1 text-[11px] opacity-70">{f.count}</span>
-                    </button>
-                  ))}
-                </div>
-              )}
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto">
               {error && <div role="alert" className="py-3 text-[12.5px] text-orange">{error}</div>}
