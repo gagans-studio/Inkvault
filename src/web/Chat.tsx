@@ -6,7 +6,8 @@ import { json } from "./memo-light";
 import { Glyph } from "./sheet";
 import { COL, ago } from "./ui";
 import { TaskReply } from "./TaskReply";
-import { beeperNetwork, mailAccountOf } from "../shared/chat-ref";
+import { groupChatThreads, type ChatGroup } from "../shared/chat-group";
+import { mailAccountOf } from "../shared/chat-ref";
 import type { AppTask, ChatThreads } from "../shared/types";
 
 type Channel = "beeper" | "mail";
@@ -70,7 +71,7 @@ export function ChatPage() {
   const [q, setQ] = useState("");
   const [data, setData] = useState<ChatThreads | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [openId, setOpenId] = useState<number | null>(null);
+  const [openKey, setOpenKey] = useState<string | null>(null);
   const seq = useRef(0);
 
   const setChannel = (c: Channel) => {
@@ -79,7 +80,7 @@ export function ChatPage() {
     // 媒体を替えたら、絞り込みは外す（別の媒体のネットワーク名・アカウント名は無い）
     setNetwork(null);
     setAccount(null);
-    setOpenId(null);
+    setOpenKey(null);
   };
 
   const reload = useCallback(() => {
@@ -114,7 +115,10 @@ export function ChatPage() {
     };
   }, [reload]);
 
-  const open = useMemo(() => data?.tasks.find((t) => t.id === openId) ?? null, [data, openId]);
+  // 同じ相手（Beeper のチャット）からの連絡は1行にまとめる。メールは1通ごと
+  const groups = useMemo(() => (data ? groupChatThreads(data.tasks, channel) : []), [data, channel]);
+  const openGroup = useMemo(() => groups.find((g) => g.key === openKey) ?? null, [groups, openKey]);
+  const open = openGroup?.open ?? null;
   const filters = channel === "beeper" ? data?.networks ?? [] : data?.accounts ?? [];
   const current = channel === "beeper" ? network : account;
   const setCurrent = channel === "beeper" ? setNetwork : setAccount;
@@ -169,8 +173,8 @@ export function ChatPage() {
               {!data && !error && <div className="py-6 text-center text-[12.5px] text-mute">読み込み中…</div>}
               {data && data.tasks.length === 0 && <div className="py-8 text-center text-[13px] text-mute">該当する連絡はありません</div>}
               <ul className="m-0 flex list-none flex-col gap-1 p-0">
-                {data?.tasks.map((t) => (
-                  <Row key={t.id} t={t} channel={channel} on={t.id === openId} onOpen={() => setOpenId(t.id)} />
+                {groups.map((g) => (
+                  <Row key={g.key} g={g} channel={channel} on={g.key === openKey} onOpen={() => setOpenKey(g.key)} />
                 ))}
               </ul>
               {data && data.total > data.tasks.length && <div className="py-3 text-center text-[11.5px] text-mute">新しい順に {data.tasks.length} 件まで（全 {data.total} 件。絞り込みで探せます）</div>}
@@ -181,8 +185,8 @@ export function ChatPage() {
             {open ? (
               <>
                 <div className="flex flex-none items-center gap-2 pb-2">
-                  <button onClick={() => setOpenId(null)} aria-label="一覧へ戻る" className="flex h-8 items-center rounded-full border border-line px-3 text-[12.5px] text-ink-2 md:hidden">← 一覧</button>
-                  <a href={`#/todo/${open.id}`} className="min-w-0 flex-1 truncate text-[13px] font-semibold text-ink no-underline" title="タスクとして開く">{open.title}</a>
+                  <button onClick={() => setOpenKey(null)} aria-label="一覧へ戻る" className="flex h-8 items-center rounded-full border border-line px-3 text-[12.5px] text-ink-2 md:hidden">← 一覧</button>
+                  <a href={`#/todo/${open.id}`} className="min-w-0 flex-1 truncate text-[13px] font-semibold text-ink no-underline" title="タスクとして開く">{channel === "beeper" && openGroup ? `${openGroup.name}${openGroup.network ? `（${openGroup.network}）` : ""}` : open.title}</a>
                 </div>
                 <div className="min-h-0 flex-1 rounded-2xl border border-line bg-panel p-3">
                   <TaskReply key={open.id} taskId={open.id} onSent={() => reload()} />
@@ -198,17 +202,21 @@ export function ChatPage() {
   );
 }
 
-function Row({ t, channel, on, onOpen }: { t: AppTask; channel: Channel; on: boolean; onOpen: () => void }) {
-  const done = t.status === "done";
+function Row({ g, channel, on, onOpen }: { g: ChatGroup; channel: Channel; on: boolean; onOpen: () => void }) {
+  const done = g.done;
+  const t = g.open;
+  const simple = channel === "beeper";
   return (
     <li>
       <button onClick={onOpen} aria-current={on} className={`flex w-full min-w-0 flex-col gap-0.5 rounded-xl border px-3 py-2 text-left transition-colors ${on ? "border-ink bg-chip/50" : "border-line hover:border-ink"} ${done ? "opacity-60" : ""}`}>
         <span className="flex min-w-0 items-center gap-1.5 text-[11.5px] text-mute">
-          {(t.unread || t.needsReply) && !done && <span aria-label={t.unread ? "未読" : "返事待ち"} className={`size-2 flex-none rounded-full ${t.unread ? "bg-lime-ink" : "bg-orange"}`} />}
-          <span className="min-w-0 truncate">{channel === "beeper" ? beeperNetwork(t.title) ?? "Beeper" : mailAccountOf(t) ?? "メール"}</span>
-          <span className="ml-auto flex-none">{ago(t.eventAt ?? t.arrivedAt)}</span>
+          {(g.unread || g.needsReply) && !done && <span aria-label={g.unread ? "未読" : "返事待ち"} className={`size-2 flex-none rounded-full ${g.unread ? "bg-lime-ink" : "bg-orange"}`} />}
+          <span className="min-w-0 truncate">{simple ? g.network ?? "Beeper" : mailAccountOf(t) ?? "メール"}</span>
+          {simple && g.openCount > 1 && <span aria-label={`未完了 ${g.openCount} 件`} className="flex-none rounded-full bg-chip px-1.5 text-[10.5px] text-ink-2">{g.openCount}</span>}
+          <span className="ml-auto flex-none">{ago(g.at)}</span>
         </span>
-        <span className={`truncate text-[13.5px] ${t.unread && !done ? "font-bold" : "font-medium"} text-ink`}>{t.title}</span>
+        <span className={`truncate text-[13.5px] ${g.unread && !done ? "font-bold" : "font-medium"} text-ink`}>{simple ? g.name : t.title}</span>
+        {simple && g.preview && <span className="truncate text-[12px] text-ink-2">{g.preview}</span>}
       </button>
     </li>
   );
